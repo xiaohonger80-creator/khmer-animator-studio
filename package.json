@@ -1,0 +1,90 @@
+{
+  "name": "khmer-animator-ai-studio",
+  "version": "1.0.0",
+  "description": "Khmer Animator AI Studio - Desktop App",
+  "author": "Khmer Animator Studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xiaohonger80-creator/khmer-animator-studio.git"
+  },
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "desktop": "electron .",
+    "dist:dir": "electron-builder --win dir",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@fontsource/kantumruy-pro": "^5.3.1",
+    "@fontsource/moul": "^5.3.1",
+    "mp4-muxer": "^5.2.2"
+  },
+  "build": {
+    "appId": "com.khmeranimator.studio",
+    "productName": "Khmer Animator AI Studio",
+    "copyright": "Khmer Animator AI Studio",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "xiaohonger80-creator",
+        "repo": "khmer-animator-studio"
+      }
+    ],
+    "asar": false,
+    "afterPack": "electron/after-pack.cjs",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "electron/**/*",
+      "!node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": ".",
+        "to": "app-server",
+        "filter": [
+          "server.js",
+          "cluster-server.js",
+          "worker-jobs.js",
+          "lib/**/*",
+          "public/**/*",
+          "node_modules/@anthropic-ai/**/*",
+          "node_modules/@fontsource/**/*",
+          "node_modules/mp4-muxer/**/*",
+          "!**/*.map"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/icon-256.png",
+      "artifactName": "Khmer-Animator-Studio-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Khmer Animator AI Studio"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,0 +1,224 @@
+{
+ "title": "The Punctual Rooster",
+ "title_km": "មាន់រងាវត្រង់ម៉ោង",
+ "category": "Village Life",
+ "story_km": "ពូសុខអួតថាមាន់ខ្លួនរងាវត្រង់ម៉ោង។ មីងណាជឿ ហើយបិទម៉ោងរោទ៍ តែមាន់រងាវពាក់កណ្តាលអធ្រាត្រ ហើយដេកពេលព្រឹក។",
+ "characters": [
+  {
+   "id": "C01",
+   "name_km": "ពូសុខ",
+   "name_en": "Uncle Sok",
+   "age": "50",
+   "gender": "Male",
+   "face": "Square",
+   "body": "Stocky",
+   "hairstyle": "Short crew cut",
+   "hair_color": "Black with grey",
+   "skin": "Deep tan",
+   "eyes": "Small proud eyes",
+   "clothing": "Blue short-sleeve shirt, brown trousers",
+   "accessories": "Checked krama at waist",
+   "personality": "Boastful, never admits fault",
+   "voice_personality": "Booming",
+   "speaking_style": "Brags, then makes excuses",
+   "expressions": "Smug grin",
+   "movements": "Chest out",
+   "lock": "Uncle Sok: 50-year-old Cambodian man, square face, stocky body, short greying crew cut, deep tan skin, blue short-sleeve shirt, brown trousers, checked krama tied at waist.",
+   "voice": {
+    "gender": "Male",
+    "age": "50",
+    "speed": "Medium",
+    "emotion": "Proud",
+    "tone": "Booming",
+    "pronunciation": "Stretch boasts",
+    "delivery": "Calm absurd excuses"
+   }
+  },
+  {
+   "id": "C02",
+   "name_km": "មីងណា",
+   "name_en": "Aunt Na",
+   "age": "40",
+   "gender": "Female",
+   "face": "Heart-shaped",
+   "body": "Slim",
+   "hairstyle": "Low bun",
+   "hair_color": "Black",
+   "skin": "Light tan",
+   "eyes": "Wide eyes",
+   "clothing": "Pink blouse, blue sarong",
+   "accessories": "Hair clip",
+   "personality": "Trusting, then irritated",
+   "voice_personality": "Sharp, expressive",
+   "speaking_style": "Quick questions",
+   "expressions": "Raised eyebrow",
+   "movements": "Waves hands",
+   "lock": "Aunt Na: 40-year-old Cambodian woman, heart-shaped face, slim body, black low bun, light tan skin, pink blouse, blue sarong, hair clip.",
+   "voice": {
+    "gender": "Female",
+    "age": "40",
+    "speed": "Fast",
+    "emotion": "Curious to annoyed",
+    "tone": "Sharp",
+    "pronunciation": "Clear village speech",
+    "delivery": "Quick and dry"
+   }
+  }
+ ],
+ "scenes": [
+  {
+   "duration": 5,
+   "camera": "Static",
+   "location": "Village house yard with fence, evening",
+   "characters": [
+    "C01",
+    "C02"
+   ],
+   "description": "ពូសុខអួតមាន់",
+   "actions": "លើកមាន់បង្ហាញ",
+   "faces": "ពូអួត",
+   "body": "ទ្រូងប៉ោង",
+   "comedy": "ការអួតធំ",
+   "dialogue": [
+    [
+     "C01",
+     "មាន់ខ្ញុំរងាវត្រង់ម៉ោងជាងនាឡិកាទៀត!"
+    ]
+   ],
+   "image": "Uncle Sok proudly holding up A plump orange rooster with a red comb, Aunt Na watching over the fence.",
+   "start": "Holding the rooster.",
+   "motion": "He lifts it high.",
+   "end": "Rooster overhead.",
+   "sfx": "rooster cluck",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 5,
+   "camera": "Static",
+   "location": "Village house yard with fence, evening",
+   "characters": [
+    "C02",
+    "C01"
+   ],
+   "description": "មីងណាជឿ",
+   "actions": "បិទម៉ោងរោទ៍",
+   "faces": "មីងទុកចិត្ត",
+   "body": "ងក់ក្បាល",
+   "comedy": "ការទុកចិត្តដែលនឹងខុស",
+   "dialogue": [
+    [
+     "C02",
+     "អ៊ីចឹងយប់នេះ ខ្ញុំអត់ដាក់ម៉ោងរោទ៍ទេ។"
+    ]
+   ],
+   "image": "Aunt Na switching off a round alarm clock, Uncle Sok nodding, A plump orange rooster with a red comb between them.",
+   "start": "Holding the clock.",
+   "motion": "She switches it off and nods.",
+   "end": "Both smiling.",
+   "sfx": "click",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 5,
+   "camera": "Shake",
+   "location": "Bedroom window, night",
+   "characters": [
+    "C02"
+   ],
+   "description": "មាន់រងាវពាក់កណ្តាលអធ្រាត្រ",
+   "actions": "មីងភ្ញាក់ស្ទុះ",
+   "faces": "មុខខឹង",
+   "body": "អង្រួនមុង",
+   "comedy": "ខុសម៉ោងធ្ងន់ធ្ងរ",
+   "dialogue": [
+    [
+     "C02",
+     "ទើបម៉ោងពីរ! មាន់បងងងុយច្រឡំហើយ!"
+    ]
+   ],
+   "image": "Aunt Na bursting out of a mosquito net, A plump orange rooster with a red comb crowing on the windowsill, blue moonlight.",
+   "start": "Asleep.",
+   "motion": "The rooster crows; she jolts upright.",
+   "end": "Hair messy, glaring.",
+   "sfx": "loud rooster crow",
+   "music": "Silence, then sting"
+  },
+  {
+   "duration": 5,
+   "camera": "Slow Zoom In",
+   "location": "Village house yard with fence, night",
+   "characters": [
+    "C01",
+    "C02"
+   ],
+   "description": "ពូរកលេស",
+   "actions": "ពូនិយាយស្ងប់",
+   "faces": "ពូទំនុកចិត្ត មីងស្លឹក",
+   "body": "ឱបដៃ",
+   "comedy": "លេសមិនសមហេតុផល",
+   "dialogue": [
+    [
+     "C01",
+     "វាមិនខុសទេ វារងាវតាមម៉ោងអាមេរិក!"
+    ]
+   ],
+   "image": "Sleepy Uncle Sok in a doorway calmly raising one finger, deadpan Aunt Na with a lantern, A plump orange rooster with a red comb at his feet.",
+   "start": "Uncle yawning.",
+   "motion": "He raises a finger to explain; she stares.",
+   "end": "Long blank stare.",
+   "sfx": "crickets",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 5,
+   "camera": "Pan Right",
+   "location": "Village house yard with fence, bright late morning",
+   "characters": [
+    "C02",
+    "C01"
+   ],
+   "description": "គ្រប់គ្នាដេកជ្រុល",
+   "actions": "រត់ចេញ",
+   "faces": "ភ័យ",
+   "body": "សក់រញ៉េរញ៉ៃ",
+   "comedy": "គ្មានអ្នកដាស់",
+   "dialogue": [
+    [
+     "C02",
+     "ម៉ោងប្រាំបួនហើយ! មាន់ឯណា?"
+    ]
+   ],
+   "image": "Panicked Aunt Na running out with messy bun, Uncle Sok stumbling behind, high bright sun.",
+   "start": "Running out.",
+   "motion": "She runs in, searching; he follows.",
+   "end": "Both stop and look right.",
+   "sfx": "running steps",
+   "music": "Fast skor"
+  },
+  {
+   "duration": 5,
+   "camera": "Static",
+   "location": "Rooster coop, morning",
+   "characters": [
+    "C01"
+   ],
+   "description": "មាន់កំពុងដេក",
+   "actions": "ពូខ្សឹប",
+   "faces": "ពូមុខធ្ងន់ធ្ងរ",
+   "body": "ដាក់ម្រាមលើមាត់",
+   "comedy": "មាន់ធ្វើវេនយប់",
+   "dialogue": [
+    [
+     "C01",
+     "ស៊ូ... កុំរំខានវា វាធ្វើវេនយប់។"
+    ]
+   ],
+   "image": "Uncle Sok with a finger on lips beside A plump orange rooster with a red comb sleeping under a tiny blanket in its coop.",
+   "start": "Looking into the coop.",
+   "motion": "He puts a finger to his lips; the rooster snores. Hold.",
+   "end": "Rooster snoring.",
+   "sfx": "snore, comic sting",
+   "music": "Short sting"
+  }
+ ]
+}

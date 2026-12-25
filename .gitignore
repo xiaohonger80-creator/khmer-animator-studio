@@ -1,0 +1,7 @@
+node_modules/
+cache/
+exports/
+dist-electron/
+settings.json
+story-memory.json
+.env

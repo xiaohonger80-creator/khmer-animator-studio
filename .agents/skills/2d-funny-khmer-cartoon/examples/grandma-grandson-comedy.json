@@ -1,0 +1,413 @@
+{
+ "title": "Grandma Wants to Sell Vegetables Online",
+ "title_km": "យាយចង់លក់បន្លែតាមឡាយ",
+ "category": "Grandmother and Grandson / Online Business",
+ "story_km": "យាយមានត្រកួនលក់មិនដាច់។ ចៅណែនាំឱ្យឡាយលក់។ យាយយល់ច្រឡំ រួចក៏ចាប់ចិត្ត ឡាយលក់ តថ្លៃ និងសន្យាដឹកហ្វ្រីដោយប្រើចៅ។ ពេលលក់អស់ យាយក្លាយជាថៅកែ ហើយឱ្យការងារចៅដែលអស់កម្លាំងថែមទៀត។",
+ "characters": [
+  {
+   "id": "C01",
+   "name_km": "យាយ",
+   "name_en": "Grandma",
+   "age": "68",
+   "gender": "Female",
+   "face": "Round, full cheeks",
+   "body": "Short and plump, 3 heads tall",
+   "hairstyle": "Short cropped hair",
+   "hair_color": "Silver white",
+   "skin": "Warm tan",
+   "eyes": "Large round eyes",
+   "clothing": "Purple floral blouse, dark green sarong, red-white checked krama on shoulder",
+   "accessories": "Gold stud earrings, blue flip-flops",
+   "personality": "Bold, stubborn, quick to bargain",
+   "voice_personality": "Loud and warm",
+   "speaking_style": "Fast village speech, exclamations",
+   "expressions": "Wide grin, squint of suspicion",
+   "movements": "Slaps thigh, points finger",
+   "lock": "Grandma: 68-year-old Cambodian woman, round face, short plump body 3 heads tall, short cropped silver-white hair, warm tan skin, large round eyes, purple floral blouse, dark green sarong, red-and-white checked krama on left shoulder, gold stud earrings, blue flip-flops.",
+   "voice": {
+    "gender": "Female",
+    "age": "65-70",
+    "speed": "Medium-fast",
+    "emotion": "Energetic, excited",
+    "tone": "Slightly loud, humorous",
+    "pronunciation": "Stretch the last vowel on អើយ and អាឡូ",
+    "delivery": "Big swings; confident on punchlines"
+   }
+  },
+  {
+   "id": "C02",
+   "name_km": "ចៅ",
+   "name_en": "Grandson",
+   "age": "20",
+   "gender": "Male",
+   "face": "Oval",
+   "body": "Slim, taller than Grandma by one head",
+   "hairstyle": "Messy side-swept fringe",
+   "hair_color": "Black",
+   "skin": "Warm tan",
+   "eyes": "Large, often half-lidded",
+   "clothing": "Yellow T-shirt, navy shorts",
+   "accessories": "Black smartphone, red flip-flops",
+   "personality": "Tech-savvy, lazy, sarcastic",
+   "voice_personality": "Casual, playful",
+   "speaking_style": "Relaxed, trails off when tired",
+   "expressions": "Deadpan, jaw drop",
+   "movements": "Lounges, face-palms, slumps",
+   "lock": "Grandson: 20-year-old Cambodian man, oval face, slim body one head taller than Grandma, messy side-swept black hair, warm tan skin, large eyes, plain yellow T-shirt, navy shorts, red flip-flops.",
+   "voice": {
+    "gender": "Male",
+    "age": "18-22",
+    "speed": "Medium",
+    "emotion": "Confused, sarcastic, later exhausted",
+    "tone": "Casual",
+    "pronunciation": "Soft, clipped spoken forms",
+    "delivery": "Underplay against Grandma"
+   }
+  },
+  {
+   "id": "C03",
+   "name_km": "អតិថិជន (សំឡេង)",
+   "name_en": "Customer",
+   "offscreen": true,
+   "voice": {
+    "gender": "Female",
+    "age": "35-45",
+    "speed": "Fast",
+    "emotion": "Eager bargainer",
+    "tone": "Slightly tinny phone voice",
+    "pronunciation": "Clear market speech",
+    "delivery": "Reads like a comment spoken aloud"
+   }
+  }
+ ],
+ "scenes": [
+  {
+   "duration": 5,
+   "camera": "Quick Zoom",
+   "location": "Wooden stilt house yard, village, morning",
+   "characters": [
+    "C01"
+   ],
+   "description": "យាយលីកន្ត្រកត្រកួនធំជាងខ្លួន",
+   "actions": "ដាក់កន្ត្រកដល់ដីឮគ្រឹប",
+   "faces": "ភ្នែកធំ ស្រែក",
+   "body": "ច្រត់ចង្កេះ",
+   "comedy": "កន្ត្រកធំហួសហេតុ",
+   "dialogue": [
+    [
+     "C01",
+     "ចៅអើយ! ត្រកួនយាយច្រើនជាងអ្នកទិញទៀត!"
+    ]
+   ],
+   "image": "Grandma beside a gigantic woven basket of morning glory taller than herself, stilt house and banana trees behind, soft golden light, centered.",
+   "start": "Grandma hugging the huge basket.",
+   "motion": "She drops it with a bounce, puts hands on hips and shouts toward the house.",
+   "end": "Hands on hips, mouth open.",
+   "sfx": "thud, rooster",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 5,
+   "camera": "Static",
+   "location": "Under the stilt house, wooden bed and hammock",
+   "characters": [
+    "C02",
+    "C01"
+   ],
+   "description": "ចៅដេកអង្រឹងមើលទូរសព្ទ ហើយផ្តល់យោបល់",
+   "actions": "ចៅលើកទូរសព្ទ",
+   "faces": "ចៅធ្វើមុខស្ងប់ យាយសង្ស័យ",
+   "body": "ចៅដេកខ្ជិល",
+   "comedy": "ដំណោះស្រាយមកពីអ្នកខ្ជិលបំផុត",
+   "dialogue": [
+    [
+     "C02",
+     "យាយ ឡាយលក់ទៅ! អង្គុយនៅផ្ទះក៏គេទិញដែរ។"
+    ]
+   ],
+   "image": "Grandson lying in a hammock on the right holding a phone, Grandma standing left, shaded space under the house.",
+   "start": "Grandson swinging in hammock.",
+   "motion": "He swings, raises the phone and wiggles it; Grandma leans in.",
+   "end": "Phone held toward Grandma.",
+   "sfx": "hammock creak, pop",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 5,
+   "camera": "Slow Zoom In",
+   "location": "Under the stilt house, wooden bed and hammock",
+   "characters": [
+    "C01",
+    "C02"
+   ],
+   "description": "យាយយល់ច្រឡំពាក្យ ឡាយ",
+   "actions": "យាយកាន់ស្លាបព្រា និងក្រឡស្ករ",
+   "faces": "យាយងឿងឆ្ងល់ ចៅមុខស្លេក",
+   "body": "យាយផ្អៀងក្បាល",
+   "comedy": "លេងពាក្យ ឡាយ (live) និង ឡាយ (លាយចូលគ្នា)",
+   "dialogue": [
+    [
+     "C01",
+     "ឡាយអី? ឡាយស្ករ ឬឡាយអំបិល?"
+    ]
+   ],
+   "image": "Grandma holding a sugar jar and a salt jar, head tilted, Grandson face-palming behind.",
+   "start": "Grandma lifts two jars.",
+   "motion": "She raises one jar then the other; Grandson slowly face-palms.",
+   "end": "Jars raised, Grandson's hand on face.",
+   "sfx": "question boing, slide whistle",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 5,
+   "camera": "Static",
+   "location": "Under the stilt house, wooden bed and hammock",
+   "characters": [
+    "C02",
+    "C01"
+   ],
+   "description": "ចៅពន្យល់ការលក់តាមឡាយ",
+   "actions": "ចៅចង្អុលអេក្រង់",
+   "faces": "ចៅអត់ធ្មត់ យាយភ្នែកភ្លឺ",
+   "body": "អង្គុយជិតគ្នាលើគ្រែ",
+   "comedy": "យាយចាប់យល់ភ្លាមពេលឮថាមានគេទិញ",
+   "dialogue": [
+    [
+     "C02",
+     "និយាយដាក់ទូរសព្ទ គេមើលឃើញ គេខមិនទិញ!"
+    ]
+   ],
+   "image": "Both sitting on the wooden bed, Grandson pointing at a phone with heart icons floating, Grandma leaning close.",
+   "start": "Sitting side by side.",
+   "motion": "He taps the screen and mimes talking; her eyes grow and sparkle.",
+   "end": "Grandma's eyes sparkling.",
+   "sfx": "tap, notification ding",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 5,
+   "camera": "Quick Zoom",
+   "location": "Under the stilt house, wooden bed and hammock",
+   "characters": [
+    "C01",
+    "C02"
+   ],
+   "description": "យាយរំភើប ត្រៀមខ្លួនធ្វើតារា",
+   "actions": "រៀបក្រមា លាបក្រែមមាត់",
+   "faces": "យាយញញឹមអួត ចៅភ្ញាក់",
+   "body": "ឈរបោះជំហានដូចតារា",
+   "comedy": "យាយខ្វល់រូបសម្រស់ជាងបន្លែ",
+   "dialogue": [
+    [
+     "C01",
+     "អ៊ីចឹងយាយជាតារាហើយ! យកក្រែមលាបមាត់មក!"
+    ]
+   ],
+   "image": "Grandma striking a glamorous pose with a red lipstick and a small mirror, sparkles around, Grandson startled.",
+   "start": "Grandma springs up.",
+   "motion": "She flips the krama like a scarf, dabs lipstick, poses.",
+   "end": "Glamour pose with chin up.",
+   "sfx": "sparkle, whoosh",
+   "music": "Short showbiz fanfare"
+  },
+  {
+   "duration": 4,
+   "camera": "Shake",
+   "location": "Wooden stilt house yard, village, morning",
+   "characters": [
+    "C01"
+   ],
+   "description": "ការឡាយចាប់ផ្តើម មុខយាយជិតកាមេរ៉ាពេក",
+   "actions": "យាយគោះអេក្រង់",
+   "faces": "ភ្នែកធំពេញស៊ុម",
+   "body": "ឱនចូលជិត",
+   "comedy": "ឃើញតែច្រមុះ និងភ្នែក",
+   "dialogue": [
+    [
+     "C01",
+     "អាឡូ! អាឡូ! មាននរណានៅក្នុងហ្នឹងអត់?"
+    ]
+   ],
+   "image": "Extreme close-up of Grandma's face filling the frame from the phone's point of view, red lipstick, vegetables blurred behind.",
+   "start": "Face very close to the lens.",
+   "motion": "She taps the lens, peers with one eye, then the other.",
+   "end": "One huge eye filling the frame.",
+   "sfx": "glass tap, live-start chime",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 7,
+   "camera": "Static",
+   "location": "Wooden stilt house yard, village, morning",
+   "characters": [
+    "C01",
+    "C02",
+    "C03"
+   ],
+   "description": "អតិថិជនតថ្លៃ យាយចុះថ្លៃតាមរបៀបយាយ",
+   "actions": "លើកត្រកួនបីបាច់",
+   "faces": "យាយអួត ចៅឆ្ងល់",
+   "body": "យាយបង្ហាញម្រាមបី",
+   "comedy": "បញ្ចុះថ្លៃដែលមិនបានចុះ",
+   "dialogue": [
+    [
+     "C03",
+     "យាយ ចុះថ្លៃបានអត់?"
+    ],
+    [
+     "C01",
+     "មួយពីរពាន់ ទិញបីប្រាំមួយពាន់!"
+    ],
+    [
+     "C02",
+     "អត់ចុះសោះ!"
+    ]
+   ],
+   "image": "Grandma holding three bunches of morning glory facing a phone on a tripod, blank chat bubbles floating, Grandson at the side confused.",
+   "start": "Grandma holds up one bunch.",
+   "motion": "She raises three bunches proudly; Grandson counts on his fingers and frowns.",
+   "end": "Three bunches held high.",
+   "sfx": "ding, cash register",
+   "music": "Playful roneat and skor loop"
+  },
+  {
+   "duration": 5,
+   "camera": "Slow Zoom In",
+   "location": "Wooden stilt house yard, village, morning",
+   "characters": [
+    "C01",
+    "C02",
+    "C03"
+   ],
+   "description": "យាយសន្យាដឹកហ្វ្រី ដោយប្រើចៅ",
+   "actions": "ចង្អុលទៅកង់ចាស់",
+   "faces": "ចៅមាត់ហាធំ",
+   "body": "ចៅរឹងខ្លួន",
+   "comedy": "អ្នកសន្យាមិនមែនអ្នកដឹក",
+   "dialogue": [
+    [
+     "C03",
+     "ហ្វ្រីដឹកអត់?"
+    ],
+    [
+     "C01",
+     "ហ្វ្រី! ចៅយាយជិះកង់ជូនដល់ផ្ទះ!"
+    ]
+   ],
+   "image": "Grandma pointing at an old bicycle, Grandson frozen with jaw dropped.",
+   "start": "Grandma facing the phone.",
+   "motion": "She swings her arm to the bicycle; Grandson's jaw drops.",
+   "end": "Grandson frozen, jaw down.",
+   "sfx": "bicycle bell, record scratch",
+   "music": "Music stops, then resumes"
+  },
+  {
+   "duration": 5,
+   "camera": "Pan Right",
+   "location": "Wooden stilt house yard, village, morning",
+   "characters": [
+    "C02",
+    "C01",
+    "C03"
+   ],
+   "description": "ការកម្ម៉ង់ហូរចូល រួមទាំងខេត្តឆ្ងាយ",
+   "actions": "ចៅផ្ទុកថង់បន្លែលើកង់",
+   "faces": "ចៅភ័យ យាយស្ងប់",
+   "body": "ចៅញ័រជើង យាយបក់ដៃ",
+   "comedy": "ដឹកហ្វ្រីទៅដល់សៀមរាប",
+   "dialogue": [
+    [
+     "C02",
+     "យាយ! សៀមរាបក៏កម្ម៉ង់ដែរ!"
+    ],
+    [
+     "C01",
+     "ហ្វ្រីហើយ ជិះទៅ!"
+    ]
+   ],
+   "image": "Grandson beside a bicycle overloaded with bags of vegetables, Grandma calmly waving him off, red dirt road.",
+   "start": "Grandson holding the phone in alarm.",
+   "motion": "Bags pile onto the bicycle; Grandma waves him away.",
+   "end": "Grandson wobbling on the bicycle.",
+   "sfx": "rapid dings, bell",
+   "music": "Faster version of main loop"
+  },
+  {
+   "duration": 4,
+   "camera": "Slow Zoom Out",
+   "location": "Wooden stilt house yard, village, morning",
+   "characters": [
+    "C01"
+   ],
+   "description": "បន្លែលក់អស់",
+   "actions": "ផ្កាប់កន្ត្រកទទេ រាប់លុយ",
+   "faces": "យាយញញឹមជ័យជម្នះ",
+   "body": "រាំតិចៗ",
+   "comedy": "យាយឯងសរសើរខ្លួនឯង",
+   "dialogue": [
+    [
+     "C01",
+     "អស់រលីង! យាយកើតមកធ្វើថៅកែ!"
+    ]
+   ],
+   "image": "Grandma dancing beside an upturned empty basket, fanning herself with riel-like banknotes with no readable text.",
+   "start": "Flipping the basket over.",
+   "motion": "She flips it, does a small Khmer dance with curved hands, fans the notes.",
+   "end": "Proud pose on one leg.",
+   "sfx": "cash register, cheer",
+   "music": "Triumphant skor and roneat"
+  },
+  {
+   "duration": 5,
+   "camera": "Static",
+   "location": "Wooden stilt house yard, village, morning",
+   "characters": [
+    "C02",
+    "C01"
+   ],
+   "description": "ចៅត្រឡប់មកវិញ អស់កម្លាំង សុំច្បាប់",
+   "actions": "ដួលក្បែរកង់",
+   "faces": "ចៅភ្នែកវិលវល់",
+   "body": "វារលើដី លើកដៃ",
+   "comedy": "ចៅហៅយាយថា ថៅកែ",
+   "dialogue": [
+    [
+     "C02",
+     "ថៅកែ... សុំច្បាប់មួយថ្ងៃបានអត់?"
+    ]
+   ],
+   "image": "Exhausted sweaty Grandson sprawled beside the bicycle raising one weak hand, Grandma standing over him, orange evening light.",
+   "start": "Grandson staggers in.",
+   "motion": "He collapses and weakly raises a hand.",
+   "end": "Flat on the ground, hand up.",
+   "sfx": "thud, panting, crickets",
+   "music": "Slow sad tro"
+  },
+  {
+   "duration": 5,
+   "camera": "Quick Zoom",
+   "location": "Wooden stilt house yard, village, morning",
+   "characters": [
+    "C01",
+    "C02"
+   ],
+   "description": "យាយថៅកែបន្ថែមការងារ",
+   "actions": "ពាក់វ៉ែនតាខ្មៅ ដាក់កន្ត្រកត្រប់លើចៅ",
+   "faces": "យាយមុខស្មើ ចៅស្រក់ទឹកភ្នែក",
+   "body": "យាយឱបដៃ",
+   "comedy": "លេងពាក្យ ច្បាប់ (ឈប់សម្រាក) និង ច្បាប់ (បទបញ្ជា)",
+   "dialogue": [
+    [
+     "C01",
+     "បាន! ច្បាប់ទីមួយ ហាមសម្រាក!"
+    ]
+   ],
+   "image": "Grandma now wearing black sunglasses, arms crossed, a huge basket of eggplants resting on the Grandson's lap, comic tears.",
+   "start": "Grandma puts on sunglasses.",
+   "motion": "She drops a basket of eggplants on him and crosses her arms; his tears spring out. Hold the last second.",
+   "end": "Boss pose, Grandson buried in eggplants.",
+   "sfx": "thud, comic sting",
+   "music": "Silence, then short sting"
+  }
+ ]
+}

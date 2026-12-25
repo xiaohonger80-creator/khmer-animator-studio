@@ -1,0 +1,49 @@
+import { INFO, BEAST_KM, HELD_TOO, WEARABLE, SHOULDERABLE, HEADABLE } from './names.js';
+// Everything a story may refer to. Shared by the browser and the server (AI schema).
+export const PLACES = {
+  village: 'ភូមិ', field: 'វាលស្រែ', garden: 'សួនដំណាំ', home: 'ក្នុងផ្ទះ', kitchen: 'ផ្ទះបាយ', school: 'សាលារៀន',
+  classroom: 'ក្នុងថ្នាក់រៀន', bedroom: 'បន្ទប់គេង', apartment: 'ក្នុងអគារ/ខុនដូ', library: 'បណ្ណាល័យ', palace_hall: 'ក្នុងរាជវាំង', lake: 'បឹង',
+  market: 'ផ្សារ', forest: 'ព្រៃ', river: 'មាត់ទន្លេ', mountain: 'ភ្នំ', ruins: 'ប្រាសាទបុរាណ', road: 'ផ្លូវភូមិ',
+  park: 'សួនច្បារ', haunted: 'ផ្ទះចាស់', cave: 'រូងភ្នំ', lab: 'បន្ទប់បង្កើត', town: 'ទីក្រុង', city: 'ទីក្រុងទំនើប',
+  cafe: 'ហាងកាហ្វេ', office: 'ការិយាល័យ', mall: 'ផ្សារទំនើប', restaurant: 'ភោជនីយដ្ឋាន', station: 'ស្ថានីយ៍/ចំណត',
+  nightmarket: 'ផ្សាររាត្រី', playground: 'សួនកម្សាន្ត', construction: 'ការដ្ឋានសំណង់', palace: 'ព្រះបរមរាជវាំង',
+  bridge: 'លើស្ពាន', hospital: 'មន្ទីរពេទ្យ', planet: 'ភពចម្លែក', festival: 'ពិធីបុណ្យ',
+};
+export const TIMES = { dawn: 'ព្រលឹម', day: 'ថ្ងៃ', dusk: 'ល្ងាច', night: 'យប់' };
+export const WEATHERS = { clear: 'មេឃស្រឡះ', wind: 'ខ្យល់', rain: 'ភ្លៀង', fog: 'អ័ព្ទ', storm: 'ព្យុះ' };
+export const MOODS = { calm: 'ស្ងប់', happy: 'សប្បាយ', tense: 'តានតឹង', sad: 'សោក', funny: 'កំប្លែង', epic: 'អស្ចារ្យ' };
+export const EMOTIONS = ['neutral', 'happy', 'sad', 'scared', 'angry', 'surprised'];
+export const PROPS = [...new Set(['compost', 'chest', 'boat', 'fire', 'table', 'well', 'basket', 'sign', 'drum', 'mango', 'radio', 'ship',
+  'cart', 'dog', 'ox', 'chicken', 'tent', 'crystal', 'flowers', 'trophy', 'lamp', 'sack', 'bridge', 'brokenbridge',
+  'motorbike', 'bicycle', 'car', 'tuktuk', 'truck', 'tractor', 'oxcart', 'bus', 'plane', 'house', 'tree', 'rock', 'bed', 'chair', 'tv', 'computer', 'jar',
+  'ball', 'ladder', 'books', 'money', 'birthday', ...Object.keys(INFO)])];
+export const LOOKS = ['farmer', 'boy', 'girl', 'girl2', 'sporty', 'sportyf', 'father', 'mother', 'grandpa', 'grandma', 'rabbit',
+  'monkey', 'tiger', 'ghost', 'robot', 'robot_mech', 'robot_nano', 'robot_cyber', 'robot_gold',
+  'kid', 'kidf', 'man', 'man2', 'woman', 'woman2', 'grandpa2', 'grandma2', 'monk', 'doctor', 'doctorf', 'police', 'king',
+  'office', 'officef', 'chef', 'worker', 'delivery', 'singer', 'teacher', 'prince', 'princess',
+  'angel', 'angelf', 'yak', 'yakf', ...Object.keys(BEAST_KM)];
+export const DOING = {
+  idle: 'ឈរ', walk: 'ដើរ', run: 'រត់', sneak: 'លបដើរ', talk: 'និយាយ', wave: 'បក់ដៃ', sampeah: 'សំពះ', point: 'ចង្អុល',
+  nod: 'ងក់ក្បាល', think: 'គិត', cheer: 'ស្រែកអបអរ', clap: 'ទះដៃ', jump: 'លោត', dance: 'រាំ', laugh: 'សើច', cry: 'យំ',
+  scared: 'ភ័យ', shock: 'ភ្ញាក់ផ្អើល', angry: 'ខឹង', sit: 'អង្គុយ', kneel: 'លុតជង្គង់', sleep: 'គេង', meditate: 'ធ្វើសមាធិ',
+  water: 'ស្រោចទឹក', dig: 'ជីកដី', plant: 'ដាំ', pick: 'បេះ/រើស', shovel: 'លាយជី', carry: 'កាន់កញ្ច្រែង', feed: 'ឱ្យចំណី',
+  sweep: 'បោស', cook: 'ចម្អិន', eat: 'ញ៉ាំ', drink: 'ផឹកទឹក', wash: 'លាងដៃ', read: 'អាន', write: 'សរសេរ', phone: 'ទូរស័ព្ទ',
+  paint: 'គូរ/លាបពណ៌', hammer: 'វាយញញួរ', push: 'រុញ/ទាញ', give: 'ឱ្យ', hold: 'កាន់វត្ថុ', lantern: 'កាន់ចង្កៀង',
+  fish: 'ស្ទូចត្រី', row: 'អុំទូក', kite: 'បង្ហោះខ្លែង', flute: 'ផ្លុំខ្លុយ', drum: 'វាយស្គរ',
+  jacks: 'លោតបើកដៃ', squat: 'អង្គុយងើប', stretch: 'ពត់ខ្លួន', lift: 'លើកវត្ថុ', float: 'អណ្តែត',
+  motorbike: 'ជិះម៉ូតូ', bicycle: 'ជិះកង់', car: 'បើកឡាន', tuktuk: 'បើកតុកតុក', truck: 'បើកឡានដឹកទំនិញ', tractor: 'បើកត្រាក់ទ័រ', oxcart: 'ជិះរទេះគោ', ride: 'ជិះជាមួយគេ',
+  kick: 'ទាត់បាល់', swim: 'ហែលទឹក', climb: 'ឡើងជណ្តើរ', type: 'វាយកុំព្យូទ័រ', umbrella: 'បាំងឆ័ត្រ', harvest: 'ច្រូតស្រូវ', net: 'បង់សំណាញ់', bucket: 'យួរធុងទឹក',
+  sword: 'កាប់ដាវ', spear: 'ចាក់លំពែង', bow: 'បាញ់ធ្នូ', axe: 'កាប់ពូថៅ', shield: 'លើកខែលការពារ', slingshot: 'បាញ់ចំពាម',
+};
+// "hold:sword", "wear:backpack", "shoulder:ricesack", "head:basket": natural ways to carry or wear things
+export const ACTIONS = {
+  ...DOING,
+  ...Object.fromEntries(Object.entries(WEARABLE).map(([k, km]) => ['wear:' + k, (['backpack', 'bag', 'guitar', 'chapei', 'bow', 'sword', 'shield'].includes(k) ? 'ស្ពាយ' : 'ពាក់') + km])),
+  ...Object.fromEntries(Object.entries(SHOULDERABLE).map(([k, km]) => ['shoulder:' + k, 'លី' + km])),
+  ...Object.fromEntries(Object.entries(HEADABLE).map(([k, km]) => ['head:' + k, 'ទូល' + km])),
+  ...Object.fromEntries([...Object.entries(INFO).filter(([, o]) => o.hand).map(([k, o]) => [k, o.km[0]]), ...Object.entries(HELD_TOO)].map(([k, km]) => ['hold:' + k, 'កាន់' + km])),
+};
+export const ROLES = ['h', 'f', 'e', 'x', 'a', 'b', 'c', 'd', 'g', 'k']; // up to ten people in a story
+// How a scene begins: at once, after time has passed, somewhere else at the same time, or as a new part.
+export const VIEWS = { wide: 'ឆ្ងាយ ឃើញទាំងកន្លែង', full: 'ពេញខ្លួន', mid: 'ពាក់កណ្តាលខ្លួន', close: 'ជិតមុខ', detail: 'ជិតដៃ និងវត្ថុ' };
+export const CUTS = { cut: 'កាត់ភ្លាមៗ', fade: 'រលាយចូលគ្នា', wipe: 'រំកិល (កន្លែងផ្សេង)', iris: 'រង្វង់បិទបើក' };

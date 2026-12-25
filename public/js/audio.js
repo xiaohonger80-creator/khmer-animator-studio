@@ -1,0 +1,996 @@
+// Pure Google AI Studio Gemini TTS 48kHz Human Voices, studio mastering, music, sound effects and stereo mix.
+import { rng } from './story.js';
+import { INDOOR } from './places.js';
+import { detectBeatEmotion, applyVoiceEmotionDsp, emotionDuckFactor, injectEmotionAudio, funnySettings } from './funny-emotion-audio.js';
+import { getStoryVoicePrefs, geminiVoiceSpecFor } from './gemini-tts-studio.js';
+
+export const RATE = 48000;
+const { sin, PI, exp, max, min, abs, floor, sqrt, pow } = Math;
+const TAU = PI * 2;
+
+// ---------- Google Gemini AI Studio Realistic Human Voices ----------
+export function voiceFor(story, who, lang, narrator, emo = null) {
+  return geminiVoiceSpecFor(story, who, lang, narrator, funnySettings.emotionVoice ? emo : null);
+}
+
+// Studio broadcast voice polish: removes DC/rumble, preserves natural breaths, smooth cosine edges, soft-knee leveling
+function masterHumanVoice(raw) {
+  // Trim only dead digital silence while preserving soft Khmer initial consonants (45ms lead-in) and natural tail (175ms)
+  const th = 0.0012;
+  let s = 0, e = raw.length - 1;
+  while (s < e && abs(raw[s]) < th) s++;
+  while (e > s && abs(raw[e]) < th) e--;
+  s = max(0, s - floor(RATE * 0.045));
+  e = min(raw.length, e + floor(RATE * 0.175));
+
+  const len = max(1, e - s);
+  const pcm = new Float32Array(len);
+
+  // 1. Clean 75Hz 1st-order high-pass filter (removes mic rumble/DC while preserving warm chest resonance)
+  const rc = 1 / (TAU * 75);
+  const dt = 1 / RATE;
+  const alphaHp = rc / (rc + dt);
+  let prevIn = 0, prevOut = 0;
+
+  // 2. Subtle high-shelf air/clarity tilt (+1.2dB gentle presence for crisp close-mic voice)
+  let lpPrev = 0;
+  const lpAlpha = 0.18;
+
+  let sumSq = 0, activeN = 0, pk = 0;
+  for (let i = 0; i < len; i++) {
+    const x = raw[s + i];
+    const hp = alphaHp * (prevOut + x - prevIn);
+    prevIn = x;
+    prevOut = hp;
+    lpPrev += (hp - lpPrev) * lpAlpha;
+    const air = hp - lpPrev;
+    const v = hp + air * 0.12;
+    pcm[i] = v;
+    const q = abs(v);
+    if (q > 0.012) { sumSq += v * v; activeN++; }
+    if (q > pk) pk = q;
+  }
+
+  // 3. Natural RMS leveling + gentle soft-knee limiter (keeps natural human speech dynamics without harshness)
+  const rms = sqrt(sumSq / max(1, activeN));
+  const gain = min(0.17 / max(0.01, rms), 1.05 / max(0.01, pk));
+  const fadeIn = min(floor(RATE * 0.012), floor(len * 0.25));
+  const fadeOut = min(floor(RATE * 0.028), floor(len * 0.25));
+
+  for (let i = 0; i < len; i++) {
+    let v = pcm[i] * gain;
+    // Soft-knee saturation only above 0.78 so normal speech stays 100% transparent
+    const av = abs(v);
+    if (av > 0.78) {
+      const excess = (av - 0.78) / 0.22;
+      v = Math.sign(v) * (0.78 + 0.17 * (excess / (1 + excess)));
+    }
+    // Silky cosine fade-in / fade-out (zero clicks)
+    if (i < fadeIn) v *= 0.5 - 0.5 * Math.cos((i / fadeIn) * PI);
+    if (i >= len - fadeOut) v *= 0.5 - 0.5 * Math.cos(((len - 1 - i) / max(1, fadeOut)) * PI);
+    pcm[i] = v;
+  }
+  return pcm;
+}
+
+const decoder = new OfflineAudioContext(1, 1, RATE);
+const clipCache = new Map();
+const MAX_CLIP_CACHE_ENTRIES = 160;
+const MAX_CLIP_CACHE_SAMPLES = RATE * 360; // ~6 min decoded PCM (~69 MB Float32 per tab ceiling)
+let clipCacheSamples = 0;
+
+function clipCacheSet(key, clip) {
+  const prev = clipCache.get(key);
+  if (prev) { clipCache.delete(key); clipCacheSamples -= prev.pcm?.length || 0; }
+  const len = clip?.pcm?.length || 0;
+  while ((clipCache.size >= MAX_CLIP_CACHE_ENTRIES || clipCacheSamples + len > MAX_CLIP_CACHE_SAMPLES) && clipCache.size > 0) {
+    const oldest = clipCache.keys().next().value;
+    const oc = clipCache.get(oldest);
+    clipCache.delete(oldest);
+    clipCacheSamples -= oc?.pcm?.length || 0;
+  }
+  clipCache.set(key, clip);
+  clipCacheSamples += len;
+}
+
+export function clearAudioClipCache() {
+  const count = clipCache.size;
+  clipCache.clear();
+  clipCacheSamples = 0;
+  return count;
+}
+
+export function audioClipCacheStats() {
+  return { entries: clipCache.size, approxMB: Number(((clipCacheSamples * 4) / 1e6).toFixed(1)) };
+}
+
+function buildClip(raw, emoTag = '', look = null, isNarrator = false) {
+  let pcm = masterHumanVoice(raw);
+  // Narrator stays smooth, even, and natural from start to end (no per-beat volume/emotion jumps!)
+  if (emoTag && !isNarrator) pcm = applyVoiceEmotionDsp(pcm, emoTag, look);
+  const hop = RATE / 50, env = new Float32Array(Math.ceil(pcm.length / hop));
+  for (let i = 0; i < env.length; i++) {
+    let q = 0;
+    for (let j = i * hop; j < min(pcm.length, (i + 1) * hop); j++) q = max(q, abs(pcm[j]));
+    env[i] = min(1, max(0, q - 0.04) * 2.4);
+  }
+  return { pcm, env, dur: pcm.length / RATE };
+}
+
+function clipCacheKey(req, emoTag, look, provider = 'auto') {
+  return JSON.stringify({
+    text: req.text,
+    voice: req.voice,
+    nar: req.isNarrator ? 1 : 0,
+    prov: provider || 'auto',
+    voicePrompt: req.voicePrompt || '',
+    stylePrompt: req.isNarrator ? '' : (req.stylePrompt || ''),
+    anchorKey: req.anchorKey || '',
+    ref: req.referenceVoiceId || '',
+    cfg: req.cfgValue || 2.0,
+    steps: req.inferenceTimesteps || 6,
+    emo: req.isNarrator ? '' : (emoTag || ''),
+    look: look || '',
+  });
+}
+
+// Zero-socket-hold async TTS fetch: frees Chrome's 6-connection HTTP/1.1 limit immediately!
+// Even 50-100 tabs generating voices concurrently never hang new tabs or UI actions.
+async function fetchVoxAudio(payload, cancelled = null) {
+  let r = await fetch('/api/tts-async', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  // Fallback if an older server instance lacks /api/tts-async
+  if (r.status === 404) {
+    r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Gemini TTS HTTP ' + r.status);
+    const eng = r.headers?.get?.('X-TTS-Engine') || '';
+    return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng };
+  }
+  if (r.status === 200) {
+    const eng = r.headers?.get?.('X-TTS-Engine') || '';
+    return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng };
+  }
+  if (r.status !== 202) {
+    throw new Error((await r.json().catch(() => ({}))).error || 'Gemini TTS HTTP ' + r.status);
+  }
+  const { jobId } = await r.json();
+  if (!jobId) throw new Error('Server returned no TTS jobId');
+
+  const deadline = Date.now() + 180_000;
+  let pollMs = 60;
+  while (Date.now() < deadline) {
+    if (cancelled?.()) {
+      fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' }).catch(() => {});
+      throw new Error('cancelled');
+    }
+    await new Promise(res => setTimeout(res, pollMs));
+    pollMs = min(320, Math.round(pollMs * 1.25));
+    const jr = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+    if (!jr.ok) continue;
+    const { job } = await jr.json().catch(() => ({}));
+    if (!job) continue;
+    if (job.status === 'done') {
+      const audioUrl = job.result?.audioUrl;
+      if (!audioUrl) throw new Error('TTS job completed without audioUrl');
+      const ar = await fetch(audioUrl);
+      if (!ar.ok) throw new Error('Failed to download cached TTS audio HTTP ' + ar.status);
+      const eng = job.result?.engineUsed || ar.headers?.get?.('X-TTS-Engine') || '';
+      return { pcm: (await decoder.decodeAudioData(await ar.arrayBuffer())).getChannelData(0), engineUsed: eng };
+    }
+    if (job.status === 'failed' || job.status === 'cancelled') {
+      throw new Error(job.error || 'Gemini TTS job failed');
+    }
+  }
+  throw new Error('Gemini TTS job timed out');
+}
+
+async function fetchVoxPcm(payload, cancelled = null) {
+  return (await fetchVoxAudio(payload, cancelled)).pcm;
+}
+
+// Estimate Khmer/English acoustic speaking bounds so skipped words, dropped lines, or runaway loops are caught!
+export function expectedSpeechBounds(text) {
+  const clean = String(text || '').replace(/[\u200B-\u200D\u2060\uFEFF\s។៖,!?;…"'«»]+/g, '');
+  // Count base pronounceable units (ignoring Khmer subscript coeng marker \u17D2 so weights stay fair)
+  const units = clean.replace(/\u17D2/g, '').length;
+  const minDur = max(0.32, units * 0.036); // fast speech ceiling (~27 units/s) -> below this = skipped words!
+  const maxDur = max(2.8, units * 0.24 + 1.8); // slow expressive ceiling -> above this = runaway/loop!
+  return { units, minDur, maxDur };
+}
+
+export function verifyClipCompleteness(raw, text, sampleRate = RATE) {
+  if (!raw || raw.length < floor(sampleRate * 0.2)) return { ok: false, reason: 'too_short_raw' };
+  const th = 0.003;
+  let s = 0, e = raw.length - 1, peak = 0, active = 0;
+  for (let i = 0; i < raw.length; i += 4) {
+    const a = abs(raw[i]);
+    if (a > peak) peak = a;
+    if (a > th) active++;
+  }
+  if (peak < 0.025) return { ok: false, reason: 'silent' };
+  while (s < e && abs(raw[s]) < th) s++;
+  while (e > s && abs(raw[e]) < th) e--;
+  const speechDur = (e - s) / sampleRate;
+  const activeRatio = active / max(1, Math.ceil(raw.length / 4));
+  const { units, minDur, maxDur } = expectedSpeechBounds(text);
+  if (units >= 6 && speechDur < minDur) return { ok: false, reason: 'skipped_or_truncated', speechDur, minDur };
+  if (units >= 6 && speechDur > maxDur) return { ok: false, reason: 'runaway_or_merged', speechDur, maxDur };
+  if (activeRatio < 0.04) return { ok: false, reason: 'low_speech_density', activeRatio };
+  return { ok: true, speechDur, peak, activeRatio };
+}
+
+function encodePcm16WavBase64(pcm, sampleRate = RATE) {
+  const n = pcm.length;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const ws = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+  ws(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); ws(8, 'WAVE');
+  ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  ws(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const s = max(-1, min(1, pcm[i]));
+    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+function persistSplitSliceAsync(req, pcm, provider = 'gemini') {
+  if (typeof fetch !== 'function' || !pcm || pcm.length < RATE * 0.25) return;
+  try {
+    const audio_b64 = encodePcm16WavBase64(pcm, RATE);
+    fetch('/api/gemini-tts/cache-put', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: req.text,
+        voice: req.voice,
+        isNarrator: Boolean(req.isNarrator),
+        provider,
+        stylePrompt: req.isNarrator ? '' : (req.stylePrompt || ''),
+        languageCode: req.languageCode || 'km-KH',
+        model: req.model || 'auto',
+        audio_b64,
+      }),
+    }).catch(() => {});
+  } catch { /* non-fatal */ }
+}
+
+async function loadClip(req, emo = null, look = null, { forceFresh = false, stepsOverride = null, cancelled = null, provider = 'auto' } = {}) {
+  const isNarrator = Boolean(req.isNarrator);
+  const emoTag = !isNarrator && funnySettings.emotionVoice ? (emo || '') : '';
+  const key = clipCacheKey(req, emoTag, look, provider);
+  if (!forceFresh && clipCache.has(key)) return clipCache.get(key);
+
+  const steps = stepsOverride ?? (req.inferenceTimesteps || 5);
+  const res = await fetchVoxAudio({
+    text: req.text,
+    voice: req.voice,
+    isNarrator,
+    provider,
+    stylePrompt: isNarrator ? '' : (req.stylePrompt || ''),
+    languageCode: req.languageCode || 'km-KH',
+    model: req.model || 'auto',
+    useCache: !forceFresh,
+  }, cancelled);
+  let a = res.pcm;
+  let engineUsed = String(res.engineUsed || '');
+  let check = verifyClipCompleteness(a, req.text, RATE);
+  // Automatic integrity retry on stronger Flash model ONLY when using Gemini (never switch engines on Built-In!)
+  if (!check.ok && !forceFresh && provider !== 'unlimited' && /^gemini-tts/i.test(engineUsed)) {
+    const retryRes = await fetchVoxAudio({
+      text: req.text,
+      voice: req.voice,
+      isNarrator,
+      provider,
+      stylePrompt: isNarrator ? '' : (req.stylePrompt || ''),
+      languageCode: req.languageCode || 'km-KH',
+      model: 'gemini-3.8-flash-tts',
+      useCache: false,
+    }, cancelled);
+    a = retryRes.pcm;
+    engineUsed = String(retryRes.engineUsed || engineUsed);
+    check = verifyClipCompleteness(a, req.text, RATE);
+  }
+  const clip = buildClip(a, emoTag, look, isNarrator);
+  clip.verified = check.ok;
+  clip.engineUsed = engineUsed;
+  // Never permanently cache a transient Google Translate fallback clip in browser memory either!
+  if (check.ok && !/^builtin-instant/i.test(engineUsed)) clipCacheSet(key, clip);
+  return clip;
+}
+
+// ---------- Fast Multi-Beat Acoustic Pause-Valley Splitter (DP alignment) ----------
+// Weighted Khmer/Latin speech length (ignores silent ZW chars & coeng marker, counts punctuation pauses).
+function speechWeight(text) {
+  const s = String(text || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
+  let w = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i], code = ch.charCodeAt(0);
+    if (code === 0x17D2) continue;
+    if (i > 0 && s.charCodeAt(i - 1) === 0x17D2) { w += 0.55; continue; }
+    if ((code >= 0x17B6 && code <= 0x17D3) || code === 0x17DD) { w += 0.25; continue; }
+    if (/\s/.test(ch)) { w += 0.1; continue; }
+    if (/[។៕!?…]/.test(ch)) { w += 3.0; continue; }
+    if (/[,;៖]/.test(ch)) { w += 1.8; continue; }
+    w += 1;
+  }
+  return max(4, w);
+}
+
+export function splitBatchedAudio(raw, texts, sampleRate = RATE) {
+  const k = texts.length;
+  if (k <= 1) return [raw];
+
+  // Trim outer leading/trailing silence first so expected proportional targets align accurately
+  const outerTh = 0.0045;
+  let s0 = 0, s1 = raw.length - 1;
+  while (s0 < s1 && abs(raw[s0]) < outerTh) s0++;
+  while (s1 > s0 && abs(raw[s1]) < outerTh) s1--;
+  s0 = max(0, s0 - floor(sampleRate * 0.04));
+  s1 = min(raw.length, s1 + floor(sampleRate * 0.06));
+  const audio = raw.subarray(s0, s1);
+  const L = audio.length;
+  if (L < k * sampleRate * 0.4) return null;
+
+  // 10ms RMS energy frames
+  const hop = max(1, floor(sampleRate / 100));
+  const nF = floor(L / hop);
+  const rms = new Float32Array(nF);
+  const active = [];
+  for (let f = 0; f < nF; f++) {
+    let sum = 0;
+    const base = f * hop;
+    for (let j = 0; j < hop; j++) { const v = audio[base + j]; sum += v * v; }
+    const val = sqrt(sum / hop);
+    rms[f] = val;
+    if (val > 0.01) active.push(val);
+  }
+  active.sort((a, b) => a - b);
+  const medActive = active.length ? active[floor(active.length * 0.5)] : 0.08;
+
+  const weights = texts.map(speechWeight);
+  const totalW = weights.reduce((a, b) => a + b, 0);
+  const targets = [];
+  let accW = 0;
+  for (let m = 0; m < k - 1; m++) {
+    accW += weights[m];
+    targets.push(L * (accW / totalW));
+  }
+
+  const findValleys = (thresh, minFrames) => {
+    const out = [];
+    const marginF = floor(0.32 * 100);
+    let i = marginF;
+    while (i < nF - marginF) {
+      if (rms[i] < thresh) {
+        const start = i;
+        let minR = rms[i], minAt = i;
+        while (i < nF - marginF && rms[i] < thresh) {
+          if (rms[i] < minR) { minR = rms[i]; minAt = i; }
+          i++;
+        }
+        const frames = i - start;
+        if (frames >= minFrames) {
+          const mid = floor(((start + i) * 0.5) * hop);
+          out.push({ pos: mid, quietAt: minAt * hop, durMs: frames * 10, depth: 1 - minR / max(0.001, thresh) });
+        }
+      } else i++;
+    }
+    return out;
+  };
+
+  const solveDp = valleys => {
+    const M = k - 1, V = valleys.length;
+    if (V < M) return null;
+    const INF = 1e9;
+    const minSeg = floor(sampleRate * 0.36);
+    const maxShift = L * 0.34;
+    const dp = Array.from({ length: M }, () => new Float64Array(V).fill(INF));
+    const prev = Array.from({ length: M }, () => new Int32Array(V).fill(-1));
+
+    for (let j = 0; j < V; j++) {
+      const p = valleys[j].pos;
+      if (p < minSeg || L - p < (M) * minSeg) continue;
+      const dist = abs(p - targets[0]);
+      if (dist > maxShift) continue;
+      dp[0][j] = dist / L - 0.14 * min(1, valleys[j].durMs / 420) - 0.04 * valleys[j].depth;
+    }
+
+    for (let m = 1; m < M; m++) {
+      for (let j = m; j < V; j++) {
+        const p = valleys[j].pos;
+        if (L - p < (M - m) * minSeg) continue;
+        const dist = abs(p - targets[m]);
+        if (dist > maxShift) continue;
+        const localCost = dist / L - 0.14 * min(1, valleys[j].durMs / 420) - 0.04 * valleys[j].depth;
+        let best = INF, bestI = -1;
+        for (let i = m - 1; i < j; i++) {
+          if (dp[m - 1][i] >= INF * 0.5) continue;
+          if (p - valleys[i].pos < minSeg) continue;
+          const cand = dp[m - 1][i] + localCost;
+          if (cand < best) { best = cand; bestI = i; }
+        }
+        dp[m][j] = best;
+        prev[m][j] = bestI;
+      }
+    }
+
+    let bestEnd = INF, bestJ = -1;
+    for (let j = M - 1; j < V; j++) {
+      if (dp[M - 1][j] < bestEnd) { bestEnd = dp[M - 1][j]; bestJ = j; }
+    }
+    if (bestJ < 0 || bestEnd >= INF * 0.5) return null;
+
+    const cuts = new Array(M);
+    let cur = bestJ;
+    for (let m = M - 1; m >= 0; m--) {
+      cuts[m] = valleys[cur].pos;
+      cur = prev[m][cur];
+    }
+    return cuts;
+  };
+
+  // Pass 1: crisp inter-sentence pause valleys (>= 120ms)
+  const silTh1 = max(0.006, min(0.032, medActive * 0.18));
+  let cuts = solveDp(findValleys(silTh1, 12));
+  // Pass 2: slightly softer sentence pauses (>= 70ms)
+  if (!cuts) cuts = solveDp(findValleys(min(0.040, silTh1 * 1.4), 7));
+  if (!cuts) return null;
+
+  const slices = [];
+  let prevCut = 0;
+  for (const c of cuts) {
+    slices.push(audio.slice(prevCut, c));
+    prevCut = c;
+  }
+  slices.push(audio.slice(prevCut));
+
+  // Strict Acoustic Integrity Guard: reject the ENTIRE split if ANY line dropped words, stole phrases, or drifted!
+  const totalSliceDur = slices.reduce((sum, s) => sum + s.length, 0) / sampleRate;
+  for (let i = 0; i < k; i++) {
+    const chk = verifyClipCompleteness(slices[i], texts[i], sampleRate);
+    if (!chk.ok) return null;
+    const expectedShare = weights[i] / totalW;
+    const actualShare = (slices[i].length / sampleRate) / max(0.01, totalSliceDur);
+    const ratio = actualShare / max(0.01, expectedShare);
+    if (ratio < 0.68 || ratio > 1.48) return null;
+  }
+  return slices;
+}
+
+function joinBatchTexts(texts) {
+  return texts.map(t => {
+    const s = String(t || '').trim();
+    return /[។!?….]$/.test(s) ? s : s + '។';
+  }).join('\n\n');
+}
+
+// Per-line inline emotion tags inside Gemini Mega-Batch so EVERY line acts its own real emotion
+// while finishing 16 lines in ONE single ~7s API call!
+function joinBatchWithEmotions(batch) {
+  return batch.map(it => {
+    const s = String(it.req.text || '').trim();
+    const punct = /[។!?….]$/.test(s) ? s : s + '។';
+    const tag = String(it.req.stylePrompt || '').trim().replace(/[\[\]]/g, '');
+    return tag ? `[${tag}] ${punct}` : punct;
+  }).join('\n\n');
+}
+
+// Fast cached backend concurrency + active engine probe.
+// Built-In Unlimited TTS has zero quota, so we ALWAYS synthesize 1 beat = 1 pure clip (ZERO cross-scene slicing bugs!).
+let transportProbe = { ts: 0, concurrency: 10, isBuiltin: true, provider: 'auto', keyCount: 0 };
+async function detectTransportInfo(speedProfile) {
+  const now = Date.now();
+  if (now - transportProbe.ts < 6_000) {
+    const cap = transportProbe.isBuiltin ? 10 : (speedProfile.maxParallelCloud || 4);
+    return { ...transportProbe, concurrency: min(transportProbe.concurrency, cap) };
+  }
+  try {
+    const r = await fetch('/api/gemini-tts/status', { signal: AbortSignal.timeout(4000) });
+    if (r.ok) {
+      const st = await r.json();
+      const keyCount = Number(st.keyCount) || 0;
+      const isBuiltin = Boolean(st.isBuiltin || st.provider === 'unlimited' || !st.hasApiKey || st.geminiCoolingAll);
+      const rec = Number(st.recommendedConcurrency) || (isBuiltin ? 10 : 4);
+      transportProbe = { ts: now, concurrency: isBuiltin ? min(10, max(6, rec)) : rec, isBuiltin, provider: st.provider || 'auto', keyCount };
+      const cap = isBuiltin ? 10 : (speedProfile.maxParallelCloud || 4);
+      return { ...transportProbe, concurrency: min(transportProbe.concurrency, cap) };
+    }
+  } catch { /* default safely to fast built-in parallel daemon */ }
+  return { concurrency: 8, isBuiltin: true, provider: 'auto', keyCount: 0 };
+}
+
+export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
+  const clips = new Map();
+  const prefs = getStoryVoicePrefs();
+  const profile = prefs.speedProfile || { steps: 5, batchMaxBeats: 20, batchMaxChars: 1400, groupByEmotion: false, maxParallelCloud: 4, maxParallelLocal: 4 };
+
+  const transport = await detectTransportInfo(profile);
+  const allJobs = [];
+  for (const s of story.scenes) {
+    for (const b of s.beats) {
+      if (b.who === '-' || !(b[lang] || b.km || b.en)) continue;
+      const say = b[lang] ? lang : lang === 'km' ? 'en' : 'km';
+      const isNarrator = b.who === 'n';
+      const emo = isNarrator ? null : detectBeatEmotion(b, s);
+      const emoTag = !isNarrator && funnySettings.emotionVoice ? (emo || '') : '';
+      const look = story.cast[b.who]?.look || null;
+      const spec = voiceFor(story, b.who, say, narrator, emo);
+      const req = { text: b[say], ...spec, isNarrator };
+      allJobs.push({ b, s, say, emo, emoTag, look, isNarrator, req });
+    }
+  }
+
+  // Decide ONE consistent engine family for the ENTIRE story BEFORE hitting cache or network!
+  // On Free Tier `auto` (10 Gemini calls/day), any story > 10 beats CANNOT finish on Gemini without
+  // splitting the narrator half-WAV / half-MP3 -> lock cleanly to 100% Built-In Neural Khmer!
+  let builtinActive = transport.isBuiltin || (transport.provider === 'auto' && allJobs.length > 10 && transport.keyCount < 3);
+  let storyProvider = builtinActive ? 'unlimited' : (transport.provider === 'gemini' ? 'gemini' : 'auto');
+
+  for (const job of allJobs) {
+    job.cacheKey = clipCacheKey(job.req, job.emoTag, job.look, storyProvider);
+  }
+
+  const total = allJobs.length;
+  let done = 0;
+  const uncached = [];
+  // 0ms instant hit for in-memory cached beats (strictly matching locked storyProvider!)
+  for (const job of allJobs) {
+    if (clipCache.has(job.cacheKey)) {
+      clips.set(job.b.id, clipCache.get(job.cacheKey));
+      onProgress(++done / total, done, total);
+    } else {
+      uncached.push(job);
+    }
+  }
+  if (!uncached.length || cancelled()) return { clips, failed: [] };
+
+  // Single-roundtrip server disk/RAM cache pre-check using the exact locked storyProvider!
+  const serverHits = new Set();
+  if (uncached.length > 1) {
+    try {
+      const r = await fetch('/api/gemini-tts/cache-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: uncached.map(j => ({
+            text: j.req.text,
+            voice: j.req.voice,
+            isNarrator: j.isNarrator,
+            provider: storyProvider,
+            stylePrompt: j.isNarrator ? '' : (j.req.stylePrompt || ''),
+            languageCode: j.req.languageCode || 'km-KH',
+            model: j.req.model || 'auto',
+          })),
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (r.ok) {
+        const data = await r.json();
+        for (const i of data?.hits || []) serverHits.add(i);
+      }
+    } catch { /* fallback to normal flow */ }
+  }
+
+  const coldJobs = [];
+  const warmJobs = [];
+  uncached.forEach((j, idx) => (serverHits.has(idx) ? warmJobs : coldJobs).push(j));
+
+  const concurrency = builtinActive ? min(10, max(6, transport.concurrency)) : max(1, transport.concurrency);
+  // Built-In Unlimited TTS ALWAYS runs 1 beat = 1 pure audio file (ZERO word drops, ZERO cross-scene bleed!).
+  // Gemini AI Studio batches strictly within the SAME scene (max 5 beats / 380 chars) with tight acoustic verification.
+  const effectiveMaxBeats = builtinActive ? 1 : max(1, min(5, Number(profile.batchMaxBeats) || 5));
+  const effectiveMaxChars = builtinActive ? 9999 : max(120, min(380, Number(profile.batchMaxChars) || 380));
+  const halfFallback = [];
+  const individualFallback = [];
+  const failed = [];
+  let lastError = '';
+  let quotaExhausted = false;
+
+  // Pull server-cached beats first at high concurrency (<2ms each from RAM/disk cache)
+  if (warmJobs.length && !cancelled()) {
+    let wi = 0;
+    const warmWorker = async () => {
+      while (wi < warmJobs.length && !cancelled()) {
+        const it = warmJobs[wi++];
+        try {
+          clips.set(it.b.id, await loadClip(it.req, it.emo, it.look, { cancelled, provider: storyProvider }));
+          onProgress(++done / total, done, total);
+        } catch {
+          coldJobs.push(it);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: min(12, warmJobs.length) }, warmWorker));
+  }
+  if (!coldJobs.length || cancelled()) return { clips, failed: [] };
+
+  // Group cold beats strictly within the SAME SCENE + speaker + language + voice identity.
+  // Never batch lines across different scenes — eliminates cross-scene stolen words 100%!
+  const groupByEmo = profile.groupByEmotion !== false;
+  const groups = new Map();
+  for (const job of coldJobs) {
+    const scId = job.s?.id || 'sc0';
+    const gKey = effectiveMaxBeats <= 1
+      ? `single|${job.b.id}`
+      : (groupByEmo
+          ? `${scId}|${job.b.who}|${job.say}|${job.emoTag}|${job.req.anchorKey}|${job.req.referenceVoiceId}|${job.req.voice}`
+          : `${scId}|${job.b.who}|${job.say}|${job.req.anchorKey}|${job.req.referenceVoiceId}|${job.req.voice}`);
+    if (!groups.has(gKey)) groups.set(gKey, []);
+    groups.get(gKey).push(job);
+  }
+
+  // Split each group into safe same-scene batches (1 beat on Built-In Unlimited; <=5 beats / 380 chars on Gemini)
+  const anchorGroups = new Map(); // anchorKey -> batches[]
+  const readyBatches = [];
+  const seenAnchor = new Set();
+
+  for (const items of groups.values()) {
+    let cur = [], curChars = 0;
+    const localBatches = [];
+    for (const it of items) {
+      const len = it.req.text.length;
+      if (cur.length && (cur.length >= effectiveMaxBeats || curChars + len > effectiveMaxChars)) {
+        localBatches.push(cur);
+        cur = [];
+        curChars = 0;
+      }
+      cur.push(it);
+      curChars += len;
+    }
+    if (cur.length) localBatches.push(cur);
+
+    for (const batch of localBatches) {
+      const ak = batch[0].req.anchorKey;
+      const hasManualRef = Boolean(batch[0].req.referenceVoiceId);
+      if (ak && !hasManualRef) {
+        if (!seenAnchor.has(ak)) {
+          seenAnchor.add(ak);
+          batch._unlockAnchor = ak;
+          readyBatches.push(batch); // priority: unlock this character ASAP!
+        } else {
+          if (!anchorGroups.has(ak)) anchorGroups.set(ak, []);
+          anchorGroups.get(ak).push(batch);
+        }
+      } else {
+        readyBatches.push(batch);
+      }
+    }
+  }
+
+  const switchToConsistentUnlimited = () => {
+    if (storyProvider === 'unlimited') return;
+    builtinActive = true;
+    storyProvider = 'unlimited';
+    // Re-queue any narrator beat previously generated by Gemini so 100% of narrator lines share ONE voice!
+    for (const job of allJobs) {
+      if (job.isNarrator && clips.has(job.b.id)) {
+        const c = clips.get(job.b.id);
+        if (!/^builtin-|^tts-cache-mp3/i.test(String(c?.engineUsed || ''))) {
+          clips.delete(job.b.id);
+          job.cacheKey = clipCacheKey(job.req, job.emoTag, job.look, 'unlimited');
+          if (!individualFallback.some(x => x.b.id === job.b.id)) individualFallback.push(job);
+        }
+      }
+    }
+  };
+
+  const runBatch = async batch => {
+    if (cancelled() || quotaExhausted) return;
+    if (batch.length === 1) {
+      const it = batch[0];
+      try {
+        const clip = await loadClip(it.req, it.emo, it.look, { cancelled, provider: storyProvider });
+        if (storyProvider === 'auto' && /^builtin-/i.test(String(clip?.engineUsed || ''))) {
+          switchToConsistentUnlimited();
+        }
+        clips.set(it.b.id, clip);
+        onProgress(min(1, ++done / total), min(done, total), total);
+      } catch (e) {
+        if (e?.message === 'cancelled') return;
+        lastError = e?.message || String(e || 'TTS error');
+        if (/អស់ Quota ប្រចាំថ្ងៃ|HTTP 429|RESOURCE_EXHAUSTED/i.test(lastError)) quotaExhausted = true;
+        console.warn('[tts]', it.b.id, lastError);
+        failed.push(it);
+      }
+      return;
+    }
+
+    if (builtinActive) {
+      individualFallback.push(...batch);
+      return;
+    }
+
+    const head = batch[0];
+    const texts = batch.map(it => it.req.text);
+    const mixedEmo = batch.some(it => it.emoTag !== head.emoTag);
+    const batchSpec = mixedEmo ? voiceFor(story, head.b.who, head.say, narrator, null) : head.req;
+    try {
+      const { pcm: rawPcm, engineUsed } = await fetchVoxAudio({
+        text: joinBatchWithEmotions(batch),
+        voice: batchSpec.voice,
+        isNarrator: Boolean(head.isNarrator),
+        provider: storyProvider,
+        stylePrompt: '',
+        languageCode: batchSpec.languageCode || 'km-KH',
+        model: batchSpec.model || 'auto',
+      }, cancelled);
+      // Safety net: if Gemini hit 429 mid-flight and server auto-fell back to Built-In Unlimited TTS,
+      // NEVER slice the multi-line Built-In audio! Switch to pure 1-beat-per-call + re-sync narrator immediately.
+      if (/^builtin-|^tts-cache-mp3/i.test(String(engineUsed || ''))) {
+        switchToConsistentUnlimited();
+        individualFallback.push(...batch);
+        return;
+      }
+      const slices = splitBatchedAudio(rawPcm, texts, RATE);
+      if (slices && slices.length === batch.length) {
+        for (let idx = 0; idx < batch.length; idx++) {
+          const it = batch[idx];
+          const clip = buildClip(slices[idx], it.emoTag, it.look, it.isNarrator);
+          clip.verified = true;
+          clip.engineUsed = String(engineUsed || '');
+          clipCacheSet(it.cacheKey, clip);
+          clips.set(it.b.id, clip);
+          // Persist only tightly-verified Gemini slices (never Built-In MP3 slices!)
+          if (batch.length <= 5 && /^gemini-tts/i.test(String(engineUsed || ''))) {
+            persistSplitSliceAsync(it.req, slices[idx], storyProvider);
+          }
+          onProgress(min(1, ++done / total), min(done, total), total);
+        }
+        return;
+      }
+      if (batch.length >= 4 && !batch._noHalfSplit) {
+        const mid = Math.ceil(batch.length / 2);
+        const left = batch.slice(0, mid); left._noHalfSplit = true;
+        const right = batch.slice(mid); right._noHalfSplit = true;
+        halfFallback.push(left, right);
+      } else {
+        individualFallback.push(...batch);
+      }
+    } catch (e) {
+      lastError = e?.message || String(e || 'Batch TTS error');
+      console.warn('[tts:batch]', lastError);
+      if (/អស់ Quota ប្រចាំថ្ងៃ|HTTP 429|RESOURCE_EXHAUSTED/i.test(lastError)) {
+        // Daily Free Tier quota exhausted: stop immediately instead of spamming dozens of doomed fallback calls!
+        quotaExhausted = true;
+        failed.push(...batch);
+        return;
+      }
+      if (batch.length >= 4 && !batch._noHalfSplit) {
+        const mid = Math.ceil(batch.length / 2);
+        const left = batch.slice(0, mid); left._noHalfSplit = true;
+        const right = batch.slice(mid); right._noHalfSplit = true;
+        halfFallback.push(left, right);
+      } else {
+        individualFallback.push(...batch);
+      }
+    }
+  };
+
+  // Dynamic per-character streaming pool: as soon as Character A's anchor finishes,
+  // Character A's remaining batches unlock immediately without waiting for Character B!
+  const waiters = [];
+  const wake = () => { while (waiters.length) waiters.shift()(); };
+  let activeCount = 0;
+
+  const streamPool = async workers => {
+    const worker = async () => {
+      while (!cancelled()) {
+        const item = readyBatches.shift();
+        if (!item) {
+          if (activeCount === 0 && anchorGroups.size === 0) break;
+          await new Promise(r => waiters.push(r));
+          continue;
+        }
+        activeCount++;
+        try {
+          await runBatch(item);
+        } finally {
+          if (item._unlockAnchor && anchorGroups.has(item._unlockAnchor)) {
+            const unlocked = anchorGroups.get(item._unlockAnchor);
+            anchorGroups.delete(item._unlockAnchor);
+            readyBatches.push(...unlocked);
+          }
+          activeCount--;
+          wake();
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: max(1, workers) }, worker));
+  };
+
+  await streamPool(concurrency);
+
+  const runPool = async (queue, workers) => {
+    let idx = 0;
+    const worker = async () => {
+      while (idx < queue.length && !cancelled()) {
+        const item = queue[idx++];
+        await runBatch(item);
+      }
+    };
+    await Promise.all(Array.from({ length: min(workers, queue.length) }, worker));
+  };
+
+  // Smart half-split retry queue runs before falling back to single-beat calls
+  if (halfFallback.length && !cancelled() && !quotaExhausted) {
+    await runPool(halfFallback, concurrency);
+  }
+
+  // Any remaining beat that failed strict acoustic completeness verification runs individually
+  if (individualFallback.length && !cancelled() && !quotaExhausted) {
+    await runPool(individualFallback.map(it => [it]), concurrency);
+  }
+
+  // Retry transient failures (up to 2 gentle rounds — NEVER spam on daily 429 quota!)
+  for (let round = 0; round < 2 && failed.length && failed.length < total && !cancelled() && !quotaExhausted; round++) {
+    const retry = failed.splice(0).map(it => [it]);
+    await runPool(retry, max(1, min(2, concurrency)));
+  }
+
+  // Also include any unstarted batches when daily quota exhausted so UI count is 100% honest
+  if (quotaExhausted) {
+    for (const rem of [...readyBatches, ...anchorGroups.values()].flat()) {
+      const items = Array.isArray(rem) ? rem : [rem];
+      for (const it of items) {
+        if (!clips.has(it.b.id) && !failed.some(f => f.b.id === it.b.id)) failed.push(it);
+      }
+    }
+  }
+
+  return { clips, failed: failed.map(x => x.b), lastError };
+}
+
+// ---------- instruments ----------
+const bank = new Map();
+const memo = (k, f) => { if (!bank.has(k)) bank.set(k, f()); return bank.get(k); };
+const render = (sec, f) => { const n = floor(sec * RATE), b = new Float32Array(n), fade = RATE * .008; for (let i = 0; i < n; i++) b[i] = f(i / RATE) * min(1, (n - i) / fade); return b; };
+const hz = m => 440 * pow(2, (m - 69) / 12);
+const noise = () => Math.random() * 2 - 1;
+const I = {
+  roneat: m => memo('r' + m, () => { const f = hz(m); return render(1.1, t => (sin(TAU * f * t) * exp(-t * 4.6) + .34 * sin(TAU * f * 3.93 * t) * exp(-t * 15) + .1 * sin(TAU * f * 9.4 * t) * exp(-t * 45)) * min(1, t * 900) * .55); }),
+  pluck: m => memo('p' + m, () => { const f = hz(m); return render(1.5, t => (sin(TAU * f * t) + .5 * sin(TAU * 2 * f * t) * exp(-t * 4) + .26 * sin(TAU * 3 * f * t) * exp(-t * 8)) * exp(-t * 3) * min(1, t * 500) * .4); }),
+  bass: m => memo('b' + m, () => { const f = hz(m); return render(1.2, t => (sin(TAU * f * t) + .3 * sin(TAU * 2 * f * t)) * exp(-t * 2.6) * min(1, t * 200) * .6); }),
+  flute: (m, d) => memo('f' + m + '_' + d.toFixed(2), () => { const f = hz(m); let ph = 0; return render(d + .12, t => { ph += TAU * f * (1 + .006 * sin(TAU * 5.3 * t) * min(1, t * 3)) / RATE; return (sin(ph) + .22 * sin(2 * ph) + .07 * sin(3 * ph) + noise() * .012) * min(1, t * 14) * min(1, max(0, (d + .1 - t) * 9)) * .34; }); }),
+  pad: (m, d) => memo('d' + m + '_' + d.toFixed(2), () => { const f = hz(m); return render(d + .9, t => (sin(TAU * f * t) + sin(TAU * f * 1.004 * t + 1) + .4 * sin(TAU * f * 2.003 * t) + .15 * sin(TAU * f * 3 * t)) * min(1, t * 1.6) * min(1, max(0, (d + .9 - t) * 1.2)) * .13); }),
+  low: () => memo('low', () => render(.5, t => sin(TAU * (62 * t + 5.5 * (1 - exp(-t * 26)))) * exp(-t * 8.5) * .95)),
+  high: () => memo('high', () => render(.22, t => (sin(TAU * (215 * t + 2 * (1 - exp(-t * 50)))) * exp(-t * 22) + noise() * .22 * exp(-t * 70)) * .55)),
+  shake: () => memo('shake', () => { let p = 0; return render(.09, t => { const n = noise(), h = n - p; p = n; return h * exp(-t * 55) * .2; }); }),
+  ching: () => memo('ching', () => render(.9, t => (sin(TAU * 2630 * t) + .7 * sin(TAU * 3985 * t) + .4 * sin(TAU * 6120 * t)) * exp(-t * 6.5) * .13)),
+};
+const filtered = (sec, k, env) => { let p = 0, q = 0; return render(sec, t => { const c = typeof k === 'function' ? k(t) : k; p += (noise() - p) * c; q += (p - q) * c; return q * env(t); }); };
+const FX = {
+  low: () => I.low(),
+  step: () => filtered(.11, .12, t => exp(-t * 38) * 1.5), dig: () => filtered(.3, .16, t => exp(-t * 17) * 3.2 * min(1, t * 200)),
+  knock: () => render(.16, t => (sin(TAU * 420 * t) * exp(-t * 46) + sin(TAU * 910 * t) * .5 * exp(-t * 62) + noise() * .25 * exp(-t * 130)) * .62),
+  swish: () => filtered(.36, t => .12 + .3 * sin(min(1, t / .36) * PI), t => sin(min(1, t / .36) * PI) * .8), clap: () => filtered(.13, .65, t => exp(-t * 36) * .55),
+  pour: () => filtered(1, .3, t => .55 + .3 * sin(t * 61) * sin(t * 37)),
+  boing: () => render(.4, t => sin(TAU * (210 * t + 330 * t * t)) * exp(-t * 7) * .32), pop: () => render(.12, t => sin(TAU * (420 * t + 2100 * t * t)) * exp(-t * 26) * .45),
+  engine: () => filtered(.56, .5, t => .5 * sin(min(1, t / .56) * PI)).map((v, i) => { const t = i / RATE, e = sin(min(1, t / .56) * PI); return v * .12 + e * (sin(TAU * 74 * t) * .3 + sin(TAU * 148 * t + 1) * .16 + sin(TAU * 37 * t) * .18) * (.75 + .25 * sin(TAU * 25 * t)); }),
+  truck: () => filtered(.56, .4, t => .7 * sin(min(1, t / .56) * PI)).map((v, i) => { const t = i / RATE, e = sin(min(1, t / .56) * PI); return v * .2 + e * (sin(TAU * 48 * t) * .36 + sin(TAU * 96 * t + 1) * .2) * (.65 + .35 * sin(TAU * 16 * t)); }),
+  tick: () => render(.05, t => noise() * exp(-t * 150) * .5), hoof: () => render(.14, t => (sin(TAU * 260 * t) * exp(-t * 50) + noise() * .3 * exp(-t * 90)) * .6),
+  horn: () => render(.42, t => (t < .14 || t > .2 ? 1 : 0) * (sin(TAU * 415 * t) + sin(TAU * 523 * t) + .4 * sin(TAU * 830 * t)) * .13 * min(1, t * 90)),
+  whoosh: () => filtered(.8, t => .02 + .22 * pow(sin(min(1, t / .8) * PI), 2), t => pow(sin(min(1, t / .8) * PI), 1.6) * 1.9),
+  thunder: () => filtered(2.8, t => .05 * exp(-t * .7) + .006, t => (exp(-t * 1.4) + .45 * exp(-abs(t - .55) * 5)) * 5 * min(1, t * 60)),
+  cricket: () => render(.5, t => { const k = t * 22 % 1; return t < .27 ? sin(TAU * 4350 * t) * sin(k * PI) * .07 : 0; }),
+  bird: () => render(.55, t => { const k = t * 5.4 % 1, f = 2300 + 900 * sin(k * PI); return t < .5 ? sin(TAU * f * t) * pow(sin(k * PI), 2) * .085 : 0; }),
+  drip: () => render(.25, t => sin(TAU * (900 * t + 1500 * t * t)) * exp(-t * 20) * .3), chime: () => render(1.6, t => [0, .09, .18, .3].reduce((a, d, i) => t < d ? a : a + sin(TAU * hz(79 + [0, 4, 7, 12][i]) * (t - d)) * exp(-(t - d) * 4.2), 0) * .17),
+  beep: () => render(.22, t => sin(TAU * (t < .1 ? 880 : 1175) * t) * .12 * (t % .11 < .09 ? 1 : 0)), splash: () => filtered(.5, .3, t => exp(-t * 8) * 1.5 * min(1, t * 60)),
+};
+const fx = k => memo('x' + k, FX[k]);
+
+// ---------- score ----------
+const MOOD = {
+  calm: { bpm: 78, scale: [0, 2, 4, 7, 9], ch: [0, 9, 5, 7], lead: 'roneat', dens: .5, drum: 0, root: 62 },
+  happy: { bpm: 112, scale: [0, 2, 4, 7, 9], ch: [0, 7, 9, 5], lead: 'roneat', dens: .78, drum: 2, root: 62 },
+  funny: { bpm: 122, scale: [0, 2, 4, 7, 9], ch: [0, 5, 7, 0], lead: 'pluck', dens: .68, drum: 1, root: 64 },
+  tense: { bpm: 88, scale: [0, 3, 5, 7, 10], ch: [0, 0, 8, 7], lead: 'pluck', dens: .4, drum: 1, root: 57, minor: 1 },
+  sad: { bpm: 64, scale: [0, 3, 5, 7, 10], ch: [0, 8, 3, 10], lead: 'flute', dens: .34, drum: 0, root: 57, minor: 1 },
+  epic: { bpm: 100, scale: [0, 2, 4, 7, 9], ch: [0, 9, 5, 7], lead: 'flute', dens: .55, drum: 3, root: 62, arp: 1 },
+};
+function score(seg, seed, put) {
+  const M = MOOD[seg.mood], beat = 60 / M.bpm, r = rng(seed), bar = beat * 4;
+  const deg = k => M.root + 12 * floor(k / 5) + M.scale[((k % 5) + 5) % 5];
+  const motif = []; let k = 5; for (let i = 0; i < 16; i++) { if (i % 4 === 0 || r() < M.dens) { k = max(2, min(10, k + floor(r() * 5) - 2)); motif.push([i, k]); } }
+  let n = 0;
+  for (let t = seg.t0; t < seg.t1; t += bar, n++) {
+    const ch = M.ch[n % 4], lift = n % 8 > 5 ? 1 : 0, third = M.minor ? (ch === 0 ? 3 : 4) : (ch === 9 ? 3 : 4), lo = M.root + ch - (ch > 6 ? 12 : 0);
+    const P = (b, at, g, pan = 0) => { if (at < seg.t1 - .05) put(b, at, g, pan, seg); };
+    for (const x of [0, third, 7]) P(I.pad(lo + x, bar), t, .34, x / 14 - .25);
+    P(I.bass(lo - 24 + (lo < 60 ? 12 : 0)), t, .42); if (M.drum) P(I.bass(lo - 12), t + beat * 2, .34);
+    const half = n % 2 ? 8 : 0, rest = n % 8 === 7;
+    motif.filter(([i]) => i >= half && i < half + 8).forEach(([i, d], j, a) => {
+      if (rest && j > 1) return; const at = t + (i - half) * beat / 2, note = deg(d + lift);
+      if (M.lead === 'flute') P(I.flute(note, min(1.6, ((a[j + 1]?.[0] ?? half + 8) - i) * beat / 2 * .92)), at, .5, .15); else { P(I[M.lead](note), at, .46, .22); if (M.drum === 2 && j % 2) P(I.roneat(note + 12), at + beat / 4, .2, -.35); }
+    });
+    if (M.arp) for (let i = 0; i < 8; i++) P(I.roneat(lo + 12 + [0, third, 7, 12][i % 4]), t + i * beat / 2, .2, -.3);
+    if (M.drum === 1) for (const q of [0, 1.5, 2.5]) P(I[q ? 'high' : 'low'](), t + q * beat, .36, -.1);
+    if (M.drum >= 2) { for (const q of [0, 2, 2.5]) P(I.low(), t + q * beat, M.drum === 3 ? .6 : .46); for (const q of [1, 1.75, 3, 3.5]) P(I.high(), t + q * beat, .38, .12); for (let i = 0; i < 8; i++) P(I.shake(), t + i * beat / 2, i % 2 ? .7 : .4, .4); }
+    if (seg.mood !== 'tense' && seg.mood !== 'sad') P(I.ching(), t, .4, -.45);
+  }
+}
+
+const yieldNow = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+
+// Produces one 48kHz stereo AudioBuffer used for both playback and MP4 export.
+export async function mixAudio(tl, clips, { music = .8, sfx = .8, song = null }, onProgress = () => {}) {
+  const n = Math.ceil(tl.dur * RATE), V = [new Float32Array(n), new Float32Array(n)], M = [new Float32Array(n), new Float32Array(n)], F = [new Float32Array(n), new Float32Array(n)];
+  const add = (bus, b, at, g, pan = 0, seg) => {
+    const s = floor(at * RATE), gl = g * min(1, 1 - pan), gr = g * min(1, 1 + pan), L = bus[0], R = bus[1], e = min(b.length, n - s), start = seg ? seg.t0 * RATE : 0, end = seg ? seg.t1 * RATE : 0, fi = RATE * .95, fo = RATE * 1.1;
+    for (let i = max(0, -s); i < e; i++) {
+      let k = b[i];
+      if (seg) {
+        const pos = s + i;
+        const qOut = (end - pos) / fo;
+        if (qOut <= 0) break;
+        if (qOut < 1) k *= qOut;
+        const qIn = (pos - start) / fi;
+        if (qIn >= 0 && qIn < 1) k *= qIn;
+      }
+      L[s + i] += k * gl; R[s + i] += k * gr;
+    }
+  };
+  const loop = (b, t0, t1, g, pan = 0) => { const s0 = floor(t0 * RATE), s1 = min(n, floor(t1 * RATE)), f = RATE * .5; for (let i = s0; i < s1; i++) { const k = b[(i - s0) % b.length] * g * min(1, (i - s0) / f, (s1 - i) / f); F[0][i] += k * (1 - pan); F[1][i] += k * (1 + pan); } };
+
+  // voices (natural stereo placement + gentle realistic room air for caves/ghosts)
+  for (const b of tl.beats) {
+    const clip = clips.get(b.id); if (!clip) continue;
+    const pcm = clip.pcm;
+    const look = tl.story.cast[b.who]?.look;
+    const pan = b.who === 'h' ? -0.06 : b.who === 'f' ? 0.06 : 0;
+    add(V, pcm, b.v0, 1, pan);
+    if (look === 'ghost' || tl.segs[b.seg]?.scene?.place === 'cave') {
+      add(V, pcm, b.v0 + .16, .20, -.45);
+      add(V, pcm, b.v0 + .31, .11, .45);
+    }
+  }
+  onProgress(.2); await yieldNow();
+
+  // music
+  if (song) { const a = song.getChannelData(0), b = song.numberOfChannels > 1 ? song.getChannelData(1) : a; for (let i = 0; i < n; i++) { const k = .3 * min(1, i / RATE, (n - i) / (RATE * 2.5)); M[0][i] = a[i % a.length] * k; M[1][i] = b[i % b.length] * k; } }
+  else {
+    const runs = []; for (const s of tl.segs) { const p = runs.at(-1); if (p && s.scene?.cut && s.cut !== 'iris' && p.mood === s.mood) p.t1 = s.t1; else runs.push({ t0: s.t0, t1: s.t1, mood: s.mood }); }
+    for (const [i, s] of runs.entries()) { score(s, tl.story.seed * 101 + s.mood.length * 7 + s.mood.charCodeAt(0), (b, at, g, pan, seg) => add(M, b, at, g * .42, pan, seg)); if (i % 3 === 0) { onProgress(.2 + .45 * i / runs.length); await yieldNow(); } }
+    const d = floor(RATE * .23); for (let i = d; i < n; i++) { M[0][i] += M[1][i - d] * .2; M[1][i] += M[0][i - d] * .2; }
+  }
+  onProgress(.7); await yieldNow();
+
+  // ambience and effects
+  for (const s of tl.segs) {
+    if (!s.scene) continue; const { place, time, weather } = s.scene, r = rng(s.scene.beats.length * 97 + floor(s.t0)), out = !INDOOR.has(place), a = s.scene.cut && s.cut !== 'iris' ? s.t0 - .25 : s.t0, z = s.out && s.out !== 'iris' ? s.t1 + .25 : s.t1;
+    if (weather === 'rain' || weather === 'storm') loop(memo('rain', () => filtered(3, .42, () => .16)), a, z, out ? 1 : .42);
+    if (weather === 'wind' || weather === 'storm' || place === 'mountain') loop(memo('wind', () => filtered(6, t => .018 + .014 * sin(t * TAU / 6), t => .9 + .45 * sin(t * TAU / 3))), a, z, weather === 'storm' ? 1 : .55);
+    if (place === 'river') loop(memo('river', () => filtered(4, .1, t => .3 + .09 * sin(t * TAU * 1.5))), a, z, .6);
+    if (weather === 'storm') for (let t = s.t0; t < s.t1 - 1; t += 5.3) add(F, fx('thunder'), t + .12, .8);
+    const calm = weather !== 'rain' && weather !== 'storm' && place !== 'planet' && place !== 'cave' && place !== 'lab';
+    if (calm && time === 'night') for (let t = s.t0 + .3; t < s.t1 - .6; t += .62 + r() * .3) add(F, fx('cricket'), t, out ? .5 : .2, r() * 1.4 - .7);
+    if (calm && time !== 'night' && out) for (let t = s.t0 + r() * 2; t < s.t1 - .7; t += 1.6 + r() * 3) add(F, fx('bird'), t, .55, r() * 1.6 - .8);
+    if (place === 'cave') for (let t = s.t0 + 1; t < s.t1; t += 1.5 + r() * 2) add(F, fx('drip'), t, .3, r() * 1.6 - .8);
+    if (s.t0 > 1 && (!s.scene.cut || s.cut === 'iris' || s.cut === 'wipe')) add(F, fx('whoosh'), s.t0 - .4, .3);
+  }
+  for (const e of tl.sounds) add(F, fx(e.k), e.t, e.g, e.pan || 0);
+  onProgress(.85); await yieldNow();
+
+  // Smooth broadcast ducking under human speech so voice warmth & breaths are crystal clear
+  const beatDucks = (tl.beats || []).map(b => {
+    const sg = tl.segs[b.seg];
+    return { s0: floor(b.v0 * RATE), s1: floor(b.v1 * RATE), duck: emotionDuckFactor(detectBeatEmotion(b, sg?.scene)) };
+  });
+  let bd = 0;
+  const out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: RATE }), O = [out.getChannelData(0), out.getChannelData(1)];
+  let env = 0, duck = 1, lim = 1; const at = 1 - exp(-1 / (RATE * .012)), rel = 1 - exp(-1 / (RATE * .5)), lr = 1 - exp(-1 / (RATE * .18));
+  for (let i = 0; i < n; i++) {
+    while (bd < beatDucks.length && beatDucks[bd].s1 < i) bd++;
+    const activeDuck = bd < beatDucks.length && i >= beatDucks[bd].s0 ? beatDucks[bd].duck : .32;
+    const v = max(abs(V[0][i]), abs(V[1][i])); env += (v - env) * (v > env ? at : rel * .7); const target = env > .01 ? activeDuck : 1; duck += (target - duck) * (target < duck ? 1 - exp(-1 / (RATE * .08)) : rel);
+    const l = V[0][i] * 1.15 + M[0][i] * music * duck * 1.2 + F[0][i] * sfx * .68, q = V[1][i] * 1.15 + M[1][i] * music * duck * 1.2 + F[1][i] * sfx * .68, pk = max(abs(l), abs(q));
+    const want = pk > .86 ? .86 / pk : 1; lim = want < lim ? want : lim + (1 - lim) * lr * .2; O[0][i] = l * lim; O[1][i] = q * lim;
+    if (i % 4000000 === 0 && i) await yieldNow();
+  }
+  injectEmotionAudio(out, tl);
+  onProgress(1);
+  return out;
+}

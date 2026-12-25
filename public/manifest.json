@@ -1,0 +1,30 @@
+{
+  "name": "Khmer Animator AI Studio Pro",
+  "short_name": "Khmer Studio Pro",
+  "description": "Khmer 2D Cartoon Animation & Explainer Video Studio with Google Gemini AI Studio TTS",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#17101c",
+  "theme_color": "#17101c",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/logo-full.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

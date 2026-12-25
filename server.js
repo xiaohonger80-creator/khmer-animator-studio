@@ -1,0 +1,229 @@
+// Khmer Animator AI Studio: local & production cluster server. Start with `node server.js`, start.bat, or start-cluster.bat.
+import http from 'node:http';
+import path from 'node:path';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { rename, rm, stat } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { clearJob, jobState, models, startJob } from './lib/local-ai.js';
+import { exportDir, folderState, freeFile, lastExportDir, pickFolder, profileFromReq, rememberLastExport, resetFolder } from './lib/folder.js';
+import { handleAiAssets } from './lib/ai-draw.js';
+import { handleGeminiTts, speakGeminiTts, tryReadGeminiTtsCache } from './lib/gemini-tts.js';
+import { applySecurityHeaders, checkRateLimit, healthPayload, isHostAllowed, requestOriginAllowed, storyGate, tryServeCached, ttsGate, tuneHttpServer } from './lib/perf-scale.js';
+import { handleSeriesLocks } from './lib/series-lock-store.js';
+import { dbGetKv, getExportRecord, getLatestExportRecord, listExports, migrateLegacyJsonOnce, putExportRecord } from './lib/shared-db.js';
+import { getObject, isRemoteObjectStoreEnabled, publicUrlFor } from './lib/object-store.js';
+import { completeJob, enqueueJob, failJob, handleJobsApi } from './lib/job-queue.js';
+import { enforceApiAuth, handleAuth, isFolderPickerAllowed, isOpenExportsAllowed } from './lib/auth.js';
+import { handleFreeAiStory } from './lib/free-ai-story.js';
+import { handleCustomGenres } from './lib/custom-genres.js';
+import { handleExplainer } from './lib/explainer-skills.js';
+import { handleStudioProApi } from './lib/studio-pro-api.js';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(ROOT, 'public');
+const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT) || 4173;
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.srt': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
+const VENDOR = {
+  '/vendor/mp4-muxer.mjs': 'node_modules/mp4-muxer/build/mp4-muxer.mjs',
+  ...Object.fromEntries(['400', '600', '700'].flatMap(w => ['khmer', 'latin'].map(s => [`/vendor/kantumruy-${s}-${w}.woff2`, `node_modules/@fontsource/kantumruy-pro/files/kantumruy-pro-${s}-${w}-normal.woff2`]))),
+  ...Object.fromEntries(['khmer', 'latin'].map(s => [`/vendor/moul-${s}.woff2`, `node_modules/@fontsource/moul/files/moul-${s}-400-normal.woff2`])),
+};
+
+await migrateLegacyJsonOnce().catch(e => console.warn('[shared-db] migration notice:', e.message));
+
+const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); };
+async function body(req, limit = 2e6) {
+  const chunks = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n > limit) throw new Error('too large'); chunks.push(c); }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+async function sendFile(req, res, file, extra = {}) {
+  const s = await stat(file).catch(() => null);
+  if (!s?.isFile()) return json(res, 404, { error: 'not found' });
+  const head = { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes', ...extra };
+  const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+  if (m) {
+    const a = +m[1], b = m[2] ? Math.min(+m[2], s.size - 1) : s.size - 1;
+    if (a > b) { res.writeHead(416, { 'Content-Range': `bytes */${s.size}` }); return res.end(); }
+    res.writeHead(206, { ...head, 'Content-Range': `bytes ${a}-${b}/${s.size}`, 'Content-Length': b - a + 1 });
+    return pipeline(createReadStream(file, { start: a, end: b }), res).catch(() => {}); // pipeline closes the file when the player stops early
+  }
+  res.writeHead(200, { ...head, 'Content-Length': s.size });
+  await pipeline(createReadStream(file), res).catch(() => {});
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    applySecurityHeaders(res, req);
+    // Allows localhost by default; set ALLOW_REMOTE=1 (+ optional PUBLIC_HOSTS) for internet servers.
+    const host = req.headers.host || '';
+    if (!isHostAllowed(host)) return json(res, 403, { error: 'forbidden' });
+    if (!requestOriginAllowed(req, host)) return json(res, 403, { error: 'forbidden' });
+    const url = new URL(req.url, `http://${host}`), p = decodeURIComponent(url.pathname);
+    if (req.method === 'GET' && p === '/api/health') return json(res, 200, healthPayload());
+    if (await handleAuth(req, res, p)) return;
+    if (!enforceApiAuth(req, res, p)) return;
+
+    if (await handleJobsApi(req, res, p, url)) return;
+    if (await handleFreeAiStory(req, res, p, url)) return;
+    if (await handleCustomGenres(req, res, p)) return;
+    if (await handleExplainer(req, res, p)) return;
+    if (await handleStudioProApi(req, res, p, url)) return;
+    if (await handleSeriesLocks(req, res, p)) return;
+    if (await handleAiAssets(req, res, p)) return;
+    if (await handleGeminiTts(req, res, p)) return;
+
+    if (req.method === 'POST' && p === '/api/tts-async') {
+      if (!checkRateLimit(req, 'tts', { max: 120 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
+      try {
+        const payload = await body(req, 26_000_000);
+        // Fast path: serve cached audio immediately in <3ms without touching the job queue!
+        if (payload.useCache !== false && payload.use_cache !== false) {
+          const cached = await tryReadGeminiTtsCache(payload);
+          if (cached) {
+            res.writeHead(200, {
+              'Content-Type': cached.contentType,
+              'X-TTS-Engine': cached.engineUsed,
+              ...(cached.cacheKey ? { 'X-TTS-Cache-Hash': cached.cacheKey } : {}),
+            });
+            return res.end(cached.buffer);
+          }
+        }
+        // Cache miss: return 202 immediately so Chrome's HTTP/1.1 6-socket pool is NEVER blocked!
+        const job = enqueueJob('tts', payload, { maxAttempts: 1 });
+        const hb = Number(dbGetKv('job_worker_heartbeat') || 0);
+        if (Date.now() - hb > 15_000) {
+          // Standalone `node server.js` fallback (no dedicated worker-jobs.js running): execute in background.
+          setImmediate(async () => {
+            try {
+              const out = await ttsGate.run(() => speakGeminiTts(payload));
+              completeJob(job.id, {
+                cacheKey: out.cacheKey || null,
+                engineUsed: out.engineUsed,
+                contentType: out.contentType,
+                ext: out.ext || 'wav',
+                size: out.buffer?.length || 0,
+                audioUrl: out.cacheKey ? `/api/gemini-tts/cached/${out.cacheKey}` : null,
+              });
+            } catch (err) {
+              failJob(job.id, err.message || 'TTS failed', false);
+            }
+          });
+        }
+        return json(res, 202, { ok: true, jobId: job.id, status: job.status });
+      } catch (e) {
+        console.error('[gemini-tts:async]', e.message || e);
+        return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់សេវាសម្លេង Gemini AI Studio មិនបាន' });
+      }
+    }
+    if (req.method === 'POST' && p === '/api/tts') {
+      if (!checkRateLimit(req, 'tts', { max: 90 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
+      try {
+        const payload = await body(req, 26_000_000);
+        const out = await ttsGate.run(() => speakGeminiTts(payload));
+        res.writeHead(200, {
+          'Content-Type': out.contentType,
+          'X-TTS-Engine': out.engineUsed,
+          'X-Voice-Anchored': '0',
+          ...(out.cacheKey ? { 'X-TTS-Cache-Hash': out.cacheKey } : {}),
+        });
+        return res.end(out.buffer);
+      }
+      catch (e) { console.error('[gemini-tts]', e.message || e); return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់សេវាសម្លេង Gemini AI Studio មិនបាន' }); }
+    }
+    if (p === '/api/local-story') {
+      if (req.method === 'GET') return json(res, 200, { job: jobState() });
+      if (req.method === 'DELETE') { clearJob(); return json(res, 200, { job: null }); }
+      if (req.method === 'POST') {
+        const b = await body(req);
+        try { const m = await models(); return json(res, 200, { ...m, job: startJob({ idea: String(b.idea || '').slice(0, 2000), scenes: Math.max(4, Math.min(14, b.scenes | 0 || 8)), previous: b.previous }) }); } catch (e) { return json(res, 503, { error: e.message }); }
+      }
+    }
+    if (req.method === 'POST' && p === '/api/story') {
+      if (!checkRateLimit(req, 'story', { max: 20 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
+      const { writeStory } = await import('./lib/ai.js');
+      const b = await body(req);
+      try { return json(res, 200, await storyGate.run(() => writeStory({ idea: String(b.idea || '').slice(0, 4000), scenes: Math.max(4, Math.min(16, b.scenes | 0 || 10)), previous: b.previous }))); }
+      catch (e) { console.error('[story]', e.message); return json(res, e.statusCode || 502, { error: e.message }); }
+    }
+    if (req.method === 'GET' && p === '/api/exports') {
+      return json(res, 200, { exports: listExports(url.searchParams.get('limit') || 50) });
+    }
+    if (req.method === 'PUT' && p.startsWith('/api/export/')) {
+      const profileId = profileFromReq(req, url);
+      if (!(await folderState(profileId)).ok) return json(res, 409, { error: 'រក Folder ដាក់វីដេអូមិនឃើញ' });
+      const reqExt = url.searchParams.get('ext');
+      const ext = reqExt === 'jpg' ? '.jpg' : reqExt === 'srt' ? '.srt' : reqExt === 'txt' ? '.txt' : '.mp4';
+      const file = await freeFile(p.slice('/api/export/'.length), ext, profileId), tmp = file + '.part';
+      try { await pipeline(req, createWriteStream(tmp)); await rename(tmp, file); } catch (e) { await rm(tmp, { force: true }); throw e; }
+      rememberLastExport(profileId, file);
+      const st = await stat(file).catch(() => ({ size: 0 }));
+      const rec = putExportRecord({
+        name: path.basename(file),
+        filePath: file,
+        mime: ext === '.jpg' ? 'image/jpeg' : (ext === '.srt' || ext === '.txt') ? 'text/plain; charset=utf-8' : 'video/mp4',
+        size: st.size,
+      });
+      if (isRemoteObjectStoreEnabled()) {
+        try { enqueueJob('export_upload', { exportId: rec.id }); } catch { /* non-fatal */ }
+      }
+      return json(res, 200, { id: rec.id, url: '/exports/' + rec.id, name: rec.name, file, profile: profileId, sharedDb: true });
+    }
+    if (req.method === 'POST' && p === '/api/open-exports') {
+      if (!isOpenExportsAllowed()) return json(res, 403, { error: 'Disabled on public/production server' });
+      const profileId = profileFromReq(req, url);
+      const targetDir = lastExportDir(profileId) || exportDir(profileId);
+      if (process.platform === 'win32') spawn('explorer.exe', [targetDir], { detached: true, stdio: 'ignore' }).unref();
+      return json(res, 200, { ok: true, dir: targetDir, profile: profileId });
+    }
+    if (req.method === 'POST' && p === '/api/export-folder') {
+      if (!isFolderPickerAllowed()) return json(res, 403, { error: 'Folder picker is available only in local Windows mode' });
+      const profileId = profileFromReq(req, url);
+      try { return json(res, 200, await ((await body(req)).reset ? resetFolder(profileId) : pickFolder(profileId))); } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+    if (req.method === 'GET' && p === '/api/export-folder') return json(res, 200, await folderState(profileFromReq(req, url)));
+    if (req.method !== 'GET') return json(res, 405, { error: 'method' });
+    if (p.startsWith('/exports/')) {
+      const rec = getExportRecord(p.slice(9));
+      if (!rec) return json(res, 404, { error: 'not found' });
+      const dl = url.searchParams.has('dl')
+        ? { 'Content-Disposition': `attachment; filename="video${path.extname(rec.name) || '.mp4'}"; filename*=UTF-8''${encodeURIComponent(rec.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}` }
+        : {};
+      if (rec.filePath) {
+        const st = await stat(rec.filePath).catch(() => null);
+        if (st?.isFile()) return sendFile(req, res, rec.filePath, dl);
+      }
+      if (rec.storageKey) {
+        const cdn = publicUrlFor(rec.storageKey);
+        if (cdn) {
+          res.writeHead(302, { Location: cdn, 'Cache-Control': 'no-cache' });
+          return res.end();
+        }
+        const obj = await getObject(rec.storageKey).catch(() => null);
+        if (obj?.buffer) {
+          res.writeHead(200, { 'Content-Type': rec.mime || obj.contentType, 'Content-Length': obj.buffer.length, ...dl });
+          return res.end(obj.buffer);
+        }
+      }
+      return json(res, 404, { error: 'not found' });
+    }
+    if (VENDOR[p]) {
+      const vf = path.join(ROOT, VENDOR[p]);
+      if (await tryServeCached(req, res, vf, p, TYPES)) return;
+      return sendFile(req, res, vf);
+    }
+    const file = path.join(PUBLIC, p === '/' ? 'index.html' : p);
+    if (!file.startsWith(PUBLIC + path.sep)) return json(res, 403, { error: 'forbidden' });
+    if (await tryServeCached(req, res, file, p, TYPES)) return;
+    return sendFile(req, res, file);
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) json(res, 500, { error: 'server error' }); else res.destroy();
+  }
+});
+tuneHttpServer(server);
+server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is busy. The studio may already be open at http://localhost:${PORT}` : e); process.exit(1); });
+server.listen(PORT, HOST, () => console.log(`Khmer Animator AI Studio Pro: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));

@@ -1,0 +1,40 @@
+/* Scoped styles for 2D Funny Khmer Cartoon Skill & 12-Emotion Audio/Visual Studio */
+#funnySkillBtn { border-color: #ff9a3c; background: linear-gradient(135deg, #4b2434, #4f3218); color: #ffe28a; font-weight: 600; gap: 6px; }
+#funnySkillBtn:hover { border-color: var(--gold); background: linear-gradient(135deg, #5e2c40, #633e1c); }
+
+#funnySkillBox { width: min(980px, 96vw); padding: 20px 22px; }
+#funnySkillBox .fsk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#funnySkillBox .fsk-head h2 { font-size: 20px; color: var(--gold); }
+.fsk-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.15fr); gap: 18px; align-items: start; }
+.fsk-preview-box { background: radial-gradient(circle at 50% 45%, #312344, #150e1c); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: grid; place-items: center; }
+#fskCanvas { width: 100%; aspect-ratio: 4 / 3; display: block; }
+.fsk-toggles { display: grid; gap: 7px; padding: 10px 12px; border-radius: 10px; background: var(--ink); border: 1px solid var(--line); }
+.fsk-toggles label.fsk-chk { display: flex; align-items: center; gap: 9px; font-size: 14px; cursor: pointer; margin: 0; grid-template-columns: none; }
+.fsk-toggles label.fsk-chk input { width: 17px; height: 17px; accent-color: var(--gold); margin: 0; }
+.fsk-slider { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px; align-items: center; font-size: 13px; margin-top: 2px; }
+
+.fsk-emo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.fsk-emo-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 6px; min-height: 62px; border-radius: 9px; background: var(--ink); border: 1px solid var(--line); font-size: 13px; text-align: center; white-space: normal; line-height: 1.3; }
+.fsk-emo-btn i { font-style: normal; font-size: 22px; }
+.fsk-emo-btn[aria-pressed=true] { background: #4b321c; border-color: var(--gold); color: #fff; font-weight: 600; }
+.fsk-sfx-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.fsk-sfx-row button { min-height: 32px; padding: 2px 10px; font-size: 13px; background: var(--ink); }
+
+.fsk-examples { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fsk-ex-card { padding: 12px; border-radius: 10px; background: linear-gradient(135deg, rgba(243, 201, 75, .1), rgba(210, 58, 64, .08)); border: 1px solid rgba(243, 201, 75, .45); display: grid; gap: 6px; }
+.fsk-ex-card strong { color: var(--gold); font-size: 15px; }
+.fsk-ideas { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; max-height: 220px; overflow-y: auto; padding-right: 2px; }
+.fsk-idea-btn { justify-content: flex-start; text-align: left; white-space: normal; line-height: 1.35; padding: 7px 10px; font-size: 13px; min-height: 44px; flex-direction: column; align-items: flex-start; }
+.fsk-idea-btn small { color: var(--soft); font-size: 11px; }
+.fsk-idea-btn[aria-checked=true] { background: #513a1c; border-color: var(--gold); }
+.fsk-doc { background: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 12px; font-size: 13px; white-space: pre-wrap; max-height: 46dvh; overflow-y: auto; color: var(--soft); line-height: 1.65; }
+.fsk-msg { font-size: 14px; color: var(--gold); min-height: 20px; }
+.fsk-msg.err { color: #ff9c92; }
+
+/* Per-beat additive emotion select in Script Editor */
+.beat-top select.fsk-beat-emo { flex: 1 1 135px; border-color: rgba(243, 201, 75, .42); color: #ffe7a8; font-size: 12px; }
+
+@media (max-width: 780px) {
+  .fsk-grid, .fsk-examples, .fsk-ideas { grid-template-columns: 1fr; }
+  .fsk-emo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

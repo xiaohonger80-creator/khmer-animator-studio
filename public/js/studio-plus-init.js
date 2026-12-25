@@ -1,0 +1,84 @@
+// Unified additive bootstrapper for Studio Plus upgrades:
+//   1. 100+ Chrome Tab Optimizer & Eco-Mode (`perf-tabs.js`)
+//   2. Detailed Interiors & New Indoor/Water Locations (`interiors-plus.js`)
+//   3. Contextual Desk/Chair Seating & Real Water/Boat Driving (`scene-realism-plus.js`)
+//   4. Random New-Story Character Faces & Series Character Lock (`char-lock.js` + `char-lock-ui.js`)
+import { initPerfTabs } from './perf-tabs.js';
+import { installInteriorsPlus } from './interiors-plus.js';
+import { installSceneRealismPlus } from './scene-realism-plus.js';
+import { installCharLockStageHook } from './char-lock.js';
+import { rehydrateAllAutoLooks } from './auto-cast-ai.js';
+import { initCharLockUi } from './char-lock-ui.js';
+import { initAuthUi } from './auth-ui.js';
+import { initFreeAiStoryUi } from './free-ai-story-ui.js';
+import { initCustomGenresUi } from './custom-genres-ui.js';
+import { installExplainerStage } from './explainer-stage.js';
+import { initExplainerUi } from './explainer-ui.js';
+import { initBrandPresetsUi } from './brand-presets-ui.js';
+import { initPostKitUi } from './post-kit-ui.js';
+import { initLibraryModal } from './library-modal.js';
+import { installCinemaStage, initStageActorDrag } from './cinema-stage.js';
+import { installCinemaAudioHooks } from './cinema-audio.js';
+import { initThumbStylesPlus } from './thumb-styles-plus.js';
+import { initBatchExport } from './batch-export.js';
+import { initCinemaUi } from './cinema-ui.js';
+import { PROP } from './places.js';
+import { registerWorldFlagProps } from './flags-world.js';
+import { openSeriesLocksModal } from './series-locks-modal.js';
+import { clearAudioClipCache } from './audio.js';
+import { clearThumbWorkCanvases } from './thumb.js';
+import { installSceneWardrobeHook } from './scene-wardrobe.js';
+import { initCoverPickerUi } from './cover-picker-ui.js';
+import { initUndoHistory } from './undo-history.js';
+import { initExportQueueUi } from './export-queue-ui.js';
+import { initStudioProTools } from './studio-pro-tools.js';
+
+// Immediately register sets, boat physics, furniture seating & char-lock hooks at module load
+// so saved projects referencing new interiors (`classroom`, `bedroom`, `apartment`, `library`,
+// `palace_hall`, `lake`) render cleanly on the very first paint.
+rehydrateAllAutoLooks();
+installInteriorsPlus();
+installCharLockStageHook();
+installSceneWardrobeHook();
+installSceneRealismPlus();
+installExplainerStage();
+installCinemaStage();
+installCinemaAudioHooks();
+registerWorldFlagProps(PROP);
+
+let booted = false;
+export function initStudioPlus(studioHooks) {
+  if (booted) return;
+  booted = true;
+
+  if (typeof document !== 'undefined' && !document.querySelector('link[href="/studio-plus.css"]')) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = '/studio-plus.css';
+    document.head.append(link);
+  }
+
+  initPerfTabs(studioHooks);
+  initCharLockUi(studioHooks);
+  initFreeAiStoryUi(studioHooks);
+  initCustomGenresUi(studioHooks);
+  initExplainerUi(studioHooks);
+  initBrandPresetsUi(studioHooks);
+  initPostKitUi(studioHooks);
+  initLibraryModal(studioHooks);
+  initThumbStylesPlus();
+  initBatchExport();
+  initStageActorDrag(studioHooks);
+  initCinemaUi(studioHooks);
+  initCoverPickerUi(studioHooks);
+  initUndoHistory(studioHooks);
+  initExportQueueUi(studioHooks);
+  initStudioProTools();
+  initAuthUi();
+
+  if (typeof window !== 'undefined' && window.studio) {
+    window.studio.audioCacheClear = clearAudioClipCache;
+    window.studio.thumbClear = clearThumbWorkCanvases;
+    window.studio.openSeriesLocks = () => openSeriesLocksModal(studioHooks);
+  }
+}

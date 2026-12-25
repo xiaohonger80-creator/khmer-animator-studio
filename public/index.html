@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khmer Animator AI Studio Pro</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#17101c">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/ai-draw.css">
+</head>
+<body>
+<header>
+  <h1><img src="/icon.png" alt="Khmer Animator AI Studio Pro" class="brand-icon" width="32" height="32">Khmer Animator <span>AI Studio Pro</span></h1>
+  <div class="top-actions">
+    <button id="aiPill" class="red" hidden></button>
+    <button id="open">បើកគម្រោង</button>
+    <button id="save">រក្សាទុកគម្រោង</button>
+    <button id="srt">អក្សររត់ .srt</button>
+    <button id="thumb">Thumbnail</button>
+    <button id="export" class="gold">Export វីដេអូ MP4</button>
+  </div>
+</header>
+
+<main>
+  <section id="setup" aria-label="ការកំណត់រឿង">
+    <div class="scroll">
+      <h2>ប្រភេទរឿង</h2>
+      <div id="genres" role="radiogroup" aria-label="ប្រភេទរឿង"></div>
+      <p id="logline"></p>
+      <button id="pasteOpen">បិទភ្ជាប់រឿងពី AI ផ្សេង</button>
+
+      <h2>តួអង្គ</h2>
+      <div id="cast"></div>
+
+      <h2>ប្រវែងរឿង</h2>
+      <div class="seg" id="length" role="radiogroup" aria-label="ប្រវែងរឿង"></div>
+
+      <h2>សម្លេង និងអក្សររត់</h2>
+      <div class="rows">
+        <label>ភាសានិយាយ<select id="lang"><option value="km">ខ្មែរ</option><option value="en">English</option></select></label>
+        <label>អ្នកនិទាន<select id="narrator"><option value="f">សម្លេងស្រី</option><option value="m">សម្លេងប្រុស</option></select></label>
+        <label>អក្សររត់<select id="subs"><option value="km">ខ្មែរ</option><option value="both">ខ្មែរ និង English</option><option value="en">English</option><option value="off">បិទ</option></select></label>
+        <label>ភ្លេងពីក្រោយ<input id="music" type="range" min="0" max="1.4" step="0.1"></label>
+        <label>សម្លេងបរិយាកាស<input id="sfx" type="range" min="0" max="1.4" step="0.1"></label>
+        <div class="song"><button id="song">ប្រើចម្រៀងផ្ទាល់ខ្លួន</button><button id="songClear" hidden aria-label="ដកចម្រៀងចេញ">ដកចេញ</button></div>
+      </div>
+
+      <h2>ទំហំវីដេអូ</h2>
+      <div class="seg" id="ratio" role="radiogroup" aria-label="ទំហំវីដេអូ"></div>
+    </div>
+    <div class="go"><button id="generate" class="primary">Generate រឿង</button></div>
+  </section>
+
+  <section id="view" aria-label="មើលរឿង">
+    <div id="stageBox">
+      <canvas id="stage" aria-label="ផ្ទាំងចាក់រឿង"></canvas>
+      <div id="busy" hidden>
+        <p id="busyText" role="status"></p>
+        <div class="bar"><i id="busyBar"></i></div>
+        <button id="cancel">បោះបង់</button>
+      </div>
+      <button id="bigPlay" aria-label="ចាក់រឿង"><svg viewBox="0 0 24 24" width="38" height="38"><path d="M7 4l14 8-14 8z" fill="currentColor"/></svg></button>
+    </div>
+    <div id="notice" role="alert" hidden></div>
+    <div id="transport">
+      <button id="play" aria-label="ចាក់ ឬ ផ្អាក"></button>
+      <span id="time">0:00 / 0:00</span>
+      <input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="ទីតាំងក្នុងរឿង">
+      <button id="more" class="red">បន្តវគ្គថ្មី</button>
+    </div>
+    <div id="strip" aria-label="ឈុតទាំងអស់"></div>
+  </section>
+
+  <section id="script" aria-label="សាច់រឿង">
+    <div class="script-head"><h2 id="storyTitle"></h2><p id="check"></p><div id="eps" role="radiogroup" aria-label="វគ្គ" hidden></div></div>
+    <div class="scroll" id="scenes"></div>
+    <div class="go" id="applyBox" hidden><button id="apply" class="primary">បង្កើតសម្លេងតាមសាច់រឿងថ្មី</button></div>
+  </section>
+</main>
+
+<dialog id="ai">
+  <form method="dialog">
+    <h2 id="aiTitle"></h2>
+    <div class="seg" id="aiTabs" role="radiogroup" aria-label="ប្រភពសាច់រឿង"></div>
+    <label id="asEpRow">ដាក់ជា<select id="asEp"><option value="1">វគ្គថ្មី (វីដេអូដាច់ដោយឡែក)</option><option value="0">បន្តក្នុងវីដេអូដដែល</option></select></label>
+    <div id="tabLib" class="col"><p class="hint" id="libHint"></p><button type="button" id="aiLibrary" class="primary">បន្តរឿងឥឡូវ</button></div>
+    <div id="tabAi" class="tab">
+      <label class="col"><span id="ideaLabel"></span><textarea id="idea" rows="3" placeholder="ឧ. ក្មេងស្រីម្នាក់ជួយជីដូនដាំផ្កាឈូក ដើម្បីយកប្រាក់ទៅរៀន"></textarea></label>
+      <label>ចំនួនឈុត<select id="aiScenes"><option>4</option><option>6</option><option selected>8</option><option>10</option><option>12</option><option>14</option></select></label>
+      <button type="button" id="aiLocal" class="primary">ឱ្យ AI សរសេររឿង</button>
+      <p class="hint" id="aiHint"></p>
+      <div id="aiJob" hidden><p id="aiJobText" role="status"></p><div class="bar"><i id="aiJobBar"></i></div><button type="button" id="aiStop">បោះបង់ការសរសេរ</button></div>
+      <details><summary>ប្រើ Claude API ជំនួស</summary><button type="button" id="aiRun">ឱ្យ Claude API សរសេររឿង</button><p class="hint">ត្រូវការគណនី ហើយមានគិតថ្លៃតាមការប្រើ។</p></details>
+    </div>
+    <div id="tabPaste" class="tab">
+      <label class="col">បិទភ្ជាប់សាច់រឿងនៅទីនេះ<textarea id="aiJson" rows="9" spellcheck="false" placeholder="ឈុតទី ១៖ មាត់ទន្លេពេលព្រឹក
+អ្នកនិទាន៖ សុភាដើរទៅមាត់ទន្លេ។
+សុភា៖ តាៗ! ខ្ញុំឃើញទូកមួយ។"></textarea></label>
+      <p class="hint" id="pasteInfo" role="status">ប្រើបានទាំងអត្ថបទធម្មតា រឿងមានសន្ទនា និង JSON។</p>
+      <div id="pasteCast"></div>
+      <button type="button" id="aiPaste" class="primary">បង្កើតរឿងនេះ</button>
+      <details><summary>ចង់បានចលនាត្រូវជាង? ចម្លង Prompt ឱ្យ AI ផ្សេង</summary><button type="button" id="aiCopy">ចម្លង Prompt</button><p class="hint">បិទភ្ជាប់វាក្នុង ChatGPT, Gemini ឬ Claude រួចយកចម្លើយមកដាក់ខាងលើ។ ដាក់គំនិតរឿង និងចំនួនឈុតក្នុងផ្ទាំង «AI ក្នុងម៉ាស៊ីន»។</p></details>
+    </div>
+    <p id="aiMsg" role="alert"></p>
+    <button class="plain">បិទ</button>
+  </form>
+</dialog>
+
+<dialog id="exportBox">
+  <form method="dialog" id="exportForm">
+    <h2>Export វីដេអូ</h2>
+    <label class="col">ឈ្មោះវីដេអូ<input type="text" id="exportName" maxlength="100" spellcheck="false" autocomplete="off"></label>
+    <div class="col"><span>ទីតាំងដាក់វីដេអូ</span><div class="folder"><output id="exportDir"></output><button type="button" id="pickDir">ជ្រើស Folder</button></div><button type="button" id="resetDir" class="link">ប្រើ Folder ដើមវិញ (exports)</button></div>
+    <p id="exportMsg" role="alert"></p>
+    <div class="top-actions"><button type="submit" id="exportGo" class="gold">ចាប់ផ្តើម Export</button><button type="button" id="exportNo" class="plain">បោះបង់</button></div>
+  </form>
+</dialog>
+<dialog id="thumbBox" aria-labelledby="thumbH">
+  <form method="dialog" id="thumbForm">
+    <h2 id="thumbH">បង្កើត Thumbnail</h2>
+    <div class="thumb-grid">
+      <div class="thumb-left">
+        <div id="thumbView"><canvas id="thumbCanvas" role="img" aria-label="រូប Thumbnail"></canvas></div>
+        <div id="thumbPicks" role="radiogroup" aria-label="ជ្រើសរូបពីសាច់រឿង"></div>
+      </div>
+      <div class="thumb-right">
+        <label class="col">Thumbnail សម្រាប់<select id="thumbScope"></select></label>
+        <div class="seg" id="thumbRatio" role="radiogroup" aria-label="ទំហំ Thumbnail"></div>
+        <label class="col">ចំណងជើង<textarea id="thumbTitle" rows="2" maxlength="90" spellcheck="false"></textarea></label>
+        <label class="col">ឈ្មោះភាគ ឬពាក្យបន្ថែម<input type="text" id="thumbSub" maxlength="90" spellcheck="false" autocomplete="off"></label>
+        <div class="thumb-nums"><label class="col">វគ្គទី<input type="number" id="thumbEp" min="0" max="999" placeholder="គ្មាន"></label><label class="col">ភាគទី<input type="number" id="thumbPart" min="0" max="999" placeholder="គ្មាន"></label></div>
+        <button type="button" id="thumbFlip">ប្តូរទីតាំងតួអង្គ</button>
+        <button type="button" id="thumbReset" class="link">យកអក្សរដើមវិញ</button>
+        <p id="thumbMsg" role="status"></p>
+        <button type="button" id="thumbSave" class="primary">រក្សាទុករូបនេះ</button>
+        <button type="button" id="thumbAll" class="gold"></button>
+        <div class="top-actions"><button type="button" id="thumbFolder">បើក Folder</button><button class="plain">បិទ</button></div>
+      </div>
+    </div>
+  </form>
+</dialog>
+<dialog id="done">
+  <form method="dialog">
+    <h2>វីដេអូរួចរាល់</h2>
+    <video id="doneVideo" controls playsinline></video>
+    <p id="doneInfo"></p>
+    <div class="top-actions"><a id="doneLink" class="btn gold">ទាញយក MP4</a><button type="button" id="doneFolder">បើក Folder</button><button class="plain">បិទ</button></div>
+  </form>
+</dialog>
+<input type="file" id="openFile" accept=".json,application/json" hidden>
+<input type="file" id="songFile" accept="audio/*" hidden>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+/* Exact story minutes picker (story-minutes.js) — additive styles only */
+.minutes-pick { display: grid; grid-template-columns: 122px 1fr; gap: 8px; align-items: center; margin-top: 8px; font-size: 14px; }
+.minutes-pick select:disabled { opacity: .55; }
+.minutes-quick { grid-column: 1 / -1; display: flex; gap: 6px; }
+.minutes-quick button { flex: 1; min-height: 32px; padding: 3px 4px; font-size: 13px; }
+.minutes-quick button[aria-pressed=true] { background: #513a1c; border-color: var(--gold); font-weight: 600; }
+.minutes-hint { grid-column: 1 / -1; margin: 0; color: var(--soft); font-size: 13px; line-height: 1.55; }
+#length.by-minutes button { opacity: .6; }

@@ -1,0 +1,50 @@
+/* Sponsor (Logo / Banner) & Watermark Overlay Studio Styles — purely additive */
+#brandingBtn.brd-active { border-color: var(--gold); color: var(--gold); font-weight: 600; }
+
+.brd-side-card { display: flex; flex-direction: column; gap: 7px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--r); background: rgba(23, 16, 28, 0.55); }
+.brd-side-card .hint { margin: 0; font-size: 13px; color: var(--soft); }
+.brd-side-btns { display: flex; gap: 6px; }
+.brd-side-btns button { flex: 1; min-height: 34px; font-size: 13px; padding: 4px 8px; }
+
+#brandingBox { width: min(960px, 95vw); max-height: 92dvh; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); overflow: hidden; }
+#brandingBox::backdrop { background: rgba(10, 6, 15, 0.72); backdrop-filter: blur(4px); }
+#brandingBox > form { display: flex; flex-direction: column; max-height: 92dvh; }
+
+.brd-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.brd-head h2 { margin: 0; font-size: 17px; color: var(--gold); }
+
+.brd-layout { display: grid; grid-template-columns: minmax(300px, 1.05fr) minmax(320px, 1fr); gap: 16px; padding: 14px 16px; overflow-y: auto; }
+@media (max-width: 780px) { .brd-layout { grid-template-columns: 1fr; } }
+
+.brd-preview-col { display: flex; flex-direction: column; gap: 10px; }
+.brd-preview-wrap { background: #100b16; border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; align-items: center; justify-content: center; min-height: 250px; }
+#brdPreview { max-width: 100%; max-height: 380px; border-radius: 6px; cursor: grab; touch-action: none; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+#brdPreview:active { cursor: grabbing; }
+
+.brd-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.brd-chk { display: flex !important; grid-template-columns: none !important; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; margin: 0 !important; }
+.brd-chk input { width: 17px; height: 17px; accent-color: var(--gold); flex: none; }
+.brd-toggle { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); background: rgba(243, 201, 75, 0.08); }
+
+.brd-ctrl-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.brd-panel { display: flex; flex-direction: column; gap: 10px; }
+.brd-panel[hidden] { display: none; }
+
+.brd-row { display: grid !important; grid-template-columns: 128px 1fr; gap: 8px; align-items: center; font-size: 14px; margin: 0 !important; }
+.brd-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: var(--r); background: rgba(23, 16, 28, 0.45); }
+.brd-upload .hint { flex: 1 1 100%; margin: 0; font-size: 12.5px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.brd-block { display: flex; flex-direction: column; gap: 6px; }
+.brd-lbl { font-size: 13.5px; color: var(--soft); }
+.brd-pos-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.brd-pos-grid.brd-pos-4 { grid-template-columns: repeat(4, 1fr); }
+.brd-pos-grid button { min-height: 32px; font-size: 12.5px; padding: 3px 5px; }
+.brd-pos-grid button[aria-pressed=true] { background: #513a1c; border-color: var(--gold); color: var(--gold); font-weight: 600; }
+
+.brd-sliders { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); background: rgba(23, 16, 28, 0.35); }
+.brd-sliders label { display: grid !important; grid-template-columns: 112px 1fr 44px; gap: 8px; align-items: center; font-size: 13.5px; margin: 0 !important; }
+.brd-sliders output { text-align: right; color: var(--gold); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.brd-colors { display: flex; gap: 8px; align-items: center; }
+.brd-swatch { width: 28px; height: 28px; min-height: 28px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
+.brd-swatch[aria-pressed=true] { border-color: var(--gold); box-shadow: 0 0 0 2px #17101c, 0 0 0 4px var(--gold); }
