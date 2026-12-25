@@ -71,6 +71,26 @@ export function analyzeAudioBufferQc(audioBuf, tl = null) {
   };
 }
 
+// Softly normalize a stereo AudioBuffer toward target LUFS (-14 LUFS for YouTube/TikTok/Reels) with peak limiting
+export function normalizeAudioBufferLufs(audioBuf, targetLufs = -14) {
+  if (!audioBuf || !audioBuf.length) return { ok: false, gainDb: 0 };
+  const qc = analyzeAudioBufferQc(audioBuf);
+  if (!qc.ok || qc.approxLufs <= -65) return { ok: false, gainDb: 0 };
+  const diffDb = Math.max(-12, Math.min(12, targetLufs - qc.approxLufs));
+  const gain = Math.pow(10, diffDb / 20);
+  const ceil = 0.94;
+  for (let ch = 0; ch < audioBuf.numberOfChannels; ch++) {
+    const data = audioBuf.getChannelData(ch);
+    for (let i = 0; i < data.length; i++) {
+      let v = data[i] * gain;
+      if (v > ceil) v = ceil;
+      else if (v < -ceil) v = -ceil;
+      data[i] = v;
+    }
+  }
+  return { ok: true, gainDb: Number(diffDb.toFixed(1)) };
+}
+
 let previewAudio = null;
 
 function ensureStyles() {
@@ -172,6 +192,7 @@ export function initStudioProTools() {
         <button type="button" class="kas-pro-tab" data-tab="cache">🧹 Voice Cache</button>
         <button type="button" class="kas-pro-tab" data-tab="project">💾 Project Backup</button>
         <button type="button" class="kas-pro-tab" data-tab="qc">✅ Audio QC</button>
+        <button type="button" class="kas-pro-tab" data-tab="health">🩺 Health & Update</button>
       </div>
       <div class="kas-pro-body" id="kasProBody"></div>
     </div>
@@ -485,7 +506,71 @@ export function initStudioProTools() {
       <div class="kas-pro-box">
         ${qc.checks.map(c => `<div style="padding:3px 0;color:${c.ok ? '#6ee7b7' : '#fcd34d'};">${c.ok ? '✓' : '⚠'} ${escapeHtml(c.label)} (${c.pts} pts)</div>`).join('')}
       </div>
+      <div class="kas-pro-row" style="margin-top:10px;">
+        <button type="button" class="kas-pro-btn ok" id="kpNormLufs">🔊 Auto-Normalize -14 LUFS</button>
+        <span class="kas-pro-msg" id="kpLufsMsg" style="margin:0;"></span>
+      </div>
     `;
+    body.querySelector('#kpNormLufs').onclick = () => {
+      const res = normalizeAudioBufferLufs(window.studio?.audio, -14);
+      const m = body.querySelector('#kpLufsMsg');
+      if (res.ok) {
+        window.kasToast?.(`✓ Normalized Audio (${res.gainDb >= 0 ? '+' : ''}${res.gainDb} dB → -14 LUFS)`, 'ok');
+        renderQc();
+      } else if (m) {
+        m.textContent = '⚠ មិនអាច normalize បានទេ';
+      }
+    };
+  }
+
+  async function renderHealth() {
+    body.innerHTML = '<div class="kas-pro-box">កំពុងពិនិត្យស្ថានភាពប្រព័ន្ធ...</div>';
+    let h = null;
+    try {
+      const r = await fetch('/api/gemini-tts/health');
+      if (r.ok) h = await r.json();
+    } catch { /* ignore */ }
+    const desktopVer = window.kasDesktop?.getVersion ? await window.kasDesktop.getVersion().catch(() => null) : null;
+    const badge = (ok, label, detail) =>
+      `<div style="padding:4px 0;color:${ok ? '#6ee7b7' : '#f87171'};">${ok ? '✅' : '❌'} <strong>${escapeHtml(label)}:</strong> ${escapeHtml(detail || (ok ? 'OK' : 'Missing'))}</div>`;
+
+    body.innerHTML = `
+      <div class="kas-pro-box">
+        ${h ? `
+          ${badge(true, 'Node.js', h.node)}
+          ${badge(h.ffmpeg?.ok, 'FFmpeg', h.ffmpeg?.detail)}
+          ${badge(h.python?.ok, 'Python', h.python?.detail)}
+          ${badge(h.edgeTts?.ok, 'edge-tts', h.edgeTts?.detail)}
+          ${badge(h.tts?.ready, 'TTS Engine', h.tts?.detail)}
+        ` : '<div style="color:#f87171;">⚠ មិនអាចអាន /api/gemini-tts/health (សូម restart server)។</div>'}
+      </div>
+      <div class="kas-pro-row" style="margin-top:10px;">
+        <span style="font-size:12.5px;color:#cbd5e1;">${desktopVer ? `🖥 Desktop App: <strong>v${escapeHtml(desktopVer)}</strong>` : '🌐 Browser / App-Window Mode'}</span>
+        <button type="button" class="kas-pro-btn ok" id="kpCheckUpd">🔄 ពិនិត្យកំណែថ្មី (GitHub)</button>
+        <button type="button" class="kas-pro-btn ghost" id="kpRefHealth">↺ ពិនិត្យឡើងវិញ</button>
+      </div>
+      <div class="kas-pro-msg" id="kpHealthMsg"></div>
+    `;
+    const msg = body.querySelector('#kpHealthMsg');
+    body.querySelector('#kpRefHealth').onclick = renderHealth;
+    body.querySelector('#kpCheckUpd').onclick = async () => {
+      msg.textContent = '⏳ កំពុងពិនិត្យ GitHub Releases...';
+      try {
+        if (window.kasDesktop?.checkForUpdates) {
+          const res = await window.kasDesktop.checkForUpdates();
+          msg.textContent = res?.updateAvailable
+            ? `🎉 មានកំណែថ្មី v${res.latestVersion}!`
+            : `✓ កំពុងប្រើកំណែថ្មីបំផុត (v${res?.currentVersion || desktopVer || '1.0.0'})!`;
+          return;
+        }
+        const r = await fetch('https://api.github.com/repos/xiaohonger80-creator/khmer-animator-studio/releases/latest');
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const rel = await r.json();
+        msg.innerHTML = `GitHub Latest: <strong>${escapeHtml(rel.tag_name || 'N/A')}</strong> — <a href="${escapeHtml(rel.html_url || '#')}" target="_blank" style="color:#ffe97a;">បើកទំព័រ Release</a>`;
+      } catch (e) {
+        msg.textContent = `⚠ មិនទាន់មាន Release ឬគ្មានអ៊ីនធឺណិត (${e.message})`;
+      }
+    };
   }
 
   function render() {
@@ -494,6 +579,7 @@ export function initStudioProTools() {
     else if (activeTab === 'cache') renderCache();
     else if (activeTab === 'project') renderProject();
     else if (activeTab === 'qc') renderQc();
+    else if (activeTab === 'health') renderHealth();
   }
 
   fab.onclick = () => { modal.classList.add('open'); render(); };

@@ -32,6 +32,9 @@ import { initCoverPickerUi } from './cover-picker-ui.js';
 import { initUndoHistory } from './undo-history.js';
 import { initExportQueueUi } from './export-queue-ui.js';
 import { initStudioProTools } from './studio-pro-tools.js';
+import { initUxPowerPack } from './ux-power-pack.js';
+import { initCreatorSuitePack } from './creator-suite-pack.js';
+import { initReliabilityPack } from './reliability-pack.js';
 
 // Immediately register sets, boat physics, furniture seating & char-lock hooks at module load
 // so saved projects referencing new interiors (`classroom`, `bedroom`, `apartment`, `library`,
@@ -72,8 +75,18 @@ export function initStudioPlus(studioHooks) {
   initCinemaUi(studioHooks);
   initCoverPickerUi(studioHooks);
   initUndoHistory(studioHooks);
+  if (typeof document !== 'undefined' && !document.querySelector('link[href="/studio-ux-pack.css"]')) {
+    const uxLink = document.createElement('link');
+    uxLink.rel = 'stylesheet';
+    uxLink.href = '/studio-ux-pack.css';
+    document.head.append(uxLink);
+  }
+
   initExportQueueUi(studioHooks);
   initStudioProTools();
+  const openCreatorSuite = initCreatorSuitePack();
+  initUxPowerPack(openCreatorSuite);
+  initReliabilityPack();
   initAuthUi();
 
   if (typeof window !== 'undefined' && window.studio) {

@@ -42,6 +42,7 @@ async def main():
         rate = str(req.get("rate") or "+0%").strip() or "+0%"
         pitch = str(req.get("pitch") or "+0Hz").strip() or "+0Hz"
         volume = str(req.get("volume") or "+0%").strip() or "+0%"
+        want_words = bool(req.get("wantWords"))
         max_retries = max(1, min(8, int(req.get("maxRetries") or 4)))
         if not raw_text:
             await emit({"id": rid, "ok": False, "err": "empty_text"})
@@ -64,27 +65,38 @@ async def main():
                 async with sem:
                     async def fetch_once():
                         out = bytearray()
+                        words = []
                         comm = edge_tts.Communicate(
                             txt,
                             voice,
                             rate=use_rate,
                             pitch=use_pitch,
                             volume=use_vol,
+                            boundary="WordBoundary" if want_words else "SentenceBoundary",
                             connector=use_conn,
                         )
                         async for ch in comm.stream():
                             if ch["type"] == "audio":
                                 out.extend(ch["data"])
-                        return bytes(out)
+                            elif want_words and ch["type"] == "WordBoundary":
+                                words.append({
+                                    "t": ch.get("text", ""),
+                                    "offMs": round((ch.get("offset", 0) or 0) / 10000),
+                                    "durMs": round((ch.get("duration", 0) or 0) / 10000),
+                                })
+                        return bytes(out), words
 
-                    data = await asyncio.wait_for(fetch_once(), timeout=tmo)
+                    data, words = await asyncio.wait_for(fetch_once(), timeout=tmo)
                 if len(data) > 200:
-                    await emit({
+                    payload = {
                         "id": rid,
                         "ok": True,
                         "b64": base64.b64encode(data).decode("ascii"),
                         "attempts": att + 1,
-                    })
+                    }
+                    if want_words:
+                        payload["words"] = words
+                    await emit(payload)
                     return
                 last_err = f"short_audio_{len(data)}B"
             except Exception as exc:

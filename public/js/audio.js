@@ -117,6 +117,19 @@ function buildClip(raw, emoTag = '', look = null, isNarrator = false) {
   return { pcm, env, dur: pcm.length / RATE };
 }
 
+function readBeatTune(beatId) {
+  try {
+    const all = JSON.parse(localStorage.getItem('kas-beat-tune-v1') || '{}');
+    const t = all && beatId ? all[beatId] : null;
+    return {
+      rateOffset: Number(t?.rateOffset) || 0,
+      pitchOffset: Number(t?.pitchOffset) || 0,
+    };
+  } catch {
+    return { rateOffset: 0, pitchOffset: 0 };
+  }
+}
+
 function clipCacheKey(req, emoTag, look, provider = 'auto') {
   return JSON.stringify({
     text: req.text,
@@ -130,6 +143,8 @@ function clipCacheKey(req, emoTag, look, provider = 'auto') {
     cfg: req.cfgValue || 2.0,
     steps: req.inferenceTimesteps || 6,
     emo: req.isNarrator ? '' : (emoTag || ''),
+    ro: Number(req.rateOffset) || 0,
+    po: Number(req.pitchOffset) || 0,
     look: look || '',
   });
 }
@@ -273,6 +288,8 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
     stylePrompt: isNarrator ? '' : (req.stylePrompt || ''),
     languageCode: req.languageCode || 'km-KH',
     model: req.model || 'auto',
+    rateOffset: Number(req.rateOffset) || 0,
+    pitchOffset: Number(req.pitchOffset) || 0,
     useCache: !forceFresh,
   }, cancelled);
   let a = res.pcm;
@@ -519,7 +536,8 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
       const emoTag = !isNarrator && funnySettings.emotionVoice ? (emo || '') : '';
       const look = story.cast[b.who]?.look || null;
       const spec = voiceFor(story, b.who, say, narrator, emo);
-      const req = { text: b[say], ...spec, isNarrator };
+      const tune = readBeatTune(b.id);
+      const req = { text: b[say], ...spec, isNarrator, rateOffset: tune.rateOffset, pitchOffset: tune.pitchOffset };
       allJobs.push({ b, s, say, emo, emoTag, look, isNarrator, req });
     }
   }
@@ -564,6 +582,8 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
             stylePrompt: j.isNarrator ? '' : (j.req.stylePrompt || ''),
             languageCode: j.req.languageCode || 'km-KH',
             model: j.req.model || 'auto',
+            rateOffset: Number(j.req.rateOffset) || 0,
+            pitchOffset: Number(j.req.pitchOffset) || 0,
           })),
         }),
         signal: AbortSignal.timeout(3000),
