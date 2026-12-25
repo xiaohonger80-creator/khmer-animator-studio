@@ -87,6 +87,9 @@ export function initStudioPlus(studioHooks) {
   const openCreatorSuite = initCreatorSuitePack();
   initUxPowerPack(openCreatorSuite);
   initReliabilityPack();
+  if (typeof location !== 'undefined' && /(?:\?|&)autodemo=1(?:&|$)/.test(location.search)) {
+    import('./ui-guide-autodemo.js').catch(() => {});
+  }
   initAuthUi();
 
   if (typeof window !== 'undefined' && window.studio) {

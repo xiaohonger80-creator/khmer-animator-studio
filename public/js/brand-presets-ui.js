@@ -1,6 +1,6 @@
-// 1-Click Brand Preset Switcher: ជីកំប៉ុសភ្នំមាស <-> Page Twenty4
-// Switches Logo PNG, Watermark, Color, Ratio (9:16/16:9/1:1), Voice Style, Speed Mode,
-// and isolated Save Folder Profile in one single click!
+// 1-Click Brand Preset Switcher: ជីកំប៉ុសភ្នំមាស <-> Page Twenty4 <-> Custom Presets
+// Switches Logo PNG, Sponsor, Watermark, Color, Ratio (9:16/16:9/1:1), Voice Style, Speed Mode,
+// isolated Save Folder Profile, AND Batch Export Output selection in one single click!
 import { branding, saveBranding } from './branding-overlay.js';
 import { getStoryVoicePrefs, setStoryVoicePrefs } from './gemini-tts-studio.js';
 
@@ -14,12 +14,68 @@ const el = (tag, props = {}, ...kids) => {
 const LS_ACTIVE_BRAND = 'kas-active-brand-preset';
 const EXPORT_PROFILE_KEY = 'kas-export-profile-id';
 
+export const DEFAULT_EXPORT_OUTPUTS = {
+  mp4_9x16: true,
+  mp4_16x9: true,
+  cover_9x16: true,
+  cover_16x9: true,
+  thumb_jpg: true,
+  srt: true,
+  postkit: true,
+};
+
+export const TWENTY4_EXPORT_OUTPUTS = {
+  mp4_9x16: true,
+  mp4_16x9: false,
+  cover_9x16: true,
+  cover_16x9: false,
+  thumb_jpg: false,
+  srt: true,
+  postkit: true,
+};
+
+const EXPORT_LABELS = [
+  ['mp4_9x16', 'វីដេអូ 9:16 (MP4)'],
+  ['mp4_16x9', 'វីដេអូ 16:9 (MP4)'],
+  ['cover_9x16', 'Cover បញ្ឈរ 9:16'],
+  ['cover_16x9', 'Cover ផ្តេក 16:9'],
+  ['thumb_jpg', 'Thumbnail JPG'],
+  ['srt', 'Captions (.srt)'],
+  ['postkit', 'Post Kit (.txt)'],
+];
+
 let installed = false;
 let presets = [];
 let activeId = '';
+const listeners = new Set();
+
+function emitChange() {
+  const p = getActiveBrandPreset();
+  for (const fn of listeners) {
+    try { fn(p); } catch { /* ignore */ }
+  }
+}
+
+export function onBrandPresetChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 
 export function getActiveBrandId() {
   return activeId || (() => { try { return localStorage.getItem(LS_ACTIVE_BRAND) || ''; } catch { return ''; } })();
+}
+
+export function getActiveBrandPreset() {
+  const id = getActiveBrandId();
+  const hit = presets.find(x => x.id === id) || null;
+  if (hit) {
+    const base = hit.id === 'twenty4' ? TWENTY4_EXPORT_OUTPUTS : DEFAULT_EXPORT_OUTPUTS;
+    return { ...hit, exportOutputs: { ...base, ...(hit.exportOutputs || {}) } };
+  }
+  if (id === 'twenty4') {
+    return { id: 'twenty4', name: 'Page Twenty4', ratio: '9:16', exportOutputs: { ...TWENTY4_EXPORT_OUTPUTS } };
+  }
+  return null;
 }
 
 export function initBrandPresetsUi(studioHooks) {
@@ -30,18 +86,39 @@ export function initBrandPresetsUi(studioHooks) {
 
   const bar = el('div', { id: 'kasBrandBar', className: 'kas-brand-bar' });
   const titleRow = el('div', { className: 'kas-brand-head' },
-    el('span', { className: 'kas-brand-lbl', textContent: '⚡ Brand Preset (១ ចុច)' }),
-    el('button', {
-      type: 'button',
-      id: 'kasBrandSave',
-      className: 'kas-brand-save',
-      title: 'រក្សាទុក Logo PNG, Watermark, ពណ៌, ទំហំ, សម្លេង និង Folder បច្ចុប្បន្នចូល Preset ដែលកំពុងជ្រើស',
-      textContent: '💾 Save Preset',
-    }),
+    el('span', { className: 'kas-brand-lbl', textContent: '⚡ Brand Preset (Logo · Watermark · Export)' }),
+    el('div', { style: 'display:flex;gap:5px;align-items:center;' },
+      el('button', {
+        type: 'button',
+        id: 'kasBrandNew',
+        className: 'kas-brand-save',
+        title: 'បង្កើត Preset ថ្មី (Multi-Brand)',
+        textContent: '+ ថ្មី',
+      }),
+      el('button', {
+        type: 'button',
+        id: 'kasBrandCfgBtn',
+        className: 'kas-brand-save',
+        title: 'កំណត់ Logo, Sponsor, Watermark និង Batch Export Outputs សម្រាប់ Preset នេះ',
+        textContent: '⚙️ កំណត់',
+      }),
+      el('button', {
+        type: 'button',
+        id: 'kasBrandSave',
+        className: 'kas-brand-save',
+        title: 'រក្សាទុក Logo PNG, Watermark, ពណ៌, ទំហំ, សម្លេង, Folder និង Export Outputs ចូល Preset',
+        textContent: '💾 Save',
+      }),
+    ),
   );
   const pills = el('div', { id: 'kasBrandPills', className: 'kas-brand-pills' });
+  const cfgBox = el('div', {
+    id: 'kasBrandCfgBox',
+    hidden: true,
+    style: 'margin-top:8px;padding:8px 10px;border:1px solid #334155;border-radius:10px;background:rgba(11,16,32,.65);font-size:12px;',
+  });
   const msg = el('small', { id: 'kasBrandMsg', className: 'kas-brand-msg' });
-  bar.append(titleRow, pills, msg);
+  bar.append(titleRow, pills, cfgBox, msg);
   setupScroll.prepend(bar);
 
   async function api(url, opts = {}) {
@@ -51,17 +128,65 @@ export function initBrandPresetsUi(studioHooks) {
     return j;
   }
 
+  function renderCfgBox() {
+    const cur = presets.find(x => x.id === activeId) || presets[0];
+    if (!cur) { cfgBox.innerHTML = 'មិនទាន់មាន Preset ទេ'; return; }
+    const baseOut = cur.id === 'twenty4' ? TWENTY4_EXPORT_OUTPUTS : DEFAULT_EXPORT_OUTPUTS;
+    const out = { ...baseOut, ...(cur.exportOutputs || {}) };
+    cur.exportOutputs = out;
+
+    cfgBox.innerHTML = `
+      <div style="font-weight:700;color:#ffe97a;margin-bottom:6px;">⚙️ កំណត់ Preset៖ ${cur.icon || '🏷️'} ${cur.name}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+          <input type="checkbox" id="kbcSpOn" ${branding.sponsor.enabled ? 'checked' : ''}> Logo / Sponsor
+        </label>
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+          <input type="checkbox" id="kbcWmOn" ${branding.watermark.enabled ? 'checked' : ''}> Watermark
+        </label>
+        <input id="kbcWmTxt" value="${(branding.watermark.text || '').replace(/"/g, '&quot;')}" placeholder="អក្សរ Watermark" style="flex:1;min-width:110px;padding:3px 6px;border-radius:6px;border:1px solid #475569;background:#0d121d;color:#f8fafc;font-size:11.5px;">
+      </div>
+      <div style="font-weight:600;color:#cbd5e1;margin-bottom:4px;">📦 Batch Export Outputs (ជ្រើសអ្វីដែលត្រូវ Export):</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:4px 8px;">
+        ${EXPORT_LABELS.map(([k, lbl]) => `
+          <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+            <input type="checkbox" data-exp-k="${k}" ${out[k] ? 'checked' : ''}> ${lbl}
+          </label>
+        `).join('')}
+      </div>
+    `;
+
+    cfgBox.querySelector('#kbcSpOn').onchange = e => {
+      branding.sponsor.enabled = e.target.checked;
+      saveBranding();
+      studioHooks?.paint?.();
+    };
+    cfgBox.querySelector('#kbcWmOn').onchange = e => {
+      branding.watermark.enabled = e.target.checked;
+      saveBranding();
+      studioHooks?.paint?.();
+    };
+    cfgBox.querySelector('#kbcWmTxt').oninput = e => {
+      branding.watermark.text = e.target.value;
+      saveBranding();
+      studioHooks?.paint?.();
+    };
+    cfgBox.querySelectorAll('[data-exp-k]').forEach(chk => {
+      chk.onchange = () => {
+        cur.exportOutputs = { ...(cur.exportOutputs || baseOut), [chk.dataset.expK]: chk.checked };
+        emitChange();
+      };
+    });
+  }
+
   function renderPills() {
-    pills.replaceChildren(...presets.map(p => {
-      const b = el('button', {
-        type: 'button',
-        className: 'kas-brand-pill' + (p.id === activeId ? ' is-on' : ''),
-        style: p.id === activeId && p.accent ? `border-color:${p.accent};box-shadow:0 0 0 1px ${p.accent}55 inset` : '',
-        title: `ប្តូរទៅ ${p.name} (${p.ratio || '9:16'} · ${p.folderProfile || p.id})`,
-        onclick: () => applyPreset(p),
-      }, el('span', { textContent: `${p.icon || '🏷️'} ${p.name}` }));
-      return b;
-    }));
+    pills.replaceChildren(...presets.map(p => el('button', {
+      type: 'button',
+      className: 'kas-brand-pill' + (p.id === activeId ? ' is-on' : ''),
+      style: p.id === activeId && p.accent ? `border-color:${p.accent};box-shadow:0 0 0 1px ${p.accent}55 inset` : '',
+      title: `ប្តូរទៅ ${p.name} (${p.ratio || '9:16'} · ${p.folderProfile || p.id})`,
+      onclick: () => applyPreset(p),
+    }, el('span', { textContent: `${p.icon || '🏷️'} ${p.name}` }))));
   }
 
   function applyPreset(p) {
@@ -69,20 +194,13 @@ export function initBrandPresetsUi(studioHooks) {
     activeId = p.id;
     try { localStorage.setItem(LS_ACTIVE_BRAND, p.id); } catch { /* ignore */ }
 
-    // 1. Switch isolated Export/Thumbnail Save Folder profile automatically
     if (p.folderProfile) {
       try { localStorage.setItem(EXPORT_PROFILE_KEY, p.folderProfile); } catch { /* ignore */ }
     }
-
-    // 2. Switch Sponsor Logo & Watermark settings (preserving clean transparent PNG default)
-    if (p.sponsor && typeof p.sponsor === 'object') {
-      Object.assign(branding.sponsor, p.sponsor);
-    }
-    if (p.watermark && typeof p.watermark === 'object') {
-      Object.assign(branding.watermark, p.watermark);
-    }
+    if (p.sponsor && typeof p.sponsor === 'object') Object.assign(branding.sponsor, p.sponsor);
+    if (p.watermark && typeof p.watermark === 'object') Object.assign(branding.watermark, p.watermark);
     saveBranding();
-    // Refresh header Sponsor & Watermark counter badge if present
+
     const spOn = branding.sponsor.enabled && (branding.sponsor.image || branding.sponsor.label);
     const wmOn = branding.watermark.enabled && (branding.watermark.text || branding.watermark.image);
     const cnt = (spOn ? 1 : 0) + (wmOn ? 1 : 0);
@@ -92,19 +210,16 @@ export function initBrandPresetsUi(studioHooks) {
       hdrBrd.classList.toggle('brd-active', cnt > 0);
     }
 
-    // 3. Switch Ratio (9:16 / 16:9 / 1:1)
     if (p.ratio) {
       const rb = [...document.querySelectorAll('#ratio button')].find(b => (b.textContent || '').includes(p.ratio));
       if (rb && rb.getAttribute('aria-checked') !== 'true') rb.click();
     }
 
-    // 4. Switch Voice Style & Speed Mode
     setStoryVoicePrefs({
       humanStyle: p.voiceStyle || 'natural',
       speedMode: p.speedMode || 'fast',
     });
 
-    // 5. Hint matching custom genre button when user is in Story mode
     if (p.genreHint && $('kasModeSwitch')) {
       const gBtn = document.querySelector(`#genres button[data-custom-genre="${p.genreHint}"]`);
       const expPanel = $('kasExplainerPanel');
@@ -112,10 +227,52 @@ export function initBrandPresetsUi(studioHooks) {
     }
 
     renderPills();
+    if (!cfgBox.hidden) renderCfgBox();
+    emitChange();
     studioHooks?.paint?.();
-    msg.textContent = `✓ បានប្តូរទៅ «${p.name}» (${p.ratio} · ${p.voiceStyle} · Folder: ${p.folderProfile})`;
+    msg.textContent = `✓ បានប្តូរទៅ «${p.name}» (${p.ratio} · Folder: ${p.folderProfile})`;
     setTimeout(() => { if (msg.textContent.startsWith('✓')) msg.textContent = ''; }, 3800);
   }
+
+  $('kasBrandCfgBtn').onclick = () => {
+    cfgBox.hidden = !cfgBox.hidden;
+    if (!cfgBox.hidden) renderCfgBox();
+  };
+
+  $('kasBrandNew').onclick = async () => {
+    const name = prompt('ឈ្មោះ Brand Preset ថ្មី (ឧ. My TikTok Page):');
+    if (!name || !name.trim()) return;
+    const safeId = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24) || `brand_${Date.now().toString(36)}`;
+    try {
+      const vp = getStoryVoicePrefs();
+      const j = await api('/api/brand-presets/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: safeId,
+          name: name.trim().slice(0, 48),
+          icon: '✨',
+          ratio: window.studio?.set?.ratio || '9:16',
+          voiceStyle: vp.humanStyle,
+          speedMode: vp.speedMode,
+          folderProfile: `brand_${safeId}`,
+          exportOutputs: { ...TWENTY4_EXPORT_OUTPUTS },
+          sponsor: { ...branding.sponsor },
+          watermark: { ...branding.watermark },
+        }),
+      });
+      presets = j.presets || presets;
+      activeId = j.preset?.id || safeId;
+      try { localStorage.setItem(LS_ACTIVE_BRAND, activeId); } catch { /* ignore */ }
+      renderPills();
+      cfgBox.hidden = false;
+      renderCfgBox();
+      emitChange();
+      msg.textContent = `✓ បានបង្កើត Preset ថ្មី «${name.trim()}»!`;
+    } catch (e) {
+      msg.textContent = '❌ ' + e.message;
+    }
+  };
 
   $('kasBrandSave').onclick = async () => {
     const cur = presets.find(x => x.id === activeId) || presets[0];
@@ -125,6 +282,7 @@ export function initBrandPresetsUi(studioHooks) {
     try {
       const vp = getStoryVoicePrefs();
       const ratio = window.studio?.set?.ratio || cur.ratio || '9:16';
+      const baseOut = cur.id === 'twenty4' ? TWENTY4_EXPORT_OUTPUTS : DEFAULT_EXPORT_OUTPUTS;
       const payload = {
         id: cur.id,
         name: cur.name,
@@ -135,6 +293,7 @@ export function initBrandPresetsUi(studioHooks) {
         folderProfile: cur.folderProfile || `brand_${cur.id}`,
         genreHint: cur.genreHint || '',
         accent: cur.accent || '#f3c94b',
+        exportOutputs: { ...baseOut, ...(cur.exportOutputs || {}) },
         sponsor: { ...branding.sponsor },
         watermark: { ...branding.watermark },
       };
@@ -145,7 +304,8 @@ export function initBrandPresetsUi(studioHooks) {
       });
       presets = j.presets || presets;
       renderPills();
-      msg.textContent = `💾 បានរក្សាទុក Logo/Watermark/ទំហំ/សម្លេង ចូល «${cur.name}» រួចរាល់!`;
+      emitChange();
+      msg.textContent = `💾 បានរក្សាទុក Logo/Watermark/Export Outputs ចូល «${cur.name}» រួចរាល់!`;
     } catch (e) {
       msg.textContent = '❌ ' + e.message;
     } finally {
@@ -160,6 +320,7 @@ export function initBrandPresetsUi(studioHooks) {
       try { activeId = localStorage.getItem(LS_ACTIVE_BRAND) || ''; } catch { activeId = ''; }
       if (activeId && !presets.some(p => p.id === activeId)) activeId = '';
       renderPills();
+      emitChange();
     } catch { /* silent */ }
   }
   load();

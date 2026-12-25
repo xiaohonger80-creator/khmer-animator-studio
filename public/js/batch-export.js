@@ -1,10 +1,16 @@
-// Batch Multi-Format Export (#22 + Auto Vertical/Horizontal Covers):
-// 1 click exports sequentially (low RAM!): 16:9 MP4 + 9:16 MP4 + Cover 9:16 PNG + Cover 16:9 PNG + Thumbnail JPG + .srt + Post Kit .txt
-// directly into the active brand's isolated export folder!
+// Batch Export (Preset-Aware!):
+// Follows active Brand Preset's `exportOutputs` (e.g. Page Twenty4 -> ONLY 9:16 MP4 + Cover 9:16 PNG + .srt + Post Kit!)
+// Sequentially renders low-RAM directly into the active brand's isolated export folder!
 import { exportMp4 } from './export.js';
 import { srt } from './stage.js';
 import { drawThumb, toJpeg, scopes, moments, thumbTimeline } from './thumb.js';
-import { getActiveBrandId } from './brand-presets-ui.js';
+import {
+  DEFAULT_EXPORT_OUTPUTS,
+  TWENTY4_EXPORT_OUTPUTS,
+  getActiveBrandId,
+  getActiveBrandPreset,
+  onBrandPresetChange,
+} from './brand-presets-ui.js';
 import { renderCoverCanvas, pickBestCoverMoment, detectEpBadge } from './cover-picker-ui.js';
 
 const $ = id => document.getElementById(id);
@@ -32,36 +38,56 @@ async function putExport(name, blob, ext = '') {
   return j;
 }
 
+function resolveExportPlan() {
+  const preset = getActiveBrandPreset();
+  const base = preset?.id === 'twenty4' ? TWENTY4_EXPORT_OUTPUTS : DEFAULT_EXPORT_OUTPUTS;
+  const out = { ...base, ...(preset?.exportOutputs || {}) };
+  const steps = [];
+  if (out.mp4_16x9) steps.push('mp4_16x9');
+  if (out.mp4_9x16) steps.push('mp4_9x16');
+  if (out.cover_9x16) steps.push('cover_9x16');
+  if (out.cover_16x9) steps.push('cover_16x9');
+  if (out.thumb_jpg) steps.push('thumb_jpg');
+  if (out.srt) steps.push('srt');
+  if (out.postkit) steps.push('postkit');
+  return { preset, out, steps };
+}
+
+function labelForPlan() {
+  const { preset, out } = resolveExportPlan();
+  const parts = [];
+  if (out.mp4_16x9) parts.push('16:9');
+  if (out.mp4_9x16) parts.push('9:16');
+  if (out.cover_9x16 && out.cover_16x9) parts.push('Cover បញ្ឈរ/ផ្តេក');
+  else if (out.cover_9x16) parts.push('Cover បញ្ឈរ');
+  else if (out.cover_16x9) parts.push('Cover ផ្តេក');
+  if (out.thumb_jpg) parts.push('Thumb');
+  if (out.srt) parts.push('SRT');
+  if (out.postkit) parts.push('PostKit');
+  const tag = preset?.name ? `${preset.name}: ` : '';
+  return `📦 Batch (${tag}${parts.join(' + ') || 'គ្មាន'})`;
+}
+
 export async function runBatchExport({ onStatus, cancelled }) {
   const st = window.studio;
   if (!st?.tl || !st?.audio) {
     throw new Error('សូមចុចចាក់រឿងដើម្បីបង្កើតសម្លេងឱ្យចប់សិន មុនពេល Batch Export!');
   }
+  const { steps } = resolveExportPlan();
+  if (!steps.length) {
+    throw new Error('Preset នេះមិនទាន់បានជ្រើស Export Output ទេ — សូមបើក ⚙️ កំណត់ ក្នុង Brand Preset!');
+  }
+
   const baseName = ($('exportName')?.value?.trim() || st.story?.title?.km || 'khmer-video').replace(/[\\/:*?"<>|]+/g, ' ').trim();
   const subs = st.set?.subs || 'km';
   const lang = st.set?.lang || 'km';
+  const total = steps.length;
+  let stepNo = 0;
   const results = [];
 
-  // 1. 16:9 Full HD MP4
-  onStatus('1/7 · កំពុង Export 16:9 MP4 (0%)...', 0.05);
-  const b16 = await exportMp4({
-    tl: st.tl, audio: st.audio, ratio: '16:9', subs, cancelled,
-    onProgress: k => onStatus(`1/7 · កំពុង Export 16:9 MP4 (${Math.round(k * 100)}%)...`, k * 0.36),
-  });
-  if (!b16 || cancelled()) return results;
-  results.push((await putExport(`${baseName} 16x9`, b16)).name);
+  const nextProg = frac => (stepNo - 1 + frac) / total;
 
-  // 2. 9:16 Vertical Full HD MP4
-  onStatus('2/7 · កំពុង Export 9:16 MP4 (0%)...', 0.38);
-  const b9 = await exportMp4({
-    tl: st.tl, audio: st.audio, ratio: '9:16', subs, cancelled,
-    onProgress: k => onStatus(`2/7 · កំពុង Export 9:16 MP4 (${Math.round(k * 100)}%)...`, 0.38 + k * 0.36),
-  });
-  if (!b9 || cancelled()) return results;
-  results.push((await putExport(`${baseName} 9x16`, b9)).name);
-
-  // Auto-select the most visually attractive & engaging moment for both Covers
-  const bestCover = pickBestCoverMoment(st.tl);
+  const bestCover = (steps.includes('cover_9x16') || steps.includes('cover_16x9')) ? pickBestCoverMoment(st.tl) : null;
   const coverTitle = st.story?.title?.km || st.story?.title?.en || baseName;
   const coverBadge = detectEpBadge(st.story);
   const renderCoverBlob = async ratio => {
@@ -79,59 +105,74 @@ export async function runBatchExport({ onStatus, cancelled }) {
     return blob;
   };
 
-  // 3. Vertical Cover 9:16 PNG (Auto attractive frame)
-  onStatus('3/7 · កំពុងបង្កើត Cover បញ្ឈរ 9:16 (Auto)...', 0.77);
-  const c9Blob = await renderCoverBlob('9:16');
-  results.push((await putExport(`${baseName} Cover 9x16`, c9Blob, 'png')).name);
-  if (cancelled()) return results;
+  for (const kind of steps) {
+    if (cancelled()) return results;
+    stepNo++;
 
-  // 4. Horizontal Cover 16:9 PNG (Auto attractive frame)
-  onStatus('4/7 · កំពុងបង្កើត Cover ផ្តេក 16:9 (Auto)...', 0.83);
-  const c16Blob = await renderCoverBlob('16:9');
-  results.push((await putExport(`${baseName} Cover 16x9`, c16Blob, 'png')).name);
-  if (cancelled()) return results;
-
-  // 5. Thumbnail JPG (matching active Thumbnail Style!)
-  onStatus('5/7 · កំពុងបង្កើត Thumbnail JPG...', 0.88);
-  const thTl = thumbTimeline(st.story, lang);
-  const sc = scopes(st.story, lang)[0];
-  const pick = moments(thTl, sc.has, 1)[0];
-  if (pick) {
-    const cv = document.createElement('canvas');
-    drawThumb(cv, thTl, { pick, title: sc.title, sub: sc.sub, ratio: st.set?.ratio || '16:9', lang });
-    const jpg = await toJpeg(cv);
-    results.push((await putExport(`${baseName} thumb`, jpg, 'jpg')).name);
-  }
-  if (cancelled()) return results;
-
-  // 6. Subtitles .srt
-  onStatus('6/7 · កំពុងរក្សាទុក .srt...', 0.93);
-  const sLang = subs === 'en' ? 'en' : 'km';
-  const srtBlob = new Blob([srt(st.tl, sLang)], { type: 'text/plain;charset=utf-8' });
-  results.push((await putExport(`${baseName}.${sLang}`, srtBlob, 'srt')).name);
-
-  // 7. Post Kit .txt (Title, Description, Hashtags, Pinned Comment)
-  onStatus('7/7 · កំពុងបង្កើត Post Kit (.txt)...', 0.97);
-  try {
-    const r = await fetch('/api/post-kit/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        story: st.story,
-        titleKm: st.story?.title?.km || baseName,
-        titleEn: st.story?.title?.en || '',
-        brandId: getActiveBrandId(),
-        platform: 'FB',
-      }),
-    });
-    const j = await r.json();
-    const k = j.kit;
-    if (k) {
-      const text = `${k.title}\n\n${k.description}\n\n${k.hashtags}\n\n--- Pinned Comment ---\n${k.pinnedComment}\n`;
-      results.push((await putExport(`${baseName}-post-kit`, new Blob([text], { type: 'text/plain;charset=utf-8' }), 'txt')).name);
+    if (kind === 'mp4_16x9') {
+      onStatus(`${stepNo}/${total} · កំពុង Export 16:9 MP4 (0%)...`, nextProg(0.05));
+      const b16 = await exportMp4({
+        tl: st.tl, audio: st.audio, ratio: '16:9', subs, cancelled,
+        onProgress: k => onStatus(`${stepNo}/${total} · កំពុង Export 16:9 MP4 (${Math.round(k * 100)}%)...`, nextProg(k)),
+      });
+      if (!b16 || cancelled()) return results;
+      results.push((await putExport(`${baseName} 16x9`, b16)).name);
+    } else if (kind === 'mp4_9x16') {
+      onStatus(`${stepNo}/${total} · កំពុង Export 9:16 MP4 (0%)...`, nextProg(0.05));
+      const b9 = await exportMp4({
+        tl: st.tl, audio: st.audio, ratio: '9:16', subs, cancelled,
+        onProgress: k => onStatus(`${stepNo}/${total} · កំពុង Export 9:16 MP4 (${Math.round(k * 100)}%)...`, nextProg(k)),
+      });
+      if (!b9 || cancelled()) return results;
+      results.push((await putExport(`${baseName} 9x16`, b9)).name);
+    } else if (kind === 'cover_9x16') {
+      onStatus(`${stepNo}/${total} · កំពុងបង្កើត Cover បញ្ឈរ 9:16 (Auto)...`, nextProg(0.3));
+      const c9Blob = await renderCoverBlob('9:16');
+      results.push((await putExport(`${baseName} Cover 9x16`, c9Blob, 'png')).name);
+    } else if (kind === 'cover_16x9') {
+      onStatus(`${stepNo}/${total} · កំពុងបង្កើត Cover ផ្តេក 16:9 (Auto)...`, nextProg(0.3));
+      const c16Blob = await renderCoverBlob('16:9');
+      results.push((await putExport(`${baseName} Cover 16x9`, c16Blob, 'png')).name);
+    } else if (kind === 'thumb_jpg') {
+      onStatus(`${stepNo}/${total} · កំពុងបង្កើត Thumbnail JPG...`, nextProg(0.4));
+      const thTl = thumbTimeline(st.story, lang);
+      const sc = scopes(st.story, lang)[0];
+      const pick = moments(thTl, sc.has, 1)[0];
+      if (pick) {
+        const cv = document.createElement('canvas');
+        drawThumb(cv, thTl, { pick, title: sc.title, sub: sc.sub, ratio: st.set?.ratio || '9:16', lang });
+        const jpg = await toJpeg(cv);
+        results.push((await putExport(`${baseName} thumb`, jpg, 'jpg')).name);
+      }
+    } else if (kind === 'srt') {
+      onStatus(`${stepNo}/${total} · កំពុងរក្សាទុក Captions (.srt)...`, nextProg(0.5));
+      const sLang = subs === 'en' ? 'en' : 'km';
+      const srtBlob = new Blob([srt(st.tl, sLang)], { type: 'text/plain;charset=utf-8' });
+      results.push((await putExport(`${baseName}.${sLang}`, srtBlob, 'srt')).name);
+    } else if (kind === 'postkit') {
+      onStatus(`${stepNo}/${total} · កំពុងបង្កើត Post Kit / Captions (.txt)...`, nextProg(0.5));
+      try {
+        const r = await fetch('/api/post-kit/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            story: st.story,
+            titleKm: st.story?.title?.km || baseName,
+            titleEn: st.story?.title?.en || '',
+            brandId: getActiveBrandId(),
+            platform: 'FB',
+          }),
+        });
+        const j = await r.json();
+        const k = j.kit;
+        if (k) {
+          const text = `${k.title}\n\n${k.description}\n\n${k.hashtags}\n\n--- Pinned Comment ---\n${k.pinnedComment}\n`;
+          results.push((await putExport(`${baseName}-post-kit`, new Blob([text], { type: 'text/plain;charset=utf-8' }), 'txt')).name);
+        }
+      } catch (e) {
+        console.warn('[batch-export:postkit]', e?.message || e);
+      }
     }
-  } catch (e) {
-    console.warn('[batch-export:postkit]', e?.message || e);
   }
 
   onStatus(`✅ រួចរាល់! បានរក្សាទុក ${results.length} ឯកសារ`, 1);
@@ -150,8 +191,10 @@ export function initBatchExport() {
   btn.type = 'button';
   btn.id = 'kasBatchExportBtn';
   btn.className = 'kas-batch-btn';
-  btn.textContent = '📦 Batch (16:9 + 9:16 + Cover បញ្ឈរ/ផ្តេក + Thumb + SRT + PostKit)';
-  btn.title = 'ចុចម្តង ផលិតទាំងវីដេអូ 16:9, 9:16, Cover បញ្ឈរ 9:16 & ផ្តេក 16:9 (Auto កន្លែងទាក់ទាញ), Thumbnail, .srt និង Post Kit ក្នុង Folder តែមួយ';
+  const syncLabel = () => { btn.textContent = labelForPlan(); };
+  syncLabel();
+  btn.title = 'Batch Export ធ្វើតាម Brand Preset ដែលកំពុងជ្រើស (កំណត់ក្នុង ⚙️ កំណត់ របស់ Brand Preset)';
+  onBrandPresetChange(syncLabel);
 
   const statusWrap = document.createElement('div');
   statusWrap.id = 'kasBatchStatus';
