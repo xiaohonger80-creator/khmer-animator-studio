@@ -1,7 +1,14 @@
 node_modules/
 cache/
 exports/
-dist-electron/
+dist-python/
+build-python/
+installer_out/
+__pycache__/
+*.pyc
 settings.json
 story-memory.json
 .env
+admin-keys/
+*-private.pem
+ed25519-private.pem

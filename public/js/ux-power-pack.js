@@ -251,7 +251,7 @@ export function initUxPowerPack(openCreatorSuiteFn) {
     { label: '🎯 មើលមគ្គុទ្ទេសក៍ Onboarding Tour', k: '', run: () => showOnboardingTour() },
     { label: '⌨️ មើល Keyboard Shortcuts', k: '?', run: () => createShortcutsModal() },
     { label: '📺 បើក/បិទ Floating Mini Player (PiP)', k: '', run: () => window.kasToggleMiniPlayer?.() },
-    { label: '🔄 ពិនិត្យកំណែថ្មី (GitHub Releases)', k: '', run: () => window.kasDesktop?.checkForUpdates?.() || showToast('បើក ⚡ Pro Tools → Health & Update', 'info') },
+    { label: '🔄 ពិនិត្យកំណែថ្មី (Check Updates)', k: '', run: () => document.getElementById('kasVersionBtn')?.click() || showToast('បើក ⚡ Pro Tools → Health & Update', 'info') },
   ];
 
   // Command Palette modal (#7)

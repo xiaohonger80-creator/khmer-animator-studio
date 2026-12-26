@@ -35,6 +35,8 @@ import { initStudioProTools } from './studio-pro-tools.js';
 import { initUxPowerPack } from './ux-power-pack.js';
 import { initCreatorSuitePack } from './creator-suite-pack.js';
 import { initReliabilityPack } from './reliability-pack.js';
+import { initUpdateCheckerUi } from './update-checker-ui.js';
+import { initDesktopAuthUi } from './desktop-auth-ui.js';
 
 // Immediately register sets, boat physics, furniture seating & char-lock hooks at module load
 // so saved projects referencing new interiors (`classroom`, `bedroom`, `apartment`, `library`,
@@ -87,6 +89,8 @@ export function initStudioPlus(studioHooks) {
   const openCreatorSuite = initCreatorSuitePack();
   initUxPowerPack(openCreatorSuite);
   initReliabilityPack();
+  initUpdateCheckerUi();
+  initDesktopAuthUi();
   if (typeof location !== 'undefined' && /(?:\?|&)autodemo=1(?:&|$)/.test(location.search)) {
     import('./ui-guide-autodemo.js').catch(() => {});
   }

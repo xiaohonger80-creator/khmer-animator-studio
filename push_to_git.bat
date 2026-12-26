@@ -113,8 +113,8 @@ if defined NEW_TAG (
   echo.
   echo ============================================================
   echo   Released !NEW_TAG! to GitHub!
-  echo   GitHub Actions will build Khmer-Animator-Studio-Setup.exe
-  echo   and publish the Release for Desktop Auto-Update.
+  echo   GitHub Actions will build Web + Python App
+  echo   and publish latest.json + SHA256SUMS.txt on Releases.
   echo ============================================================
 ) else (
   echo.

@@ -20,6 +20,8 @@ import { handleFreeAiStory } from './lib/free-ai-story.js';
 import { handleCustomGenres } from './lib/custom-genres.js';
 import { handleExplainer } from './lib/explainer-skills.js';
 import { handleStudioProApi } from './lib/studio-pro-api.js';
+import { handleUpdatesApi } from './lib/updater.js';
+import { handleDesktopAuthAndAdmin, shouldRedactDeveloperLinks } from './lib/desktop-auth.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -64,6 +66,8 @@ const server = http.createServer(async (req, res) => {
     if (!requestOriginAllowed(req, host)) return json(res, 403, { error: 'forbidden' });
     const url = new URL(req.url, `http://${host}`), p = decodeURIComponent(url.pathname);
     if (req.method === 'GET' && p === '/api/health') return json(res, 200, healthPayload());
+    if (await handleUpdatesApi(req, res, p, url, { redactDevLinks: shouldRedactDeveloperLinks(req) })) return;
+    if (await handleDesktopAuthAndAdmin(req, res, p)) return;
     if (await handleAuth(req, res, p)) return;
     if (!enforceApiAuth(req, res, p)) return;
 

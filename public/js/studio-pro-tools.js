@@ -530,7 +530,7 @@ export function initStudioProTools() {
       const r = await fetch('/api/gemini-tts/health');
       if (r.ok) h = await r.json();
     } catch { /* ignore */ }
-    const desktopVer = window.kasDesktop?.getVersion ? await window.kasDesktop.getVersion().catch(() => null) : null;
+    const desktopVer = window.pywebview?.api?.getVersion ? await window.pywebview.api.getVersion().catch(() => null) : null;
     const badge = (ok, label, detail) =>
       `<div style="padding:4px 0;color:${ok ? '#6ee7b7' : '#f87171'};">${ok ? '✅' : '❌'} <strong>${escapeHtml(label)}:</strong> ${escapeHtml(detail || (ok ? 'OK' : 'Missing'))}</div>`;
 
@@ -546,7 +546,7 @@ export function initStudioProTools() {
       </div>
       <div class="kas-pro-row" style="margin-top:10px;">
         <span style="font-size:12.5px;color:#cbd5e1;">${desktopVer ? `🖥 Desktop App: <strong>v${escapeHtml(desktopVer)}</strong>` : '🌐 Browser / App-Window Mode'}</span>
-        <button type="button" class="kas-pro-btn ok" id="kpCheckUpd">🔄 ពិនិត្យកំណែថ្មី (GitHub)</button>
+        <button type="button" class="kas-pro-btn ok" id="kpCheckUpd">🔄 ពិនិត្យកំណែថ្មី (Update)</button>
         <button type="button" class="kas-pro-btn ghost" id="kpRefHealth">↺ ពិនិត្យឡើងវិញ</button>
       </div>
       <div class="kas-pro-msg" id="kpHealthMsg"></div>
@@ -556,17 +556,28 @@ export function initStudioProTools() {
     body.querySelector('#kpCheckUpd').onclick = async () => {
       msg.textContent = '⏳ កំពុងពិនិត្យ GitHub Releases...';
       try {
-        if (window.kasDesktop?.checkForUpdates) {
-          const res = await window.kasDesktop.checkForUpdates();
+        if (window.pywebview?.api?.checkForUpdates) {
+          const res = await window.pywebview.api.checkForUpdates();
           msg.textContent = res?.updateAvailable
             ? `🎉 មានកំណែថ្មី v${res.latestVersion}!`
             : `✓ កំពុងប្រើកំណែថ្មីបំផុត (v${res?.currentVersion || desktopVer || '1.0.0'})!`;
           return;
         }
-        const r = await fetch('https://api.github.com/repos/xiaohonger80-creator/khmer-animator-studio/releases/latest');
+        const r = await fetch('/api/updates/check?force=1', { cache: 'no-store' });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const rel = await r.json();
-        msg.innerHTML = `GitHub Latest: <strong>${escapeHtml(rel.tag_name || 'N/A')}</strong> — <a href="${escapeHtml(rel.html_url || '#')}" target="_blank" style="color:#ffe97a;">បើកទំព័រ Release</a>`;
+        const hideLinks = Boolean(rel.hideDeveloperLinks || window.__KAS_HIDE_DEV_LINKS__);
+        if (hideLinks) {
+          msg.textContent = rel.ok
+            ? (rel.updateAvailable
+              ? `✨ មានកំណែថ្មី v${rel.latestVersion}! សូមទាក់ទង Admin។`
+              : `✅ អ្នកកំពុងប្រើកំណែថ្មីបំផុត (v${rel.currentVersion || '1.0.0'})!`)
+            : '⚠ មិនអាចពិនិត្យកំណែថ្មីបានទេនៅពេលនេះ។';
+        } else {
+          msg.innerHTML = rel.ok
+            ? `Latest: <strong>v${escapeHtml(rel.latestVersion || 'N/A')}</strong> — <a href="${escapeHtml(rel.releaseUrl || '#')}" target="_blank" style="color:#ffe97a;">បើកទំព័រ Release</a>`
+            : `⚠ មិនទាន់មាន Release ឬគ្មានអ៊ីនធឺណិត (${escapeHtml(rel.error || 'offline')})`;
+        }
       } catch (e) {
         msg.textContent = `⚠ មិនទាន់មាន Release ឬគ្មានអ៊ីនធឺណិត (${e.message})`;
       }

@@ -361,13 +361,5 @@ export function initCoverPickerUi(studioHooks) {
     d._refresh();
   };
 
-  const btn = el('button', {
-    id: 'coverPickerBtn', type: 'button', textContent: '🖼️ Cover',
-    title: 'Cover / Thumbnail Picker (9:16 + 16:9 + Badge ភាគ)',
-    onclick: open,
-  });
-  const thumbBtn = $('thumb');
-  if (thumbBtn) thumbBtn.after(btn);
-  else topActions.append(btn);
   if (window.studio) window.studio.coverPicker = { open };
 }
