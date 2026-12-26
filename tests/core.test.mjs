@@ -10,7 +10,10 @@ import { inferEmotionFromText, stripEmotionTagsAndExtractProsody } from '../lib/
 import { normalizeKhmerForTts } from '../lib/khmer-tts-normalizer.js';
 import { computeGeminiCacheKey } from '../lib/gemini-tts.js';
 import { buildHfAuthHeaders, isAllowedHfUrl, parseGradioSse, prepareVoxCpmText, resolveVoxCpmVoiceDesc, sanitizeHfToken, VOXCPM_VOICE_DESCS } from '../lib/voxcpm-tts.js';
-import { compareSemver, formatPackageVersionPayload, formatReleasePayload, handleUpdatesApi, readAppVersion, verifyFileSha256 } from '../lib/updater.js';
+import { compareSemver, formatPackageVersionPayload, formatReleasePayload, handleUpdatesApi, parseSha256Sums, readAppVersion, verifyFileSha256 } from '../lib/updater.js';
+import { decryptSecret, encryptSecret, isEncryptedSecret, resetSecretKeyCacheForTests } from '../lib/secret-box.js';
+import { runWithRequestCtx, scopedKvKey } from '../lib/request-ctx.js';
+import { healthPayload } from '../lib/perf-scale.js';
 import { buildReleaseManifest } from '../scripts/generate-release-manifest.mjs';
 
 test('inferEmotionFromText detects Khmer context & punctuation emotions', () => {
@@ -140,6 +143,12 @@ test('HF token saves privately via /api/gemini-tts/config, never leaks raw token
       assert.equal(save.body.config.hfTokenSource, 'tts');
       assert.equal(save.raw.includes(secret), false);
 
+      // Verify secret is encrypted at rest inside SQLite kv_store
+      const { dbGetKv } = await import('../lib/shared-db.js');
+      const storedCfg = dbGetKv('gemini_tts_config');
+      assert.equal(isEncryptedSecret(storedCfg.hfToken), true);
+      assert.equal(String(storedCfg.hfToken).includes(secret), false);
+
       const get = await reqJson('GET', '/api/gemini-tts/config');
       assert.equal(get.body.hasHfToken, true);
       assert.equal(get.raw.includes(secret), false);
@@ -153,6 +162,40 @@ test('HF token saves privately via /api/gemini-tts/config, never leaks raw token
     }
   } finally {
     if (prevDb === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prevDb;
+    resetSecretKeyCacheForTests();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('secret-box encrypts at rest, request-ctx isolates multi-user KV keys, parseSha256Sums & voxcpmGate work', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-sec-test-'));
+  const prevData = process.env.KAS_DATA_DIR;
+  process.env.KAS_DATA_DIR = tmpDir;
+  resetSecretKeyCacheForTests();
+  try {
+    const enc = encryptSecret('AIzaSyTestKey123456789');
+    assert.equal(isEncryptedSecret(enc), true);
+    assert.notEqual(enc, 'AIzaSyTestKey123456789');
+    assert.equal(decryptSecret(enc), 'AIzaSyTestKey123456789');
+    assert.equal(decryptSecret('legacy-plain'), 'legacy-plain');
+
+    assert.equal(scopedKvKey('brand_presets_v1'), 'brand_presets_v1');
+    runWithRequestCtx({ isolatePerUser: true, userId: 'Alice@Example' }, () => {
+      assert.equal(scopedKvKey('brand_presets_v1'), 'brand_presets_v1::u:alice_example');
+    });
+    runWithRequestCtx({ isolatePerUser: false, userId: 'alice' }, () => {
+      assert.equal(scopedKvKey('brand_presets_v1'), 'brand_presets_v1');
+    });
+
+    const sums = `${'a'.repeat(64)} *Khmer-Animator-Studio-Python-Setup-1.0.2.exe\n`;
+    assert.equal(parseSha256Sums(sums, 'Khmer-Animator-Studio-Python-Setup-1.0.2.exe'), 'a'.repeat(64));
+    assert.equal(parseSha256Sums(sums, 'other.exe'), '');
+
+    const hp = healthPayload();
+    assert.equal(typeof hp.queues.voxcpm.limit, 'number');
+  } finally {
+    resetSecretKeyCacheForTests();
+    if (prevData === undefined) delete process.env.KAS_DATA_DIR; else process.env.KAS_DATA_DIR = prevData;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -225,6 +268,7 @@ test('brand presets exclude Admin compost/twenty4 defaults while preserving Save
     }
   } finally {
     if (prevDb === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prevDb;
+    resetSecretKeyCacheForTests();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

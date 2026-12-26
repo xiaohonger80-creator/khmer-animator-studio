@@ -29,6 +29,21 @@ Get-ChildItem -Path "$AppServer" -Recurse -File -Include "*private*.pem" -ErrorA
     throw "SECURITY ABORT: Private key file found inside build output: $($_.FullName)"
 }
 Copy-Item "$Root\public" "$AppServer\public" -Recurse -Force
+if (Test-Path "$SpecDir\BUYER_README_KM.txt") {
+    Copy-Item "$SpecDir\BUYER_README_KM.txt" "$Root\dist-python\KhmerAnimatorStudio\BUYER_README_KM.txt" -Force
+}
+if (Test-Path "$SpecDir\app.ico") {
+    Copy-Item "$SpecDir\app.ico" "$Root\dist-python\KhmerAnimatorStudio\app.ico" -Force
+}
+
+# Bundle portable Node.js runtime so buyers do NOT need to install Node.js separately
+$NodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if ($NodeCmd -and (Test-Path $NodeCmd.Source)) {
+    $NodeDir = "$Root\dist-python\KhmerAnimatorStudio\node"
+    New-Item -ItemType Directory -Force -Path $NodeDir | Out-Null
+    Copy-Item $NodeCmd.Source (Join-Path $NodeDir "node.exe") -Force
+    Write-Host "Bundled node.exe from $($NodeCmd.Source)"
+}
 
 $RuntimeMods = Join-Path $AppServer "node_modules"
 New-Item -ItemType Directory -Force -Path $RuntimeMods | Out-Null
@@ -43,11 +58,35 @@ Write-Host "Running packaged executable smoke test..."
 & "$Root\dist-python\KhmerAnimatorStudio\KhmerAnimatorStudio.exe" --smoke-test
 if ($LASTEXITCODE -ne 0) { throw "Packaged exe smoke test failed" }
 
+# Optional Authenticode Code Signing when certificate env vars are provided
+$SignTool = Get-Command signtool -ErrorAction SilentlyContinue
+if ($SignTool -and $env:KAS_SIGN_CERT_PFX -and (Test-Path $env:KAS_SIGN_CERT_PFX)) {
+    Write-Host "Signing KhmerAnimatorStudio.exe..."
+    & $SignTool.Source sign /f $env:KAS_SIGN_CERT_PFX /p $env:KAS_SIGN_CERT_PASS /tr http://timestamp.digicert.com /td sha256 /fd sha256 "$Root\dist-python\KhmerAnimatorStudio\KhmerAnimatorStudio.exe"
+    if ($LASTEXITCODE -ne 0) { throw "Code signing failed for KhmerAnimatorStudio.exe" }
+} else {
+    Write-Host "Code signing skipped (set KAS_SIGN_CERT_PFX and KAS_SIGN_CERT_PASS to enable Authenticode signing)."
+}
+
 $Iscc = Get-Command iscc -ErrorAction SilentlyContinue
-if ($Iscc) {
-    Write-Host "Compiling Inno Setup installer..."
-    & $Iscc.Source "/DAppVersion=$Version" "$SpecDir\installer.iss"
+$IsccPath = if ($Iscc) { $Iscc.Source } else {
+    @(
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "C:\Program Files\Inno Setup 6\ISCC.exe"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+if ($IsccPath) {
+    Write-Host "Compiling Inno Setup installer using $IsccPath ..."
+    & $IsccPath "/DAppVersion=$Version" "$SpecDir\installer.iss"
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
+    if ($SignTool -and $env:KAS_SIGN_CERT_PFX -and (Test-Path $env:KAS_SIGN_CERT_PFX)) {
+        Get-ChildItem "$Root\installer_out\*.exe" | ForEach-Object {
+            Write-Host "Signing installer $($_.Name)..."
+            & $SignTool.Source sign /f $env:KAS_SIGN_CERT_PFX /p $env:KAS_SIGN_CERT_PASS /tr http://timestamp.digicert.com /td sha256 /fd sha256 $_.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Code signing failed for $($_.Name)" }
+        }
+    }
 } else {
     Write-Host "Inno Setup (iscc) not found; skipping installer compilation (dist-python\KhmerAnimatorStudio is ready)."
 }

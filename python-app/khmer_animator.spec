@@ -2,22 +2,33 @@
 """Lean PyInstaller --onedir spec for Khmer Animator AI Studio (Python Desktop Shell)."""
 
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 SPEC_DIR = Path(SPECPATH).resolve()
 ROOT = SPEC_DIR.parent
 
 datas = []
-datas += collect_data_files("certifi")
-datas += collect_data_files("tzdata")
-
+binaries = []
 hiddenimports = [
     "zoneinfo",
     "tzdata",
     "certifi",
     "psutil",
     "httpx",
+    "bottle",
+    "proxy_tools",
+    "pystray",
+    "PIL",
 ]
+
+datas += collect_data_files("certifi")
+datas += collect_data_files("tzdata")
+
+for pkg in ("webview", "pythonnet", "clr_loader", "pystray"):
+    p_datas, p_bins, p_hiddens = collect_all(pkg)
+    datas += p_datas
+    binaries += p_bins
+    hiddenimports += p_hiddens
 
 excludes = [
     "torch",
@@ -44,7 +55,7 @@ excludes = [
 a = Analysis(
     [str(SPEC_DIR / "app.py")],
     pathex=[str(SPEC_DIR)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
@@ -67,6 +78,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
+    icon=str(SPEC_DIR / "app.ico") if (SPEC_DIR / "app.ico").is_file() else None,
 )
 
 coll = COLLECT(

@@ -321,12 +321,32 @@ def wait_for_health(url: str, timeout_s: float = 25.0) -> bool:
     return False
 
 
+def migrate_legacy_desktop_data(app_root: Path, data_dir: Path) -> Path:
+    """One-time copy of legacy {app}/app-server/cache/studio-shared.db into %LOCALAPPDATA% (preserves original)."""
+    target_db = data_dir / "studio-shared.db"
+    if target_db.is_file():
+        return target_db
+    legacy_db = app_root / "cache" / "studio-shared.db"
+    if legacy_db.is_file():
+        try:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            for suffix in ("", "-wal", "-shm"):
+                src = Path(f"{legacy_db}{suffix}")
+                dst = Path(f"{target_db}{suffix}")
+                if src.is_file() and not dst.exists():
+                    shutil.copy2(src, dst)
+        except Exception:
+            pass
+    return target_db
+
+
 class StudioServerManager:
-    def __init__(self, app_root: Path, port: int, hw: HardwareProfile, version: str) -> None:
+    def __init__(self, app_root: Path, port: int, hw: HardwareProfile, version: str, data_dir: Path | None = None) -> None:
         self.app_root = app_root
         self.port = port
         self.hw = hw
         self.version = version
+        self.data_dir = data_dir or get_data_dir()
         self.proc: subprocess.Popen[bytes] | None = None
         self.url = f"http://127.0.0.1:{port}"
 
@@ -334,7 +354,7 @@ class StudioServerManager:
         self.stop()
         node_bin = find_node_binary(self.app_root)
         if not node_bin:
-            raise RuntimeError("Node.js 22+ is required. Install from https://nodejs.org")
+            raise RuntimeError("រកមិនឃើញ Node.js 22+ ទេ! សូមដំឡើងពី https://nodejs.org ជាមុនសិន។")
 
         entry = self.app_root / ("cluster-server.js" if self.hw.use_cluster else "server.js")
         if not entry.is_file():
@@ -342,11 +362,21 @@ class StudioServerManager:
         if not entry.is_file():
             raise RuntimeError(f"Server entry not found: {entry}")
 
+        db_path = migrate_legacy_desktop_data(self.app_root, self.data_dir)
+        cache_dir = self.data_dir / "cache"
+        updates_dir = self.data_dir / "updates"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        updates_dir.mkdir(parents=True, exist_ok=True)
+
         env = {
             **os.environ,
             "HOST": "127.0.0.1",
             "PORT": str(self.port),
             "KAS_RUNTIME_MODE": "python-desktop",
+            "KAS_DATA_DIR": str(self.data_dir),
+            "STUDIO_DB_PATH": str(db_path),
+            "KAS_CACHE_DIR": str(cache_dir),
+            "KAS_UPDATES_DIR": str(updates_dir),
             "KAS_HARDWARE_PROFILE": self.hw.active,
             "WEB_CONCURRENCY": str(self.hw.web_concurrency),
             "JOB_WORKER": "1" if self.hw.use_cluster else "0",
@@ -406,11 +436,71 @@ def _find_chromium_app_browser() -> str | None:
     return None
 
 
-def _run_pywebview(url: str, title: str, version: str) -> bool:
+def _focus_existing_window(title_prefix: str = "Khmer Animator AI Studio") -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        found: list[int] = []
+        enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def _cb(hwnd: int, _lparam: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if title_prefix in buf.value:
+                found.append(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(enum_proc(_cb), 0)
+        if found:
+            hwnd = found[0]
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.SetForegroundWindow(hwnd)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _show_native_error(title: str, message: str) -> None:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, message, title, 0x10)
+            return
+        except Exception:
+            pass
+    print(f"{title}: {message}", file=sys.stderr)
+
+
+def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root: Path | None = None, on_window: Any = None, on_closed: Any = None) -> tuple[bool, str]:
     try:
         import webview  # type: ignore[import-not-found]
-    except Exception:
-        return False
+    except Exception as exc:
+        return False, f"pywebview is not available: {exc}"
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KhmerAnimatorStudio.DesktopApp")
+        except Exception:
+            pass
+
+    icon_file: str | None = None
+    if app_root is not None:
+        for cand in (app_root.parent / "app.ico", app_root / "python-app" / "app.ico", app_root / "public" / "icon.png"):
+            if cand.is_file():
+                icon_file = str(cand)
+                break
 
     class KasPythonBridge:
         isPythonApp = True
@@ -424,24 +514,52 @@ def _run_pywebview(url: str, title: str, version: str) -> bool:
         def checkForUpdates(self) -> dict[str, Any]:
             return check_github_updates(version)
 
+        def checkSetupHealth(self) -> dict[str, Any]:
+            return {
+                "node": bool(find_node_binary(get_app_root())),
+                "ffmpeg": bool(shutil.which("ffmpeg")),
+                "python": bool(shutil.which("python") or is_frozen()),
+                "dataDir": str(data_dir),
+            }
+
         def openExternal(self, target_url: str) -> None:
-            if isinstance(target_url, str) and target_url.startswith(("https://", "http://")):
+            if (
+                isinstance(target_url, str)
+                and target_url.startswith(("https://", "http://"))
+                and "github.com" not in target_url.lower()
+            ):
                 webbrowser.open(target_url)
 
-    webview.create_window(
-        title,
-        url,
-        width=1360,
-        height=860,
-        min_size=(980, 640),
-        background_color="#0e1220",
-        js_api=KasPythonBridge(),
-    )
-    webview.start()
-    return True
+    try:
+        storage_dir = data_dir / "webview-profile"
+        storage_dir.mkdir(parents=True, exist_ok=True)
+        win = webview.create_window(
+            title,
+            url,
+            width=1360,
+            height=860,
+            min_size=(980, 640),
+            background_color="#0e1220",
+            js_api=KasPythonBridge(),
+            text_select=True,
+        )
+        if on_window:
+            on_window(win)
+        if on_closed:
+            win.events.closed += on_closed
+        webview.start(
+            gui="edgechromium" if sys.platform == "win32" else None,
+            debug=False,
+            private_mode=False,
+            storage_path=str(storage_dir),
+            icon=icon_file,
+        )
+        return True, ""
+    except Exception as exc:
+        return False, str(exc)
 
 
-def _start_optional_tray(server_mgr: StudioServerManager, version: str, on_quit: Any) -> None:
+def _start_optional_tray(server_mgr: StudioServerManager, version: str, on_quit: Any, on_show: Any) -> None:
     try:
         import pystray  # type: ignore[import-not-found]
         from PIL import Image
@@ -458,14 +576,9 @@ def _start_optional_tray(server_mgr: StudioServerManager, version: str, on_quit:
         server_mgr.start()
         wait_for_health(server_mgr.url, timeout_s=20.0)
 
-    def _open_updates(_icon: Any, _item: Any) -> None:
-        # Open the local app window so update alerts stay inside the app without exposing repo links.
-        webbrowser.open(server_mgr.url)
-
     menu = pystray.Menu(
-        pystray.MenuItem("Open Khmer Animator Studio", lambda _i, _m: webbrowser.open(server_mgr.url)),
-        pystray.MenuItem("Check Updates", _open_updates),
-        pystray.MenuItem("Restart Server", _restart),
+        pystray.MenuItem("Open Khmer Animator Studio", lambda _i, _m: on_show()),
+        pystray.MenuItem("Restart Backend", _restart),
         pystray.MenuItem("Quit", lambda icon, _m: (icon.stop(), on_quit())),
     )
     tray = pystray.Icon("KhmerAnimatorStudio", img, f"Khmer Animator AI Studio v{version}", menu)
@@ -499,6 +612,8 @@ def main(argv: list[str] | None = None) -> int:
         # Verify _NullStream safety for windowed PyInstaller builds
         null_s = _NullStream()
         assert not null_s.isatty(), "_NullStream.isatty() must be False"
+        import importlib.util
+        has_webview = bool(importlib.util.find_spec("webview"))
         port = find_free_loopback_port(args.preferred_port)
         print(
             json.dumps(
@@ -508,6 +623,7 @@ def main(argv: list[str] | None = None) -> int:
                     "version": version,
                     "app_root": str(app_root),
                     "node_found": bool(find_node_binary(app_root)),
+                    "pywebview_ready": has_webview,
                     "allocated_port": port,
                     "hardware": asdict(hw),
                 },
@@ -519,56 +635,62 @@ def main(argv: list[str] | None = None) -> int:
     data_dir = get_data_dir()
     lock = SingleInstanceLock(data_dir / "desktop.lock")
     if not lock.acquire():
-        webbrowser.open(f"http://127.0.0.1:{args.preferred_port}")
+        if not _focus_existing_window("Khmer Animator AI Studio"):
+            _show_native_error(
+                "Khmer Animator AI Studio",
+                "កម្មវិធី Khmer Animator AI Studio កំពុងបើករួចហើយ!",
+            )
         return 0
 
     port = find_free_loopback_port(args.preferred_port)
-    mgr = StudioServerManager(app_root, port, hw, version)
+    mgr = StudioServerManager(app_root, port, hw, version, data_dir=data_dir)
     stop_event = threading.Event()
-    _start_optional_tray(mgr, version, stop_event.set)
+    win_holder: dict[str, Any] = {"win": None}
+
+    if not find_node_binary(app_root):
+        _show_native_error(
+            "Khmer Animator AI Studio",
+            "មិនទាន់បានដំឡើង Node.js 22+ លើម៉ាស៊ីននេះទេ!\nសូមដំឡើង Node.js ពី https://nodejs.org រួចបើកកម្មវិធីម្តងទៀត។",
+        )
+        return 1
+
+    def _show_window() -> None:
+        win = win_holder.get("win")
+        if win is not None:
+            try:
+                win.show()
+                win.restore()
+            except Exception:
+                pass
+        _focus_existing_window("Khmer Animator AI Studio")
+
+    _start_optional_tray(mgr, version, stop_event.set, _show_window)
 
     try:
-        already_up = wait_for_health(f"http://127.0.0.1:{args.preferred_port}", timeout_s=0.6)
-        if already_up and port != args.preferred_port:
-            target_url = f"http://127.0.0.1:{args.preferred_port}"
-        else:
-            mgr.start()
-            if not wait_for_health(mgr.url, timeout_s=25.0):
-                raise RuntimeError(f"Could not reach Khmer Animator backend at {mgr.url}")
-            target_url = mgr.url
+        mgr.start()
+        if not wait_for_health(mgr.url, timeout_s=25.0):
+            raise RuntimeError(f"Could not reach Khmer Animator backend at {mgr.url}")
+        target_url = mgr.url
 
         if args.no_window:
             while not stop_event.is_set():
                 stop_event.wait(0.5)
-        elif not _run_pywebview(target_url, f"Khmer Animator AI Studio v{version}", version):
-            browser = _find_chromium_app_browser()
-            if browser:
-                # Dedicated user-data-dir prevents Edge/Chrome from handing off to an existing
-                # browser process and exiting immediately (which would kill the local server mid-load).
-                browser_profile = data_dir / "browser-profile"
-                browser_profile.mkdir(parents=True, exist_ok=True)
-                started_at = time.monotonic()
-                proc = subprocess.Popen(
-                    [
-                        browser,
-                        f"--user-data-dir={browser_profile}",
-                        "--no-first-run",
-                        "--no-default-browser-check",
-                        "--disable-extensions",
-                        f"--app={target_url}",
-                        "--window-size=1360,860",
-                    ]
+        else:
+            ok, err_msg = _run_pywebview(
+                target_url,
+                f"Khmer Animator AI Studio v{version}",
+                version,
+                data_dir,
+                app_root=app_root,
+                on_window=lambda w: win_holder.__setitem__("win", w),
+                on_closed=stop_event.set,
+            )
+            if not ok:
+                _show_native_error(
+                    "Khmer Animator AI Studio",
+                    f"មិនអាចបើកផ្ទាំង Python Desktop Window (WebView2) បានទេ។\nសូមពិនិត្យថា Microsoft Edge WebView2 Runtime ត្រូវបានដំឡើង។\n\n{err_msg}",
                 )
-                proc.wait()
-                # Safety net: if the browser launcher still delegated and exited in <3s,
-                # keep the local server alive until quit via tray/process stop.
-                if (time.monotonic() - started_at) < 3.0 and not stop_event.is_set():
-                    while not stop_event.is_set():
-                        stop_event.wait(0.5)
-            else:
-                webbrowser.open(target_url)
-                while not stop_event.is_set():
-                    stop_event.wait(0.5)
+                return 1
     except KeyboardInterrupt:
         pass
     finally:

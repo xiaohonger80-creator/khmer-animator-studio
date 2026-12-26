@@ -187,7 +187,9 @@ function ensureModal() {
         <div class="kas-pk-actions">
           <button type="button" id="gemSaveCfgBtn" class="kas-primary-btn">💾 រក្សាទុកការកំណត់</button>
           <button type="button" id="gemRefreshBtn" class="kas-cg-btn-sm">🔄 ពិនិត្យស្ថានភាព</button>
+          <button type="button" id="gemHealthBtn" class="kas-cg-btn-sm">🩺 ពិនិត្យប្រព័ន្ធ (Setup)</button>
         </div>
+        <div id="gemHealthBox" hidden style="margin-top:6px;padding:7px 9px;border-radius:8px;border:1px solid #334155;background:rgba(15,23,42,0.65);font-size:11.5px;line-height:1.55;"></div>
         <small style="color:rgba(232,226,239,.72);font-size:10.5px">ប្រព័ន្ធប្រើ Gemini 3.8 Flash-Lite TTS Mega-Batch (16 ប្រយោគ/call ≈ 0.7s/ប្រយោគ!) និងបង្វិល Fallback ស្វ័យប្រវត្តិទៅ Flash/3.1/2.5 ពេលជាប់ Quota (429)។</small>
       </div>
 
@@ -312,6 +314,29 @@ function ensureModal() {
     populateSelects();
     updateBadge();
     showMsg('ok', '✅ ពិនិត្យរួចរាល់');
+  };
+  $('gemHealthBtn').onclick = async () => {
+    const box = $('gemHealthBox');
+    if (!box) return;
+    box.hidden = false;
+    box.textContent = '⏳ កំពុងពិនិត្យ Node.js, FFmpeg, Python, edge-tts...';
+    try {
+      const r = await fetch('/api/gemini-tts/health', { cache: 'no-store' });
+      const h = await r.json();
+      const row = (label, ok, detail) => `${ok ? '✅' : '❌'} ${label}: ${detail || (ok ? 'OK' : 'រកមិនឃើញ')}`;
+      box.textContent = [
+        row('Node.js', true, h.node),
+        row('FFmpeg', Boolean(h.ffmpeg?.ok), h.ffmpeg?.detail),
+        row('Python', Boolean(h.python?.ok), h.python?.detail),
+        row('edge-tts', Boolean(h.edgeTts?.ok), h.edgeTts?.detail),
+        h.tts?.detail ? `🎙️ ${h.tts.detail}` : '',
+      ].filter(Boolean).join('\n');
+      box.style.whiteSpace = 'pre-wrap';
+      box.style.color = h.ok ? '#86efac' : '#fde68a';
+    } catch (e) {
+      box.textContent = `⚠ ពិនិត្យប្រព័ន្ធមិនបាន៖ ${e.message}`;
+      box.style.color = '#fca5a5';
+    }
   };
   $('gemPlayBtn').onclick = () => {
     const prov = $('gemProviderSel')?.value || '';

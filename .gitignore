@@ -3,6 +3,8 @@ cache/
 exports/
 dist-python/
 build-python/
+dist-python-native/
+build-python-native/
 dist-license-manager/
 build-license-manager/
 installer_out/

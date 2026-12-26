@@ -121,7 +121,10 @@ export function initBrandPresetsUi(studioHooks) {
     cur.exportOutputs = out;
 
     cfgBox.innerHTML = `
-      <div id="kbcTitle" style="font-weight:700;color:#ffe97a;margin-bottom:6px;"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+        <div id="kbcTitle" style="font-weight:700;color:#ffe97a;"></div>
+        ${cur.id !== 'default' ? '<button type="button" id="kbcDelBtn" style="padding:3px 8px;border-radius:6px;border:1px solid #ef4444;background:rgba(127,29,29,0.45);color:#fecaca;cursor:pointer;font-size:11px;font-weight:600;">🗑️ លុប Preset</button>' : ''}
+      </div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
         <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
           <input type="checkbox" id="kbcSpOn" ${branding.sponsor.enabled ? 'checked' : ''}> Logo / Sponsor
@@ -142,6 +145,30 @@ export function initBrandPresetsUi(studioHooks) {
     `;
     cfgBox.querySelector('#kbcTitle').textContent = `⚙️ កំណត់ Preset៖ ${cur.icon || '🏷️'} ${cur.name}`;
     cfgBox.querySelector('#kbcWmTxt').value = branding.watermark.text || '';
+
+    const delBtn = cfgBox.querySelector('#kbcDelBtn');
+    if (delBtn) {
+      delBtn.onclick = async () => {
+        if (!confirm(`តើអ្នកប្រាកដថាចង់លុប Preset «${cur.name}» ឬ?`)) return;
+        delBtn.disabled = true;
+        try {
+          const j = await api(`/api/brand-presets/${encodeURIComponent(cur.id)}`, { method: 'DELETE' });
+          presets = Array.isArray(j.presets) ? j.presets : presets.filter(x => x.id !== cur.id);
+          activeId = presets[0]?.id || '';
+          try {
+            if (activeId) localStorage.setItem(LS_ACTIVE_BRAND, activeId);
+            else localStorage.removeItem(LS_ACTIVE_BRAND);
+          } catch { /* ignore */ }
+          renderPills();
+          renderCfgBox();
+          emitChange();
+          msg.textContent = `🗑️ បានលុប Preset «${cur.name}» រួចរាល់`;
+        } catch (e) {
+          msg.textContent = '❌ ' + e.message;
+          delBtn.disabled = false;
+        }
+      };
+    }
 
     cfgBox.querySelector('#kbcSpOn').onchange = e => {
       branding.sponsor.enabled = e.target.checked;

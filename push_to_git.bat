@@ -67,7 +67,15 @@ set /p "MSG=Commit message (Enter for default): "
 if "%MSG%"=="" set "MSG=Update Khmer Animator AI Studio v%NEW_VER%"
 
 echo.
-echo [2/5] Checking Git user identity...
+echo [2/6] Running automated unit tests before commit/push...
+call npm.cmd test
+if errorlevel 1 (
+  echo [ERROR] Tests failed! Fix errors before pushing to GitHub.
+  pause
+  exit /b 1
+)
+
+echo [3/6] Checking Git user identity...
 "%GIT_CMD%" config user.name >nul 2>&1
 if errorlevel 1 (
   set "GNAME="
@@ -83,7 +91,7 @@ if errorlevel 1 (
   "%GIT_CMD%" config user.email "!GEMAIL!"
 )
 
-echo [3/5] Staging files & committing...
+echo [4/6] Staging files & committing...
 "%GIT_CMD%" add -A
 "%GIT_CMD%" commit -m "%MSG%"
 if errorlevel 1 (
@@ -98,11 +106,11 @@ if errorlevel 1 (
 "%GIT_CMD%" branch -M main
 
 if defined NEW_TAG (
-  echo [4/5] Creating release tag !NEW_TAG!...
+  echo [5/6] Creating release tag !NEW_TAG!...
   "%GIT_CMD%" tag -f "!NEW_TAG!"
 )
 
-echo [5/5] Pushing to GitHub...
+echo [6/6] Pushing to GitHub...
 "%GIT_CMD%" push -u origin main
 if errorlevel 1 (
   echo.

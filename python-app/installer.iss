@@ -7,17 +7,22 @@
 
 [Setup]
 AppId={{8D6B5E2A-41C1-43D6-A0D2-64A0D630A719}
-AppName=Khmer Animator AI Studio (Python)
+AppName=Khmer Animator AI Studio
 AppVersion={#AppVersion}
 AppPublisher=Khmer Animator Studio
 DefaultDirName={autopf}\KhmerAnimatorStudio
 DefaultGroupName=Khmer Animator AI Studio
 OutputDir=..\installer_out
-OutputBaseFilename=Khmer-Animator-Studio-Python-Setup-{#AppVersion}
+OutputBaseFilename=Khmer-animator-studio-setup
+SetupIconFile=app.ico
+UninstallDisplayIcon={app}\KhmerAnimatorStudio.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
+RestartApplications=no
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
@@ -30,8 +35,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\dist-python\KhmerAnimatorStudio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Khmer Animator AI Studio (Python)"; Filename: "{app}\KhmerAnimatorStudio.exe"
-Name: "{autodesktop}\Khmer Animator AI Studio"; Filename: "{app}\KhmerAnimatorStudio.exe"; Tasks: desktopicon
+Name: "{group}\Khmer Animator AI Studio"; Filename: "{app}\KhmerAnimatorStudio.exe"; IconFilename: "{app}\app.ico"
+Name: "{group}\Buyer Guide (Khmer)"; Filename: "{app}\BUYER_README_KM.txt"
+Name: "{autodesktop}\Khmer Animator AI Studio"; Filename: "{app}\KhmerAnimatorStudio.exe"; IconFilename: "{app}\app.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\KhmerAnimatorStudio.exe"; Description: "Launch Khmer Animator AI Studio"; Flags: nowait postinstall skipifsilent
@@ -52,11 +58,11 @@ begin
   if (CurStep = ssPostInstall) and (not HasWebView2Runtime()) then
   begin
     MsgBox(
-      'Microsoft Edge WebView2 Runtime was not detected. The app will fall back to Edge/Chrome app mode until WebView2 is installed.',
+      'Microsoft Edge WebView2 Runtime is required to open the Khmer Animator AI Studio desktop window. Please install WebView2 Runtime from Microsoft before launching the app.',
       mbInformation,
       MB_OK
     );
   end;
 end;
 
-; Note: %LOCALAPPDATA%\KhmerAnimatorStudio and user projects/exports are preserved on uninstall.
+// Note: %LOCALAPPDATA%\KhmerAnimatorStudio and user projects/exports are preserved on uninstall.

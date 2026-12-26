@@ -80,10 +80,75 @@ function ensureDialog() {
     textContent: '🌐 បើកទំព័រទាញយក',
     hidden: true,
   });
-  actions.append(btnRefresh, btnOpen);
+  const btnDownload = el('button', {
+    id: 'kasUpdateDlBtn',
+    type: 'button',
+    className: 'kas-primary-btn',
+    textContent: '⬇️ ទាញយក & ផ្ទៀងផ្ទាត់',
+    hidden: true,
+    onclick: () => startInAppDownload(),
+  });
+  const btnInstall = el('button', {
+    id: 'kasUpdateInstallBtn',
+    type: 'button',
+    className: 'kas-primary-btn',
+    textContent: '🚀 ដំឡើង Update (SHA-256 OK)',
+    hidden: true,
+    onclick: async () => {
+      const r = await fetch('/api/updates/install', { method: 'POST' });
+      const j = await r.json().catch(() => ({}));
+      if ($('kasUpdateBody')) {
+        $('kasUpdateBody').textContent = j.ok
+          ? '🚀 បានបើកកម្មវិធីដំឡើង Update ហើយ — សូមបិទកម្មវិធីនេះបន្តិចដើម្បីបញ្ចប់ការដំឡើង។'
+          : `⚠ ${j.error || 'មិនអាចបើកកម្មវិធីដំឡើងបានទេ'}`;
+      }
+    },
+  });
+  actions.append(btnRefresh, btnDownload, btnInstall, btnOpen);
   dialog.append(head, body, actions);
   document.body.append(dialog);
   return dialog;
+}
+
+let dlTimer = null;
+async function pollDownloadStatus() {
+  try {
+    const r = await fetch('/api/updates/download/status', { cache: 'no-store' });
+    const st = await r.json();
+    const body = $('kasUpdateBody');
+    const dlBtn = $('kasUpdateDlBtn');
+    const instBtn = $('kasUpdateInstallBtn');
+    if (st.status === 'downloading') {
+      const pct = Math.round((st.progress || 0) * 100);
+      if (body) body.textContent = `⏳ កំពុងទាញយកកំណែថ្មី v${st.version}... (${pct}%)\nកំពុងរៀបចំផ្ទៀងផ្ទាត់ SHA-256 ដោយសុវត្ថិភាព`;
+      if (dlBtn) dlBtn.disabled = true;
+      return;
+    }
+    if (dlTimer) { clearInterval(dlTimer); dlTimer = null; }
+    if (dlBtn) dlBtn.disabled = false;
+    if (st.status === 'verified' && st.readyToInstall) {
+      if (body) body.textContent = `✅ ទាញយក & ផ្ទៀងផ្ទាត់ SHA-256 រួចរាល់ (v${st.version})!\nចុច «🚀 ដំឡើង Update» ដើម្បីចាប់ផ្តើមដំឡើង។`;
+      if (dlBtn) dlBtn.hidden = true;
+      if (instBtn) instBtn.hidden = false;
+    } else if (st.status === 'error') {
+      if (body) body.textContent = `⚠ ទាញយកបរាជ័យ៖ ${st.error || 'error'}`;
+    }
+  } catch { /* ignore */ }
+}
+
+async function startInAppDownload() {
+  const dlBtn = $('kasUpdateDlBtn');
+  if (dlBtn) dlBtn.disabled = true;
+  const r = await fetch('/api/updates/download', { method: 'POST' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if ($('kasUpdateBody')) $('kasUpdateBody').textContent = `⚠ ${j.error || 'មិនអាចទាញយកបានទេ'}`;
+    if (dlBtn) dlBtn.disabled = false;
+    return;
+  }
+  if (dlTimer) clearInterval(dlTimer);
+  dlTimer = setInterval(pollDownloadStatus, 800);
+  pollDownloadStatus();
 }
 
 async function runCheck(force = false, showModal = false) {
@@ -113,10 +178,17 @@ async function runCheck(force = false, showModal = false) {
     if (!showModal) return data;
     const body = $('kasUpdateBody');
     const openBtn = $('kasUpdateOpenBtn');
+    const dlBtn = $('kasUpdateDlBtn');
+    const instBtn = $('kasUpdateInstallBtn');
+    if (dlBtn) dlBtn.hidden = true;
+    if (instBtn) instBtn.hidden = true;
     if (data.ok && data.updateAvailable) {
       if (hideLinks) {
-        body.textContent = `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}\n\nសូមទាក់ទង Admin ដើម្បីទទួលកំណែ Update ថ្មី។`;
+        body.textContent = data.hasInstaller
+          ? `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}\n\nចុច «ទាញយក & ផ្ទៀងផ្ទាត់» ដើម្បី Update ដោយសុវត្ថិភាព (SHA-256)។`
+          : `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}\n\nសូមទាក់ទង Admin ដើម្បីទទួលកំណែ Update ថ្មី។`;
         openBtn.hidden = true;
+        if (dlBtn) dlBtn.hidden = !data.hasInstaller;
       } else {
         const lines = [
           `✨ មានកំណែថ្មី: v${data.latestVersion} (បច្ចុប្បន្ន: v${data.currentVersion})`,
@@ -127,6 +199,7 @@ async function runCheck(force = false, showModal = false) {
         body.textContent = lines.filter(Boolean).join('\n');
         openBtn.hidden = !data.releaseUrl;
         openBtn.onclick = () => openExternal(data.releaseUrl);
+        if (dlBtn) dlBtn.hidden = !data.hasInstaller;
       }
     } else if (data.ok) {
       body.textContent = `✅ អ្នកកំពុងប្រើកំណែថ្មីបំផុត (v${data.currentVersion})!`;

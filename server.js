@@ -9,13 +9,14 @@ import { spawn } from 'node:child_process';
 import { clearJob, jobState, models, startJob } from './lib/local-ai.js';
 import { exportDir, folderState, freeFile, lastExportDir, pickFolder, profileFromReq, rememberLastExport, resetFolder } from './lib/folder.js';
 import { handleAiAssets } from './lib/ai-draw.js';
-import { handleGeminiTts, speakGeminiTts, tryReadGeminiTtsCache } from './lib/gemini-tts.js';
-import { applySecurityHeaders, checkRateLimit, healthPayload, isHostAllowed, requestOriginAllowed, storyGate, tryServeCached, ttsGate, tuneHttpServer } from './lib/perf-scale.js';
+import { handleGeminiTts, speakGeminiTts, tryReadGeminiTtsCache, isVoxCpmProviderSelected } from './lib/gemini-tts.js';
+import { applySecurityHeaders, checkRateLimit, healthPayload, isHostAllowed, requestOriginAllowed, storyGate, tryServeCached, ttsGate, tuneHttpServer, voxcpmGate } from './lib/perf-scale.js';
 import { handleSeriesLocks } from './lib/series-lock-store.js';
 import { dbGetKv, getExportRecord, getLatestExportRecord, listExports, migrateLegacyJsonOnce, putExportRecord } from './lib/shared-db.js';
 import { getObject, isRemoteObjectStoreEnabled, publicUrlFor } from './lib/object-store.js';
 import { completeJob, enqueueJob, failJob, handleJobsApi } from './lib/job-queue.js';
-import { enforceApiAuth, handleAuth, isFolderPickerAllowed, isOpenExportsAllowed } from './lib/auth.js';
+import { checkRequestAuth, enforceApiAuth, handleAuth, isFolderPickerAllowed, isOpenExportsAllowed, isPublicMode } from './lib/auth.js';
+import { runWithRequestCtx } from './lib/request-ctx.js';
 import { handleFreeAiStory } from './lib/free-ai-story.js';
 import { handleCustomGenres } from './lib/custom-genres.js';
 import { handleExplainer } from './lib/explainer-skills.js';
@@ -71,14 +72,24 @@ const server = http.createServer(async (req, res) => {
     if (await handleAuth(req, res, p)) return;
     if (!enforceApiAuth(req, res, p)) return;
 
-    if (await handleJobsApi(req, res, p, url)) return;
-    if (await handleFreeAiStory(req, res, p, url)) return;
-    if (await handleCustomGenres(req, res, p)) return;
-    if (await handleExplainer(req, res, p)) return;
-    if (await handleStudioProApi(req, res, p, url)) return;
-    if (await handleSeriesLocks(req, res, p)) return;
-    if (await handleAiAssets(req, res, p)) return;
-    if (await handleGeminiTts(req, res, p)) return;
+    const reqAuth = checkRequestAuth(req);
+    const reqCtx = {
+      isolatePerUser: isPublicMode() && reqAuth.mode === 'session',
+      userId: reqAuth.user || '',
+    };
+
+    const handled = await runWithRequestCtx(reqCtx, async () => {
+      if (await handleJobsApi(req, res, p, url)) return true;
+      if (await handleFreeAiStory(req, res, p, url)) return true;
+      if (await handleCustomGenres(req, res, p)) return true;
+      if (await handleExplainer(req, res, p)) return true;
+      if (await handleStudioProApi(req, res, p, url)) return true;
+      if (await handleSeriesLocks(req, res, p)) return true;
+      if (await handleAiAssets(req, res, p)) return true;
+      if (await handleGeminiTts(req, res, p)) return true;
+      return false;
+    });
+    if (handled) return;
 
     if (req.method === 'POST' && p === '/api/tts-async') {
       if (!checkRateLimit(req, 'tts', { max: 120 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
@@ -86,7 +97,7 @@ const server = http.createServer(async (req, res) => {
         const payload = await body(req, 26_000_000);
         // Fast path: serve cached audio immediately in <3ms without touching the job queue!
         if (payload.useCache !== false && payload.use_cache !== false) {
-          const cached = await tryReadGeminiTtsCache(payload);
+          const cached = await runWithRequestCtx(reqCtx, () => tryReadGeminiTtsCache(payload));
           if (cached) {
             res.writeHead(200, {
               'Content-Type': cached.contentType,
@@ -97,13 +108,15 @@ const server = http.createServer(async (req, res) => {
           }
         }
         // Cache miss: return 202 immediately so Chrome's HTTP/1.1 6-socket pool is NEVER blocked!
+        const useVoxGate = runWithRequestCtx(reqCtx, () => isVoxCpmProviderSelected(payload));
         const job = enqueueJob('tts', payload, { maxAttempts: 1 });
         const hb = Number(dbGetKv('job_worker_heartbeat') || 0);
         if (Date.now() - hb > 15_000) {
           // Standalone `node server.js` fallback (no dedicated worker-jobs.js running): execute in background.
+          const gate = useVoxGate ? voxcpmGate : ttsGate;
           setImmediate(async () => {
             try {
-              const out = await ttsGate.run(() => speakGeminiTts(payload));
+              const out = await gate.run(() => runWithRequestCtx(reqCtx, () => speakGeminiTts(payload)));
               completeJob(job.id, {
                 cacheKey: out.cacheKey || null,
                 engineUsed: out.engineUsed,
@@ -118,7 +131,7 @@ const server = http.createServer(async (req, res) => {
             }
           });
         }
-        return json(res, 202, { ok: true, jobId: job.id, status: job.status });
+        return json(res, 202, { ok: true, jobId: job.id, status: job.status, queue: useVoxGate ? 'voxcpm' : 'tts' });
       } catch (e) {
         console.error('[gemini-tts:async]', e.message || e);
         return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់សេវាសម្លេង Gemini AI Studio មិនបាន' });
@@ -128,7 +141,8 @@ const server = http.createServer(async (req, res) => {
       if (!checkRateLimit(req, 'tts', { max: 90 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
       try {
         const payload = await body(req, 26_000_000);
-        const out = await ttsGate.run(() => speakGeminiTts(payload));
+        const gate = runWithRequestCtx(reqCtx, () => isVoxCpmProviderSelected(payload)) ? voxcpmGate : ttsGate;
+        const out = await gate.run(() => runWithRequestCtx(reqCtx, () => speakGeminiTts(payload)));
         res.writeHead(200, {
           'Content-Type': out.contentType,
           'X-TTS-Engine': out.engineUsed,

@@ -292,6 +292,43 @@ export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
   };
   slowWarn.append(slowTxt, hfLinkBtn);
 
+  const voxQueueBox = document.createElement('div');
+  voxQueueBox.id = 'voxQueueBox';
+  voxQueueBox.hidden = true;
+  voxQueueBox.style.cssText = 'margin:4px 0 6px;padding:7px 9px;border-radius:8px;border:1px solid #38bdf8;background:rgba(12,74,110,0.45);color:#e0f2fe;font-size:11px;line-height:1.45;display:none;flex-direction:column;gap:5px;';
+  const voxQueueTxt = document.createElement('span');
+  const voxSwitchBtn = document.createElement('button');
+  voxSwitchBtn.type = 'button';
+  voxSwitchBtn.textContent = '⚡ ប្តូរទៅ Edge TTS (លឿន)';
+  voxSwitchBtn.style.cssText = 'align-self:flex-start;padding:3px 8px;border-radius:6px;border:1px solid #7dd3fc;background:rgba(2,132,199,0.55);color:#f0f9ff;cursor:pointer;font-size:11px;font-weight:600;';
+  voxSwitchBtn.onclick = async () => {
+    voxQueueTxt.textContent = '⚡ កំពុងប្តូរទៅ Edge TTS...';
+    setActiveTtsProvider('unlimited');
+    window.dispatchEvent(new CustomEvent('kas:voxcpm-switch-edge'));
+    try {
+      await fetch('/api/gemini-tts/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'unlimited' }),
+      });
+    } catch { /* ignore */ }
+  };
+  voxQueueBox.append(voxQueueTxt, voxSwitchBtn);
+  const fmtEta = sec => {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (s < 60) return `${s} វិនាទី`;
+    const m = Math.floor(s / 60), r = s % 60;
+    return `${m} នាទី${r ? ` ${r}s` : ''}`;
+  };
+  window.addEventListener('kas:voxcpm-progress', e => {
+    const d = e?.detail || {};
+    voxQueueBox.hidden = !d.active;
+    voxQueueBox.style.display = d.active ? 'flex' : 'none';
+    if (d.active) {
+      voxQueueTxt.textContent = `🐢 VoxCPM-Khmer: ប្រយោគ ${d.done}/${d.total} · នៅសល់ ~${fmtEta(d.etaSec)} (~${d.avgSec}s/ប្រយោគ)`;
+    }
+  });
+
   const syncWarn = prov => {
     if (provSel.value !== prov) provSel.value = prov;
     slowWarn.hidden = prov !== 'voxcpm';
@@ -375,6 +412,7 @@ export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
   const host = narr.closest('label');
   host?.after(provRow);
   provRow.after(slowWarn);
-  slowWarn.after(row);
+  slowWarn.after(voxQueueBox);
+  voxQueueBox.after(row);
   row.after(spdRow);
 }
