@@ -1,4 +1,4 @@
-// 1-Click Brand Preset Switcher: ជីកំប៉ុសភ្នំមាស <-> Page Twenty4 <-> Custom Presets
+// 1-Click Brand Preset Switcher & Save Preset Manager (User-created Presets)
 // Switches Logo PNG, Sponsor, Watermark, Color, Ratio (9:16/16:9/1:1), Voice Style, Speed Mode,
 // isolated Save Folder Profile, AND Batch Export Output selection in one single click!
 import { branding, saveBranding } from './branding-overlay.js';
@@ -20,16 +20,6 @@ export const DEFAULT_EXPORT_OUTPUTS = {
   cover_9x16: true,
   cover_16x9: true,
   thumb_jpg: true,
-  srt: true,
-  postkit: true,
-};
-
-export const TWENTY4_EXPORT_OUTPUTS = {
-  mp4_9x16: true,
-  mp4_16x9: false,
-  cover_9x16: true,
-  cover_16x9: false,
-  thumb_jpg: false,
   srt: true,
   postkit: true,
 };
@@ -69,11 +59,7 @@ export function getActiveBrandPreset() {
   const id = getActiveBrandId();
   const hit = presets.find(x => x.id === id) || null;
   if (hit) {
-    const base = hit.id === 'twenty4' ? TWENTY4_EXPORT_OUTPUTS : DEFAULT_EXPORT_OUTPUTS;
-    return { ...hit, exportOutputs: { ...base, ...(hit.exportOutputs || {}) } };
-  }
-  if (id === 'twenty4') {
-    return { id: 'twenty4', name: 'Page Twenty4', ratio: '9:16', exportOutputs: { ...TWENTY4_EXPORT_OUTPUTS } };
+    return { ...hit, exportOutputs: { ...DEFAULT_EXPORT_OUTPUTS, ...(hit.exportOutputs || {}) } };
   }
   return null;
 }
@@ -130,13 +116,12 @@ export function initBrandPresetsUi(studioHooks) {
 
   function renderCfgBox() {
     const cur = presets.find(x => x.id === activeId) || presets[0];
-    if (!cur) { cfgBox.innerHTML = 'មិនទាន់មាន Preset ទេ'; return; }
-    const baseOut = cur.id === 'twenty4' ? TWENTY4_EXPORT_OUTPUTS : DEFAULT_EXPORT_OUTPUTS;
-    const out = { ...baseOut, ...(cur.exportOutputs || {}) };
+    if (!cur) { cfgBox.textContent = 'មិនទាន់មាន Preset ទេ — ចុច + ថ្មី ដើម្បីបង្កើត Preset'; return; }
+    const out = { ...DEFAULT_EXPORT_OUTPUTS, ...(cur.exportOutputs || {}) };
     cur.exportOutputs = out;
 
     cfgBox.innerHTML = `
-      <div style="font-weight:700;color:#ffe97a;margin-bottom:6px;">⚙️ កំណត់ Preset៖ ${cur.icon || '🏷️'} ${cur.name}</div>
+      <div id="kbcTitle" style="font-weight:700;color:#ffe97a;margin-bottom:6px;"></div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
         <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
           <input type="checkbox" id="kbcSpOn" ${branding.sponsor.enabled ? 'checked' : ''}> Logo / Sponsor
@@ -144,7 +129,7 @@ export function initBrandPresetsUi(studioHooks) {
         <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
           <input type="checkbox" id="kbcWmOn" ${branding.watermark.enabled ? 'checked' : ''}> Watermark
         </label>
-        <input id="kbcWmTxt" value="${(branding.watermark.text || '').replace(/"/g, '&quot;')}" placeholder="អក្សរ Watermark" style="flex:1;min-width:110px;padding:3px 6px;border-radius:6px;border:1px solid #475569;background:#0d121d;color:#f8fafc;font-size:11.5px;">
+        <input id="kbcWmTxt" placeholder="អក្សរ Watermark" style="flex:1;min-width:110px;padding:3px 6px;border-radius:6px;border:1px solid #475569;background:#0d121d;color:#f8fafc;font-size:11.5px;">
       </div>
       <div style="font-weight:600;color:#cbd5e1;margin-bottom:4px;">📦 Batch Export Outputs (ជ្រើសអ្វីដែលត្រូវ Export):</div>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:4px 8px;">
@@ -155,6 +140,8 @@ export function initBrandPresetsUi(studioHooks) {
         `).join('')}
       </div>
     `;
+    cfgBox.querySelector('#kbcTitle').textContent = `⚙️ កំណត់ Preset៖ ${cur.icon || '🏷️'} ${cur.name}`;
+    cfgBox.querySelector('#kbcWmTxt').value = branding.watermark.text || '';
 
     cfgBox.querySelector('#kbcSpOn').onchange = e => {
       branding.sponsor.enabled = e.target.checked;
@@ -173,7 +160,7 @@ export function initBrandPresetsUi(studioHooks) {
     };
     cfgBox.querySelectorAll('[data-exp-k]').forEach(chk => {
       chk.onchange = () => {
-        cur.exportOutputs = { ...(cur.exportOutputs || baseOut), [chk.dataset.expK]: chk.checked };
+        cur.exportOutputs = { ...DEFAULT_EXPORT_OUTPUTS, ...(cur.exportOutputs || {}), [chk.dataset.expK]: chk.checked };
         emitChange();
       };
     });
@@ -256,7 +243,7 @@ export function initBrandPresetsUi(studioHooks) {
           voiceStyle: vp.humanStyle,
           speedMode: vp.speedMode,
           folderProfile: `brand_${safeId}`,
-          exportOutputs: { ...TWENTY4_EXPORT_OUTPUTS },
+          exportOutputs: { ...DEFAULT_EXPORT_OUTPUTS },
           sponsor: { ...branding.sponsor },
           watermark: { ...branding.watermark },
         }),
@@ -282,7 +269,6 @@ export function initBrandPresetsUi(studioHooks) {
     try {
       const vp = getStoryVoicePrefs();
       const ratio = window.studio?.set?.ratio || cur.ratio || '9:16';
-      const baseOut = cur.id === 'twenty4' ? TWENTY4_EXPORT_OUTPUTS : DEFAULT_EXPORT_OUTPUTS;
       const payload = {
         id: cur.id,
         name: cur.name,
@@ -293,7 +279,7 @@ export function initBrandPresetsUi(studioHooks) {
         folderProfile: cur.folderProfile || `brand_${cur.id}`,
         genreHint: cur.genreHint || '',
         accent: cur.accent || '#f3c94b',
-        exportOutputs: { ...baseOut, ...(cur.exportOutputs || {}) },
+        exportOutputs: { ...DEFAULT_EXPORT_OUTPUTS, ...(cur.exportOutputs || {}) },
         sponsor: { ...branding.sponsor },
         watermark: { ...branding.watermark },
       };

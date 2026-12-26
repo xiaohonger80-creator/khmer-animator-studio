@@ -34,6 +34,7 @@ export async function processSingleJob(job) {
         ext: out.ext || 'wav',
         size: out.buffer?.length || 0,
         audioUrl: out.cacheKey ? `/api/gemini-tts/cached/${out.cacheKey}` : null,
+        ...(out.fallbackUsed ? { fallbackUsed: true, fallbackReason: out.fallbackReason || '' } : {}),
       });
       return;
     }

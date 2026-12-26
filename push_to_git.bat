@@ -42,14 +42,17 @@ for /f "delims=" %%v in ('node -e "console.log(require('./package.json').version
 echo Current version: v%CUR_VER%
 echo.
 set "BUMP="
-set /p "BUMP=Bump version for Desktop Auto-Update? [p=patch / m=minor / M=major / Enter=skip]: "
+set /p "BUMP=Version bump [Enter/p=patch auto +0.0.1 / m=minor / M=major / s=skip]: "
+if "%BUMP%"=="" set "BUMP=p"
 set "NEW_TAG="
 if /i "%BUMP%"=="p" (
   call npm.cmd version patch --no-git-tag-version
-) else if "%BUMP%"=="m" (
+) else if /i "%BUMP%"=="m" (
   call npm.cmd version minor --no-git-tag-version
-) else if "%BUMP%"=="M" (
+) else if /i "%BUMP%"=="M" (
   call npm.cmd version major --no-git-tag-version
+) else if /i not "%BUMP%"=="s" (
+  call npm.cmd version patch --no-git-tag-version
 )
 
 for /f "delims=" %%v in ('node -e "console.log(require('./package.json').version)"') do set "NEW_VER=%%v"

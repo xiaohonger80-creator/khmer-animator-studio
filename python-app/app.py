@@ -32,6 +32,7 @@ GITHUB_OWNER = "xiaohonger80-creator"
 GITHUB_REPO = "khmer-animator-studio"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
 RELEASES_PAGE_URL = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
+MAIN_PACKAGE_URL = f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/main/package.json"
 
 
 class _NullStream:
@@ -261,13 +262,31 @@ def check_github_updates(current_version: str) -> dict[str, Any]:
             resp.raise_for_status()
             rel = resp.json()
     except Exception as exc:
-        return {
-            "ok": False,
-            "currentVersion": current_version,
-            "updateAvailable": False,
-            "releaseUrl": RELEASES_PAGE_URL,
-            "error": str(exc),
-        }
+        # Fallback to GitHub main/package.json when no Release artifact is published yet (e.g. HTTP 404).
+        try:
+            with httpx.Client(timeout=8.0, follow_redirects=True) as client:
+                pkg_resp = client.get(f"{MAIN_PACKAGE_URL}?t={int(time.time())}", headers=headers)
+                pkg_resp.raise_for_status()
+                pkg = pkg_resp.json()
+            latest_ver = str(pkg.get("version") or "").strip().lstrip("vV")
+            return {
+                "ok": True,
+                "source": "github-main",
+                "currentVersion": current_version,
+                "latestVersion": latest_ver or current_version,
+                "updateAvailable": bool(latest_ver) and parse_semver(latest_ver) > parse_semver(current_version),
+                "releaseUrl": RELEASES_PAGE_URL,
+                "notes": "",
+                "assets": [],
+            }
+        except Exception:
+            return {
+                "ok": False,
+                "currentVersion": current_version,
+                "updateAvailable": False,
+                "releaseUrl": RELEASES_PAGE_URL,
+                "error": str(exc),
+            }
 
     latest_tag = str(rel.get("tag_name") or "").strip()
     latest_ver = latest_tag.lstrip("vV")

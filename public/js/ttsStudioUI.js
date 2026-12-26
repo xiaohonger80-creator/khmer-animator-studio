@@ -4,6 +4,8 @@ import {
   getStoryVoicePrefs,
   setStoryVoicePrefs,
   onStoryVoicePrefsChange,
+  setActiveTtsProvider,
+  onTtsProviderChange,
   initGeminiTtsSidebar,
 } from './gemini-tts-studio.js';
 
@@ -62,9 +64,9 @@ function updateBadge() {
     return;
   }
   pill.textContent = st.ready
-    ? `✅ ${st.detail}`
+    ? `${st.slowWarning ? '⚠️' : '✅'} ${st.detail}`
     : `⚠️ ${st.detail || 'មិនទាន់មាន Gemini API Key'}`;
-  pill.style.color = st.ready ? '#86efac' : '#fde68a';
+  pill.style.color = st.ready ? (st.slowWarning ? '#fde68a' : '#86efac') : '#fde68a';
 }
 
 function populateSelects() {
@@ -99,18 +101,40 @@ function populateSelects() {
   if ($('gemProviderSel') && service.config?.provider) {
     $('gemProviderSel').value = service.config.provider;
   }
+  syncVoxWarning();
   if ($('gemApiKey')) {
     $('gemApiKey').placeholder = service.config?.hasApiKey
       ? `•••••••• (ភ្ជាប់ ${service.config.keyCount || 1} Key ពី ${service.config.keySource} — ដាក់ច្រើនផ្តាច់ដោយ ,)`
       : 'AIza..., AIza... (ដាក់ 1 ឬច្រើន Key ដើម្បីលឿន!)';
   }
+  if ($('gemHfToken')) {
+    $('gemHfToken').placeholder = service.config?.hasHfToken
+      ? `•••••••• (ភ្ជាប់ HF Token ពី ${service.config.hfTokenSource} — paste ថ្មីដើម្បីប្តូរ)`
+      : 'hf_... (ដាក់ Free HF Token ផ្ទាល់ខ្លួនដើម្បីបាន Quota ច្រើន)';
+  }
+  if ($('gemClearHfBtn')) {
+    $('gemClearHfBtn').hidden = !service.config?.hasHfToken || service.config?.hfTokenSource !== 'tts';
+  }
+}
+
+function syncVoxWarning() {
+  const warn = $('gemVoxSlowWarn');
+  const sel = $('gemProviderSel');
+  if (!warn || !sel) return;
+  warn.hidden = sel.value !== 'voxcpm';
 }
 
 function updateButtons() {
   if (!service || !modal) return;
   const busy = service.state === 'loading';
+  const isVox = $('gemProviderSel')?.value === 'voxcpm';
   const play = $('gemPlayBtn');
-  if (play) { play.disabled = busy; play.textContent = busy ? '⏳ កំពុងបង្កើត...' : '▶ បង្កើត & ចាក់សាក'; }
+  if (play) {
+    play.disabled = busy;
+    play.textContent = busy
+      ? (isVox ? '⏳ កំពុងបង្កើត (VoxCPM យឺត)...' : '⏳ កំពុងបង្កើត...')
+      : '▶ បង្កើត & ចាក់សាក';
+  }
   if ($('gemStopBtn')) $('gemStopBtn').disabled = service.state === 'idle';
   if ($('gemDlBtn')) $('gemDlBtn').disabled = !service.lastBlob;
 }
@@ -122,7 +146,7 @@ function ensureModal() {
   modal = el('dialog', { id: 'ttsStudioModal', className: 'kas-modal kas-cfx-modal' });
   modal.innerHTML = `
     <div class="kas-slm-head">
-      <h3>✨ Google AI Studio — Gemini TTS (30 សម្លេងខ្មែរធម្មជាតិ & អារម្មណ៍ពិត)</h3>
+      <h3>🎙️ ប្រព័ន្ធសម្លេង AI — Google TTS · Edge TTS · VoxCPM-Khmer (Free)</h3>
       <button type="button" id="gemCloseBtn" class="plain">បិទ</button>
     </div>
     <div class="kas-cfx-body">
@@ -132,11 +156,15 @@ function ensureModal() {
         <label class="kas-exp-field">
           <span>♾️ ប្រព័ន្ធសំឡេង (Voice Engine Mode)</span>
           <select id="gemProviderSel" class="kas-cg-input">
-            <option value="auto">⚡ Auto (Gemini → Built-In ឥតកំណត់ស្វ័យប្រវត្តិពេលអស់ Quota!)</option>
-            <option value="unlimited">♾️ Built-In ឥតកំណត់ (Sreymom / Piseth Neural · គ្មាន Quota 10/ថ្ងៃ!)</option>
-            <option value="gemini">✨ Gemini AI Studio តែមួយគត់</option>
+            <option value="auto">⚡ Auto (Google TTS → Edge TTS ស្វ័យប្រវត្តិពេលអស់ Quota!)</option>
+            <option value="unlimited">♾️ Edge TTS (Built-In ឥតកំណត់ · Sreymom / Piseth · លឿន)</option>
+            <option value="gemini">✨ Google TTS (Gemini AI Studio តែមួយគត់)</option>
+            <option value="voxcpm">🐢 VoxCPM-Khmer (Free Online · Hugging Face · យឺតជាង Google/Edge TTS)</option>
           </select>
         </label>
+        <div id="gemVoxSlowWarn" hidden style="margin:8px 0 4px;padding:8px 10px;border-radius:8px;border:1px solid #f59e0b;background:rgba(120,53,15,0.45);color:#fde68a;font-size:12px;line-height:1.5;">
+          ⚠️ <strong>សូមជ្រាប៖</strong> ជម្រើស <strong>VoxCPM-Khmer (Free Online Hugging Face)</strong> ដំណើរការ<strong>យឺតជាង Google TTS និង Edge TTS</strong> (ជាមធ្យម ~10–30 វិនាទី/ប្រយោគ និងរត់ម្តង ១ ប្រយោគ)។ បើ Hugging Face Space មមាញឹក ឬអស់ Quota បណ្តោះអាសន្ន ពេលបង្កើតវីដេអូ ប្រព័ន្ធនឹងប្តូរទៅ Edge TTS ជួយបន្តដោយស្វ័យប្រវត្តិ។
+        </div>
         <div class="kas-cfx-inputs">
           <label class="kas-exp-field">
             <span>🔑 Gemini API Key — ដាក់ច្រើន Key (ផ្តាច់ដោយ ,) ដើម្បីលឿនគុណច្រើនដង! (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:#7dd3fc">យក Free Key</a>)</span>
@@ -145,6 +173,15 @@ function ensureModal() {
           <label class="kas-exp-field">
             <span>🚀 Model Gemini TTS</span>
             <select id="gemModelSel" class="kas-cg-input"></select>
+          </label>
+        </div>
+        <div class="kas-cfx-inputs" style="margin-top:6px;">
+          <label class="kas-exp-field" style="flex:1;">
+            <span>🤗 Hugging Face Token (សម្រាប់ VoxCPM-Khmer · ជម្រើសបន្ថែម) (<a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener" style="color:#7dd3fc">យក Free Token</a>)</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="password" id="gemHfToken" class="kas-cg-input" autocomplete="off" spellcheck="false" style="flex:1;">
+              <button type="button" id="gemClearHfBtn" class="kas-cg-btn-sm" hidden title="លុប HF Token ដែលបានរក្សាទុក">🗑️ លុប</button>
+            </div>
           </label>
         </div>
         <div class="kas-pk-actions">
@@ -190,8 +227,8 @@ function ensureModal() {
       <h4 class="kas-cfx-h">📚 បង្រៀន AI អានពាក្យខ្មែរ / បច្ចេកទេស (Custom Dictionary)</h4>
       <p class="hint" style="margin:0 0 6px;font-size:12px;">បន្ថែមពាក្យដែល AI អានខុស ដើម្បីឲ្យអានបានត្រឹមត្រូវ ១០០% ដោយ<strong>សម្លេងតួអង្គតែមួយ</strong> (ប្រព័ន្ធស្គាល់ <code>ៗ</code>, លេខ, $, ៛, %, កាលបរិច្ឆេទ, ម៉ោង, <code>។ល។</code> និងបម្លែងពាក្យបច្ចេកទេសដូច <code>AI → អេអាយ</code>, <code>QR Code → ឃ្យូអរកូដ</code> ស្វ័យប្រវត្តិ)។</p>
       <div class="kas-cfx-inputs">
-        <label class="kas-exp-field"><span>ពាក្យដើម</span><input type="text" id="gemDictWord" class="kas-cg-input" placeholder="ឧ. Twenty4 ឬ ជីកំប៉ុស"></label>
-        <label class="kas-exp-field"><span>អានជា</span><input type="text" id="gemDictSpeak" class="kas-cg-input" placeholder="ឧ. Twenty Four ឬ ជី កំប៉ុស"></label>
+        <label class="kas-exp-field"><span>ពាក្យដើម</span><input type="text" id="gemDictWord" class="kas-cg-input" placeholder="ឧ. AI Studio ឬ Khmer"></label>
+        <label class="kas-exp-field"><span>អានជា</span><input type="text" id="gemDictSpeak" class="kas-cg-input" placeholder="ឧ. អេអាយ ស្ទូឌីយោ ឬ ខ្មែរ"></label>
       </div>
       <div class="kas-pk-actions">
         <button type="button" id="gemDictAddBtn" class="kas-cg-btn-sm">+ បង្រៀនពាក្យនេះ</button>
@@ -230,19 +267,41 @@ function ensureModal() {
   $('gemSpeedSel').onchange = e => { setStoryVoicePrefs({ speedMode: e.target.value }); showMsg('ok', '✅ បានប្តូរល្បឿនបង្កើតសម្លេង'); };
   $('gemStyleSel').onchange = e => { setStoryVoicePrefs({ humanStyle: e.target.value }); showMsg('ok', '✅ បានប្តូររចនាបថនិទាន'); };
 
+  $('gemProviderSel').onchange = () => {
+    syncVoxWarning();
+    updateButtons();
+  };
   $('gemSaveCfgBtn').onclick = async () => {
     try {
+      const prov = $('gemProviderSel')?.value || 'auto';
       const patch = {
-        provider: $('gemProviderSel')?.value || 'auto',
+        provider: prov,
         model: $('gemModelSel').value || 'auto',
       };
       const k = $('gemApiKey').value.trim();
       if (k) patch.apiKey = k;
+      const hf = $('gemHfToken')?.value.trim();
+      if (hf) patch.hfToken = hf;
       await service.saveConfig(patch);
+      setActiveTtsProvider(prov);
       $('gemApiKey').value = '';
+      if ($('gemHfToken')) $('gemHfToken').value = '';
       populateSelects();
       updateBadge();
-      showMsg('ok', '✅ បានរក្សាទុក Gemini AI Studio TTS!');
+      showMsg('ok', prov === 'voxcpm'
+        ? '✅ បានរក្សាទុក VoxCPM-Khmer' + (hf ? ' + HF Token!' : '!') + ' ⚠ សូមចាំថាវាយឺតជាង Google TTS និង Edge TTS (~10–30s/ប្រយោគ)'
+        : '✅ បានរក្សាទុកការកំណត់សម្លេងរួចរាល់!');
+    } catch (e) {
+      showMsg('err', `⚠ ${e.message}`);
+    }
+  };
+  $('gemClearHfBtn').onclick = async () => {
+    try {
+      await service.saveConfig({ hfToken: '__CLEAR__' });
+      if ($('gemHfToken')) $('gemHfToken').value = '';
+      populateSelects();
+      updateBadge();
+      showMsg('ok', '🗑️ បានលុប Hugging Face Token រួចរាល់');
     } catch (e) {
       showMsg('err', `⚠ ${e.message}`);
     }
@@ -254,12 +313,21 @@ function ensureModal() {
     updateBadge();
     showMsg('ok', '✅ ពិនិត្យរួចរាល់');
   };
-  $('gemPlayBtn').onclick = () => service.speak({
-    text: $('gemTestText').value,
-    voice: $('gemVoiceSel').value || 'Aoede',
-    stylePrompt: $('gemEmoInput').value.trim(),
-    model: $('gemModelSel').value || 'auto',
-  });
+  $('gemPlayBtn').onclick = () => {
+    const prov = $('gemProviderSel')?.value || '';
+    if (prov === 'voxcpm') {
+      showMsg('', '⏳ កំពុងបង្កើតសម្លេងពី VoxCPM-Khmer Online... (យឺតជាង Google/Edge TTS ~10–30s)');
+    } else {
+      showMsg('', '');
+    }
+    return service.speak({
+      text: $('gemTestText').value,
+      voice: $('gemVoiceSel').value || 'Aoede',
+      stylePrompt: $('gemEmoInput').value.trim(),
+      model: $('gemModelSel').value || 'auto',
+      provider: prov,
+    });
+  };
   $('gemStopBtn').onclick = () => service.stop();
   $('gemDlBtn').onclick = () => service.downloadLast();
 
@@ -319,6 +387,13 @@ function ensureModal() {
   onStoryVoicePrefsChange(next => {
     if ($('gemSpeedSel')) $('gemSpeedSel').value = next.speedMode;
     if ($('gemStyleSel')) $('gemStyleSel').value = next.humanStyle;
+  });
+  onTtsProviderChange(prov => {
+    if ($('gemProviderSel') && $('gemProviderSel').value !== prov) {
+      $('gemProviderSel').value = prov;
+      syncVoxWarning();
+      updateButtons();
+    }
   });
 
   return modal;

@@ -285,7 +285,7 @@
   box-shadow: 0 0 0 4px rgba(243, 201, 75, .28), 0 12px 30px rgba(0, 0, 0, .45);
 }
 
-/* Custom Genres: ជីកំប៉ុសភ្នំមាសភ្នំទ្រព្យ & Page Twenty4 Series */
+/* Custom Genres panel styles (legacy compatibility) */
 #genres button.kas-cg-compost[aria-checked="true"] {
   border-color: rgba(94, 219, 134, .85);
   background: linear-gradient(135deg, rgba(40, 148, 86, .42), rgba(22, 86, 52, .45));

@@ -122,7 +122,7 @@ export class GeminiTTSService {
     this._setState('idle');
   }
 
-  async speak({ text, voice = 'Aoede', stylePrompt = '', model = 'auto' }) {
+  async speak({ text, voice = 'Aoede', stylePrompt = '', model = 'auto', provider = '' }) {
     const clean = String(text || '').trim();
     if (!clean) {
       this._emit('error', { message: 'សូមវាយបញ្ចូលអត្ថបទជាមុនសិន!' });
@@ -133,16 +133,18 @@ export class GeminiTTSService {
     this.lastVoiceId = voice;
     this._setState('loading');
     try {
+      const payload = {
+        text: clean,
+        voice,
+        stylePrompt,
+        model,
+        languageCode: /[\u1780-\u17FF]/.test(clean) ? 'km-KH' : 'en-US',
+      };
+      if (['auto', 'unlimited', 'gemini', 'voxcpm'].includes(provider)) payload.provider = provider;
       const r = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: clean,
-          voice,
-          stylePrompt,
-          model,
-          languageCode: /[\u1780-\u17FF]/.test(clean) ? 'km-KH' : 'en-US',
-        }),
+        body: JSON.stringify(payload),
         signal: this.abortCtrl.signal,
       });
       if (!r.ok) {

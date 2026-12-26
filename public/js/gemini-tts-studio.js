@@ -19,6 +19,29 @@ const DEFAULT_PREFS = {
 };
 
 const listeners = new Set();
+const providerListeners = new Set();
+let activeProvider = 'auto';
+
+export function getActiveTtsProvider() {
+  return activeProvider;
+}
+
+export function setActiveTtsProvider(provider) {
+  const next = ['auto', 'unlimited', 'gemini', 'voxcpm'].includes(provider) ? provider : 'auto';
+  activeProvider = next;
+  for (const fn of providerListeners) {
+    try { fn(next); } catch (e) { console.error('[gemini-tts-studio]', e); }
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('kas:tts-provider-changed', { detail: { provider: next } }));
+  }
+  return next;
+}
+
+export function onTtsProviderChange(fn) {
+  providerListeners.add(fn);
+  return () => providerListeners.delete(fn);
+}
 
 function loadPrefs() {
   try {
@@ -238,6 +261,66 @@ export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
   const narr = document.getElementById('narrator');
   if (!narr || document.getElementById('gemHumanStyle')) return;
 
+  const provRow = document.createElement('label');
+  provRow.className = 'vox-sidebar-row';
+  const provLbl = document.createTextNode('ប្រភពសម្លេង TTS');
+  const provSel = document.createElement('select');
+  provSel.id = 'gemProviderQuick';
+  provSel.setAttribute('aria-label', 'ជ្រើសប្រភពសម្លេង TTS');
+  provSel.innerHTML = `
+    <option value="auto">⚡ Auto (Google TTS → Edge TTS)</option>
+    <option value="unlimited">♾️ Edge TTS (លឿន · ឥតកំណត់)</option>
+    <option value="gemini">✨ Google TTS (Gemini AI Studio)</option>
+    <option value="voxcpm">🐢 VoxCPM-Khmer (Free HF · យឺត)</option>
+  `;
+  provSel.value = activeProvider;
+  provRow.append(provLbl, provSel);
+
+  const slowWarn = document.createElement('div');
+  slowWarn.id = 'voxSlowWarn';
+  slowWarn.hidden = activeProvider !== 'voxcpm';
+  slowWarn.style.cssText = 'margin:4px 0 6px;padding:7px 9px;border-radius:8px;border:1px solid #f59e0b;background:rgba(120,53,15,0.42);color:#fde68a;font-size:11px;line-height:1.45;';
+  const slowTxt = document.createElement('span');
+  slowTxt.textContent = '⚠️ VoxCPM-Khmer (Free Online HF) ដំណើរការយឺតជាង Google TTS និង Edge TTS (~10–30 វិនាទី/ប្រយោគ)។ ';
+  const hfLinkBtn = document.createElement('button');
+  hfLinkBtn.type = 'button';
+  hfLinkBtn.textContent = '🤗 ដាក់ HF Token';
+  hfLinkBtn.style.cssText = 'border:0;background:transparent;color:#7dd3fc;text-decoration:underline;cursor:pointer;font-size:11px;padding:0;font-weight:700;';
+  hfLinkBtn.onclick = () => {
+    openVoiceStudio?.();
+    setTimeout(() => document.getElementById('gemHfToken')?.focus(), 120);
+  };
+  slowWarn.append(slowTxt, hfLinkBtn);
+
+  const syncWarn = prov => {
+    if (provSel.value !== prov) provSel.value = prov;
+    slowWarn.hidden = prov !== 'voxcpm';
+  };
+
+  provSel.onchange = async () => {
+    const next = provSel.value;
+    syncWarn(next);
+    setActiveTtsProvider(next);
+    try {
+      await fetch('/api/gemini-tts/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: next }),
+      });
+    } catch { /* ignore offline */ }
+  };
+
+  onTtsProviderChange(syncWarn);
+
+  fetch('/api/gemini-tts/config')
+    .then(r => (r.ok ? r.json() : null))
+    .then(cfg => {
+      if (cfg?.provider && ['auto', 'unlimited', 'gemini', 'voxcpm'].includes(cfg.provider)) {
+        setActiveTtsProvider(cfg.provider);
+      }
+    })
+    .catch(() => {});
+
   const row = document.createElement('label');
   row.className = 'vox-sidebar-row';
   const lbl = document.createTextNode('សម្លេង AI (ឥតកំណត់)');
@@ -257,7 +340,7 @@ export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
   const gear = document.createElement('button');
   gear.type = 'button';
   gear.className = 'vox-gear-btn';
-  gear.title = 'កំណត់ Google AI Studio Gemini TTS (API Key, 30 សម្លេង, អារម្មណ៍)';
+  gear.title = 'កំណត់សម្លេង AI (Google TTS, Edge TTS, VoxCPM-Khmer)';
   gear.textContent = '⚙️';
   gear.onclick = () => openVoiceStudio?.();
 
@@ -290,6 +373,8 @@ export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
   wrap.append(sel, gear);
   row.append(lbl, wrap);
   const host = narr.closest('label');
-  host?.after(row);
+  host?.after(provRow);
+  provRow.after(slowWarn);
+  slowWarn.after(row);
   row.after(spdRow);
 }

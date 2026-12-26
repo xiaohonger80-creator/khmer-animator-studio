@@ -162,7 +162,8 @@ async function fetchVoxAudio(payload, cancelled = null) {
   }
   if (r.status === 200) {
     const eng = r.headers?.get?.('X-TTS-Engine') || '';
-    return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng };
+    const fallbackUsed = r.headers?.get?.('X-TTS-Fallback') === '1';
+    return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng, fallbackUsed };
   }
   if (r.status !== 202) {
     throw new Error((await r.json().catch(() => ({}))).error || 'Gemini TTS HTTP ' + r.status);
@@ -189,7 +190,8 @@ async function fetchVoxAudio(payload, cancelled = null) {
       const ar = await fetch(audioUrl);
       if (!ar.ok) throw new Error('Failed to download cached TTS audio HTTP ' + ar.status);
       const eng = job.result?.engineUsed || ar.headers?.get?.('X-TTS-Engine') || '';
-      return { pcm: (await decoder.decodeAudioData(await ar.arrayBuffer())).getChannelData(0), engineUsed: eng };
+      const fallbackUsed = Boolean(job.result?.fallbackUsed);
+      return { pcm: (await decoder.decodeAudioData(await ar.arrayBuffer())).getChannelData(0), engineUsed: eng, fallbackUsed };
     }
     if (job.status === 'failed' || job.status === 'cancelled') {
       throw new Error(job.error || 'Gemini TTS job failed');
@@ -291,12 +293,14 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
     rateOffset: Number(req.rateOffset) || 0,
     pitchOffset: Number(req.pitchOffset) || 0,
     useCache: !forceFresh,
+    ...(provider === 'voxcpm' ? { allowFallback: true } : {}),
   }, cancelled);
   let a = res.pcm;
   let engineUsed = String(res.engineUsed || '');
+  let fallbackUsed = Boolean(res.fallbackUsed);
   let check = verifyClipCompleteness(a, req.text, RATE);
-  // Automatic integrity retry on stronger Flash model ONLY when using Gemini (never switch engines on Built-In!)
-  if (!check.ok && !forceFresh && provider !== 'unlimited' && /^gemini-tts/i.test(engineUsed)) {
+  // Automatic integrity retry on stronger Flash model ONLY when using Gemini (never switch engines on Built-In/VoxCPM!)
+  if (!check.ok && !forceFresh && provider !== 'unlimited' && provider !== 'voxcpm' && /^gemini-tts/i.test(engineUsed)) {
     const retryRes = await fetchVoxAudio({
       text: req.text,
       voice: req.voice,
@@ -309,13 +313,15 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
     }, cancelled);
     a = retryRes.pcm;
     engineUsed = String(retryRes.engineUsed || engineUsed);
+    fallbackUsed = Boolean(retryRes.fallbackUsed);
     check = verifyClipCompleteness(a, req.text, RATE);
   }
   const clip = buildClip(a, emoTag, look, isNarrator);
   clip.verified = check.ok;
   clip.engineUsed = engineUsed;
-  // Never permanently cache a transient Google Translate fallback clip in browser memory either!
-  if (check.ok && !/^builtin-instant/i.test(engineUsed)) clipCacheSet(key, clip);
+  clip.fallbackUsed = fallbackUsed;
+  // Never permanently cache a transient Google Translate or VoxCPM-offline fallback clip in browser memory!
+  if (check.ok && !fallbackUsed && !/^builtin-instant/i.test(engineUsed)) clipCacheSet(key, clip);
   return clip;
 }
 
@@ -498,10 +504,17 @@ function joinBatchWithEmotions(batch) {
 
 // Fast cached backend concurrency + active engine probe.
 // Built-In Unlimited TTS has zero quota, so we ALWAYS synthesize 1 beat = 1 pure clip (ZERO cross-scene slicing bugs!).
-let transportProbe = { ts: 0, concurrency: 10, isBuiltin: true, provider: 'auto', keyCount: 0 };
+let transportProbe = { ts: 0, concurrency: 10, isBuiltin: true, isVoxCpm: false, provider: 'auto', keyCount: 0 };
+export function invalidateTtsTransportCache() {
+  transportProbe.ts = 0;
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('kas:tts-provider-changed', invalidateTtsTransportCache);
+}
 async function detectTransportInfo(speedProfile) {
   const now = Date.now();
   if (now - transportProbe.ts < 6_000) {
+    if (transportProbe.isVoxCpm) return { ...transportProbe, concurrency: 1 };
     const cap = transportProbe.isBuiltin ? 10 : (speedProfile.maxParallelCloud || 4);
     return { ...transportProbe, concurrency: min(transportProbe.concurrency, cap) };
   }
@@ -510,14 +523,15 @@ async function detectTransportInfo(speedProfile) {
     if (r.ok) {
       const st = await r.json();
       const keyCount = Number(st.keyCount) || 0;
-      const isBuiltin = Boolean(st.isBuiltin || st.provider === 'unlimited' || !st.hasApiKey || st.geminiCoolingAll);
-      const rec = Number(st.recommendedConcurrency) || (isBuiltin ? 10 : 4);
-      transportProbe = { ts: now, concurrency: isBuiltin ? min(10, max(6, rec)) : rec, isBuiltin, provider: st.provider || 'auto', keyCount };
-      const cap = isBuiltin ? 10 : (speedProfile.maxParallelCloud || 4);
+      const isVoxCpm = Boolean(st.isVoxCpm || st.provider === 'voxcpm');
+      const isBuiltin = !isVoxCpm && Boolean(st.isBuiltin || st.provider === 'unlimited' || !st.hasApiKey || st.geminiCoolingAll);
+      const rec = isVoxCpm ? 1 : (Number(st.recommendedConcurrency) || (isBuiltin ? 10 : 4));
+      transportProbe = { ts: now, concurrency: isVoxCpm ? 1 : (isBuiltin ? min(10, max(6, rec)) : rec), isBuiltin, isVoxCpm, provider: st.provider || 'auto', keyCount };
+      const cap = isVoxCpm ? 1 : (isBuiltin ? 10 : (speedProfile.maxParallelCloud || 4));
       return { ...transportProbe, concurrency: min(transportProbe.concurrency, cap) };
     }
   } catch { /* default safely to fast built-in parallel daemon */ }
-  return { concurrency: 8, isBuiltin: true, provider: 'auto', keyCount: 0 };
+  return { concurrency: 8, isBuiltin: true, isVoxCpm: false, provider: 'auto', keyCount: 0 };
 }
 
 export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
@@ -545,8 +559,9 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
   // Decide ONE consistent engine family for the ENTIRE story BEFORE hitting cache or network!
   // On Free Tier `auto` (10 Gemini calls/day), any story > 10 beats CANNOT finish on Gemini without
   // splitting the narrator half-WAV / half-MP3 -> lock cleanly to 100% Built-In Neural Khmer!
-  let builtinActive = transport.isBuiltin || (transport.provider === 'auto' && allJobs.length > 10 && transport.keyCount < 3);
-  let storyProvider = builtinActive ? 'unlimited' : (transport.provider === 'gemini' ? 'gemini' : 'auto');
+  const isVoxCpm = Boolean(transport.isVoxCpm || transport.provider === 'voxcpm');
+  let builtinActive = !isVoxCpm && (transport.isBuiltin || (transport.provider === 'auto' && allJobs.length > 10 && transport.keyCount < 3));
+  let storyProvider = isVoxCpm ? 'voxcpm' : (builtinActive ? 'unlimited' : (transport.provider === 'gemini' ? 'gemini' : 'auto'));
 
   for (const job of allJobs) {
     job.cacheKey = clipCacheKey(job.req, job.emoTag, job.look, storyProvider);
@@ -599,11 +614,11 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
   const warmJobs = [];
   uncached.forEach((j, idx) => (serverHits.has(idx) ? warmJobs : coldJobs).push(j));
 
-  const concurrency = builtinActive ? min(10, max(6, transport.concurrency)) : max(1, transport.concurrency);
-  // Built-In Unlimited TTS ALWAYS runs 1 beat = 1 pure audio file (ZERO word drops, ZERO cross-scene bleed!).
+  const concurrency = isVoxCpm ? 1 : (builtinActive ? min(10, max(6, transport.concurrency)) : max(1, transport.concurrency));
+  // Built-In Unlimited TTS & VoxCPM-Khmer ALWAYS run 1 beat = 1 pure audio file (ZERO word drops, ZERO cross-scene bleed!).
   // Gemini AI Studio batches strictly within the SAME scene (max 5 beats / 380 chars) with tight acoustic verification.
-  const effectiveMaxBeats = builtinActive ? 1 : max(1, min(5, Number(profile.batchMaxBeats) || 5));
-  const effectiveMaxChars = builtinActive ? 9999 : max(120, min(380, Number(profile.batchMaxChars) || 380));
+  const effectiveMaxBeats = (builtinActive || isVoxCpm) ? 1 : max(1, min(5, Number(profile.batchMaxBeats) || 5));
+  const effectiveMaxChars = (builtinActive || isVoxCpm) ? 9999 : max(120, min(380, Number(profile.batchMaxChars) || 380));
   const halfFallback = [];
   const individualFallback = [];
   const failed = [];

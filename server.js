@@ -111,6 +111,7 @@ const server = http.createServer(async (req, res) => {
                 ext: out.ext || 'wav',
                 size: out.buffer?.length || 0,
                 audioUrl: out.cacheKey ? `/api/gemini-tts/cached/${out.cacheKey}` : null,
+                ...(out.fallbackUsed ? { fallbackUsed: true, fallbackReason: out.fallbackReason || '' } : {}),
               });
             } catch (err) {
               failJob(job.id, err.message || 'TTS failed', false);
@@ -132,6 +133,7 @@ const server = http.createServer(async (req, res) => {
           'Content-Type': out.contentType,
           'X-TTS-Engine': out.engineUsed,
           'X-Voice-Anchored': '0',
+          ...(out.fallbackUsed ? { 'X-TTS-Fallback': '1' } : {}),
           ...(out.cacheKey ? { 'X-TTS-Cache-Hash': out.cacheKey } : {}),
         });
         return res.end(out.buffer);

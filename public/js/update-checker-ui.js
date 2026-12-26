@@ -10,6 +10,47 @@ const el = (tag, props = {}, ...kids) => {
 
 let installed = false;
 let dialog = null;
+let banner = null;
+let dismissedVersion = '';
+const AUTO_RECHECK_MS = 30 * 60 * 1000;
+
+function showUpdateBanner(data, hideLinks) {
+  if (!data?.updateAvailable || !data.latestVersion || dismissedVersion === data.latestVersion) return;
+  if (!banner) {
+    banner = el('div', {
+      id: 'kasUpdateBanner',
+      role: 'alert',
+      style: 'position:fixed;top:54px;right:14px;z-index:9999;max-width:360px;padding:10px 12px;border-radius:10px;border:1px solid #f59e0b;background:rgba(28,20,12,0.96);color:#fef3c7;box-shadow:0 10px 28px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:8px;font-size:12.5px;line-height:1.45;',
+    });
+    document.body.append(banner);
+  }
+  const msg = el('div', {
+    textContent: hideLinks
+      ? `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion}) — សូមទាក់ទង Admin ដើម្បី Update។`
+      : `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion})`,
+  });
+  const row = el('div', { style: 'display:flex;gap:8px;justify-content:flex-end;' });
+  const btnInfo = el('button', {
+    type: 'button',
+    className: 'kas-primary-btn',
+    textContent: 'មើលព័ត៌មាន',
+    style: 'padding:4px 10px;font-size:12px;',
+    onclick: () => runCheck(true, true),
+  });
+  const btnClose = el('button', {
+    type: 'button',
+    className: 'kas-cg-btn-sm',
+    textContent: 'បិទ',
+    style: 'padding:4px 10px;font-size:12px;',
+    onclick: () => {
+      dismissedVersion = data.latestVersion;
+      if (banner) banner.hidden = true;
+    },
+  });
+  row.append(btnInfo, btnClose);
+  banner.replaceChildren(msg, row);
+  banner.hidden = false;
+}
 
 function openExternal(url) {
   if (!url || !/^https?:\/\//i.test(url)) return;
@@ -61,10 +102,12 @@ async function runCheck(force = false, showModal = false) {
         pill.textContent = `⬆ v${data.latestVersion}`;
         pill.classList.add('gold');
         pill.title = `មានកំណែថ្មី v${data.latestVersion} (បច្ចុប្បន្ន v${data.currentVersion})`;
+        if (!showModal) showUpdateBanner(data, hideLinks);
       } else {
         pill.textContent = `v${data.currentVersion || '1.0.0'}`;
         pill.classList.remove('gold');
         pill.title = 'កំណែបច្ចុប្បន្ន';
+        if (banner) banner.hidden = true;
       }
     }
     if (!showModal) return data;
@@ -134,4 +177,5 @@ export function initUpdateCheckerUi() {
     .catch(() => {});
 
   setTimeout(() => { runCheck(false, false).catch(() => {}); }, 5000);
+  setInterval(() => { runCheck(true, false).catch(() => {}); }, AUTO_RECHECK_MS);
 }

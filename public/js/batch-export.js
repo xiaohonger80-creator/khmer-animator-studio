@@ -1,12 +1,11 @@
 // Batch Export (Preset-Aware!):
-// Follows active Brand Preset's `exportOutputs` (e.g. Page Twenty4 -> ONLY 9:16 MP4 + Cover 9:16 PNG + .srt + Post Kit!)
+// Follows active Brand Preset's `exportOutputs` (e.g. 9:16 MP4, 16:9 MP4, Cover PNG, .srt, Post Kit)
 // Sequentially renders low-RAM directly into the active brand's isolated export folder!
 import { exportMp4 } from './export.js';
 import { srt } from './stage.js';
 import { drawThumb, toJpeg, scopes, moments, thumbTimeline } from './thumb.js';
 import {
   DEFAULT_EXPORT_OUTPUTS,
-  TWENTY4_EXPORT_OUTPUTS,
   getActiveBrandId,
   getActiveBrandPreset,
   onBrandPresetChange,
@@ -40,8 +39,7 @@ async function putExport(name, blob, ext = '') {
 
 function resolveExportPlan() {
   const preset = getActiveBrandPreset();
-  const base = preset?.id === 'twenty4' ? TWENTY4_EXPORT_OUTPUTS : DEFAULT_EXPORT_OUTPUTS;
-  const out = { ...base, ...(preset?.exportOutputs || {}) };
+  const out = { ...DEFAULT_EXPORT_OUTPUTS, ...(preset?.exportOutputs || {}) };
   const steps = [];
   if (out.mp4_16x9) steps.push('mp4_16x9');
   if (out.mp4_9x16) steps.push('mp4_9x16');
