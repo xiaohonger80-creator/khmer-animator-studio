@@ -3,6 +3,8 @@ cache/
 exports/
 dist-python/
 build-python/
+dist-license-manager/
+build-license-manager/
 installer_out/
 __pycache__/
 *.pyc

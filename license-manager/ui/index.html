@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KAS License Manager (Admin Only)</title>
+  <style>
+    :root {
+      --bg: #0b101b; --card: #141c2c; --elev: #0f1624; --border: #25324c;
+      --text: #eef3fb; --muted: #93a4bf; --accent: #4f8cff; --gold: #f59e0b;
+      --ok: #22c55e; --err: #ef4444;
+      --font: "Kantumruy Pro", "Noto Sans Khmer", "Leelawadee UI", "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(circle at top right, #18233d, var(--bg) 55%); color: var(--text); font-family: var(--font); min-height: 100vh; padding: 24px; }
+    .wrap { max-width: 1020px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 21px; color: #ffe97a; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .pill { font-size: 12px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--elev); color: var(--muted); }
+    .pill.ok { border-color: rgba(34,197,94,0.5); color: #86efac; }
+    .pill.warn { border-color: rgba(245,158,11,0.5); color: #fcd34d; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: #fde68a; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    input, select, textarea {
+      width: 100%; background: var(--elev); color: var(--text); border: 1px solid var(--border);
+      border-radius: 9px; padding: 9px 11px; font-family: var(--font); font-size: 13.5px;
+    }
+    input.mono, textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    button, a.btn {
+      border: 1px solid var(--border); background: #1a263d; color: var(--text); text-decoration: none;
+      padding: 8px 14px; border-radius: 9px; font-family: var(--font); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    button.gold { background: linear-gradient(135deg, #d97706, #f59e0b); border-color: transparent; color: #111827; }
+    button.primary { background: linear-gradient(135deg, #3b82f6, #6366f1); border-color: transparent; color: #fff; }
+    button.danger { border-color: rgba(239,68,68,0.5); color: #fca5a5; }
+    button.sm { padding: 5px 10px; font-size: 12px; }
+    .out {
+      margin-top: 12px; padding: 12px; background: #090e18; border: 1px solid rgba(34,197,94,0.55);
+      border-radius: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+      white-space: pre-wrap; word-break: break-all; color: #bbf7d0;
+    }
+    .msg { font-size: 12.5px; margin-top: 8px; min-height: 18px; color: #86efac; }
+    .msg.err { color: #f87171; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    th { color: var(--muted); font-size: 11.5px; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); }
+    .badge.active { color: #86efac; border-color: rgba(34,197,94,0.5); }
+    .badge.expired, .badge.revoked { color: #fca5a5; border-color: rgba(239,68,68,0.5); }
+    .hidden { display: none !important; }
+    .warn-bar { background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.45); border-radius: 10px; padding: 10px 14px; font-size: 12px; color: #fde68a; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🎟 Khmer Animator Studio — License Manager</h1>
+        <div class="sub">Admin Only · Offline Ed25519 Machine-Locked License Generator</div>
+      </div>
+      <div class="row" style="margin:0">
+        <span class="pill" id="keyPill">Checking key...</span>
+        <a class="btn sm" href="/api/export-csv">Export CSV</a>
+      </div>
+    </header>
+
+    <div class="warn-bar" id="backupWarn">
+      ⚠ Keep your private key safe & backed up! Never share or upload <code>ed25519-private.pem</code> or this app to users / GitHub.
+      <div style="margin-top:4px;opacity:0.9" id="keyPathText"></div>
+    </div>
+
+    <div class="card hidden" id="initCard">
+      <h2>🔑 Signing Keypair Missing</h2>
+      <p class="sub">Initialize your Admin Ed25519 keypair to begin issuing machine-locked licenses.</p>
+      <button class="gold" id="initKeysBtn">Create Signing Keypair</button>
+    </div>
+
+    <div class="card">
+      <h2>⚡ Generate New License</h2>
+      <div class="grid">
+        <div>
+          <label>User Machine ID</label>
+          <input class="mono" id="midIn" placeholder="KAS-XXXX-XXXX-XXXX-XXXX" />
+        </div>
+        <div>
+          <label>User Name (exact name user logs in with)</label>
+          <input id="nameIn" placeholder="e.g. Dara Sok" />
+        </div>
+        <div>
+          <label>Duration / Plan</label>
+          <select id="planSel">
+            <option value="1w">1 Week (7 days)</option>
+            <option value="1m" selected>1 Month (30 days)</option>
+            <option value="3m">3 Months (90 days)</option>
+            <option value="6m">6 Months (180 days)</option>
+            <option value="lifetime">Lifetime</option>
+          </select>
+        </div>
+        <div>
+          <label>Notes (optional)</label>
+          <input id="notesIn" placeholder="Telegram / Payment ref" />
+        </div>
+      </div>
+      <div class="row">
+        <button class="gold" id="genBtn">⚡ Generate License</button>
+        <button class="primary hidden" id="copyBtn">📋 Copy Name + License</button>
+      </div>
+      <div class="out hidden" id="outBox"></div>
+      <div class="msg" id="genMsg"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <h2 style="margin:0">📜 Issued Licenses</h2>
+        <input id="searchIn" placeholder="Search name or Machine ID..." style="max-width:260px" />
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Name</th><th>Machine ID</th><th>Plan</th><th>Expires</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🔍 Verify License</h2>
+      <div class="grid">
+        <div><label>Name (optional)</label><input id="vName" placeholder="Dara Sok" /></div>
+        <div><label>Machine ID (optional)</label><input class="mono" id="vMid" placeholder="KAS-XXXX-XXXX-XXXX-XXXX" /></div>
+      </div>
+      <div style="margin-top:10px">
+        <label>License Key</label>
+        <textarea class="mono" id="vToken" rows="2" placeholder="KAS1.xxxx.xxxx"></textarea>
+      </div>
+      <div class="row"><button id="verifyBtn">Check Validity</button></div>
+      <div class="msg" id="verifyMsg"></div>
+    </div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const fmtDate = ts => (ts ? new Date(Number(ts)).toLocaleDateString() : 'Lifetime');
+    let lastShareText = '';
+
+    async function api(path, body = null) {
+      const res = await fetch(path, body ? {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      } : { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function copy(text, msgEl) {
+      try {
+        await navigator.clipboard.writeText(text);
+        msgEl.className = 'msg';
+        msgEl.textContent = '✅ Copied to clipboard!';
+      } catch {
+        msgEl.className = 'msg err';
+        msgEl.textContent = 'Copy manually (Ctrl+C).';
+      }
+    }
+
+    function formatShare(l) {
+      return `Name: ${l.userName || l.name}\nPlan: ${l.planLabel}\nExpires: ${fmtDate(l.expiresAt)}\nMachine ID: ${l.machineId}\nLicense: ${l.token}`;
+    }
+
+    async function loadStatus() {
+      const st = await api('/api/status');
+      $('keyPill').textContent = st.hasPrivateKey ? 'Ed25519 Key Ready' : 'Key Missing';
+      $('keyPill').className = st.hasPrivateKey ? 'pill ok' : 'pill warn';
+      $('initCard').classList.toggle('hidden', st.hasPrivateKey);
+      $('genBtn').disabled = !st.hasPrivateKey;
+      $('keyPathText').textContent = `Private Key: ${st.privateKeyPath} | History DB: ${st.dbPath}`;
+    }
+
+    async function loadList() {
+      const q = $('searchIn').value.trim();
+      const { licenses } = await api(q ? `/api/licenses?q=${encodeURIComponent(q)}` : '/api/licenses');
+      const tb = $('tbody');
+      tb.innerHTML = '';
+      for (const l of licenses) {
+        const tr = document.createElement('tr');
+        const c1 = document.createElement('td'); c1.textContent = l.userName;
+        const c2 = document.createElement('td'); c2.className = 'mono'; c2.textContent = l.machineId;
+        const c3 = document.createElement('td'); c3.textContent = l.planLabel;
+        const c4 = document.createElement('td'); c4.textContent = l.expiresAt === null ? 'Lifetime' : `${fmtDate(l.expiresAt)} (${l.daysLeft}d)`;
+        const c5 = document.createElement('td');
+        const b = document.createElement('span'); b.className = `badge ${l.status}`; b.textContent = l.status; c5.appendChild(b);
+        const c6 = document.createElement('td');
+        const row = document.createElement('div'); row.style.display = 'flex'; row.style.gap = '6px';
+        const copyB = document.createElement('button'); copyB.className = 'sm'; copyB.textContent = 'Copy';
+        copyB.onclick = () => copy(formatShare(l), $('genMsg'));
+        const revB = document.createElement('button'); revB.className = 'sm danger'; revB.textContent = l.revoked ? 'Restore' : 'Revoke';
+        revB.onclick = async () => { await api('/api/revoke', { lid: l.lid, revoked: !l.revoked }); loadList(); };
+        const delB = document.createElement('button'); delB.className = 'sm danger'; delB.textContent = 'Delete';
+        delB.onclick = async () => { if (!confirm(`Delete "${l.userName}"?`)) return; await api('/api/delete', { lid: l.lid }); loadList(); };
+        row.append(copyB, revB, delB);
+        c6.appendChild(row);
+        tr.append(c1, c2, c3, c4, c5, c6);
+        tb.appendChild(tr);
+      }
+    }
+
+    $('initKeysBtn').onclick = async () => {
+      await api('/api/init-keys', {});
+      await loadStatus();
+    };
+    $('genBtn').onclick = async () => {
+      $('genMsg').className = 'msg';
+      $('genMsg').textContent = '';
+      try {
+        const res = await api('/api/generate', {
+          machineId: $('midIn').value.trim(),
+          name: $('nameIn').value.trim(),
+          plan: $('planSel').value,
+          notes: $('notesIn').value.trim(),
+        });
+        lastShareText = formatShare(res.license);
+        $('outBox').textContent = lastShareText;
+        $('outBox').classList.remove('hidden');
+        $('copyBtn').classList.remove('hidden');
+        $('genMsg').textContent = `✅ Generated ${res.license.planLabel} license for ${res.license.userName}!`;
+        loadList();
+      } catch (err) {
+        $('genMsg').className = 'msg err';
+        $('genMsg').textContent = err.message;
+      }
+    };
+    $('copyBtn').onclick = () => copy(lastShareText, $('genMsg'));
+    $('searchIn').oninput = loadList;
+    $('verifyBtn').onclick = async () => {
+      try {
+        const res = await api('/api/verify', {
+          token: $('vToken').value.trim(),
+          name: $('vName').value.trim(),
+          machineId: $('vMid').value.trim(),
+        });
+        if (res.ok) {
+          $('verifyMsg').className = 'msg';
+          $('verifyMsg').textContent = `✅ VALID — ${res.license.name} | ${res.license.planLabel} | ${res.license.daysLeft === null ? 'Lifetime' : res.license.daysLeft + ' days left'}`;
+        } else {
+          $('verifyMsg').className = 'msg err';
+          $('verifyMsg').textContent = `❌ INVALID — ${res.error}`;
+        }
+      } catch (err) {
+        $('verifyMsg').className = 'msg err';
+        $('verifyMsg').textContent = err.message;
+      }
+    };
+
+    loadStatus().then(loadList);
+  </script>
+</body>
+</html>
