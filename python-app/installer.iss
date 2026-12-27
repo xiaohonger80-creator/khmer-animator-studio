@@ -21,7 +21,7 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 ArchitecturesInstallIn64BitMode=x64compatible
 
@@ -51,6 +51,26 @@ begin
     RegQueryStringValue(HKLM64, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) or
     RegQueryStringValue(HKLM32, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) or
     RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver);
+end;
+
+procedure CloseRunningStudio();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM KhmerAnimatorStudio.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(700);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  CloseRunningStudio();
+  Result := True;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseRunningStudio();
+  Result := '';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

@@ -148,7 +148,11 @@ async function applyReadyUpdate() {
     }
     return;
   }
-  if (body) body.textContent = '🚀 បានបើកកម្មវិធីដំឡើង Update ហើយ — សូមបិទកម្មវិធីនេះបន្តិចដើម្បីបញ្ចប់ការដំឡើង។';
+  if (body) {
+    body.textContent = j.autoClosing
+      ? '🚀 កំពុងបិទកម្មវិធីនេះ និងបើកកម្មវិធីដំឡើង Update ដោយស្វ័យប្រវត្តិ...'
+      : '🚀 បានបើកកម្មវិធីដំឡើង Update ហើយ — សូមបិទកម្មវិធីនេះបន្តិចដើម្បីបញ្ចប់ការដំឡើង។';
+  }
 }
 
 let dlTimer = null;
