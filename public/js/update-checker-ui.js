@@ -12,7 +12,8 @@ let installed = false;
 let dialog = null;
 let banner = null;
 let dismissedVersion = '';
-const AUTO_RECHECK_MS = 30 * 60 * 1000;
+let autoApplyPending = false;
+const AUTO_RECHECK_MS = 15 * 60 * 1000;
 
 function showUpdateBanner(data, hideLinks) {
   if (!data?.updateAvailable || !data.latestVersion || dismissedVersion === data.latestVersion) return;
@@ -20,28 +21,47 @@ function showUpdateBanner(data, hideLinks) {
     banner = el('div', {
       id: 'kasUpdateBanner',
       role: 'alert',
-      style: 'position:fixed;top:54px;right:14px;z-index:9999;max-width:360px;padding:10px 12px;border-radius:10px;border:1px solid #f59e0b;background:rgba(28,20,12,0.96);color:#fef3c7;box-shadow:0 10px 28px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:8px;font-size:12.5px;line-height:1.45;',
+      style: 'position:fixed;top:54px;right:14px;z-index:9999;max-width:390px;padding:12px 14px;border-radius:12px;border:1.5px solid #f59e0b;background:rgba(28,20,12,0.97);color:#fef3c7;box-shadow:0 12px 34px rgba(0,0,0,0.55);display:flex;flex-direction:column;gap:9px;font-size:12.5px;line-height:1.5;',
     });
     document.body.append(banner);
   }
+  const canAuto = Boolean(data.canAutoUpdate || data.hasInstaller);
   const msg = el('div', {
-    textContent: hideLinks
-      ? `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion}) — សូមទាក់ទង Admin ដើម្បី Update។`
-      : `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion})`,
+    textContent: canAuto
+      ? `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion})\nចុច «Update ឥឡូវនេះ» ដើម្បីទាញយក & ដំឡើងស្វ័យប្រវត្តិ។`
+      : (hideLinks
+          ? `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion}) — សូមទាក់ទង Admin ដើម្បី Update។`
+          : `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion})`),
+    style: 'white-space:pre-line;',
   });
-  const row = el('div', { style: 'display:flex;gap:8px;justify-content:flex-end;' });
+  const row = el('div', { style: 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;' });
+  if (canAuto) {
+    row.append(el('button', {
+      type: 'button',
+      className: 'kas-primary-btn',
+      textContent: '⚡ Update ឥឡូវនេះ',
+      style: 'padding:5px 12px;font-size:12px;background:#f59e0b;border-color:#fbbf24;color:#111827;font-weight:700;',
+      onclick: () => {
+        if (banner) banner.hidden = true;
+        ensureDialog();
+        if (!dialog.open) dialog.showModal();
+        autoApplyPending = true;
+        startInAppDownload();
+      },
+    }));
+  }
   const btnInfo = el('button', {
     type: 'button',
-    className: 'kas-primary-btn',
+    className: 'kas-cg-btn-sm',
     textContent: 'មើលព័ត៌មាន',
-    style: 'padding:4px 10px;font-size:12px;',
+    style: 'padding:5px 10px;font-size:12px;',
     onclick: () => runCheck(true, true),
   });
   const btnClose = el('button', {
     type: 'button',
     className: 'kas-cg-btn-sm',
     textContent: 'បិទ',
-    style: 'padding:4px 10px;font-size:12px;',
+    style: 'padding:5px 10px;font-size:12px;',
     onclick: () => {
       dismissedVersion = data.latestVersion;
       if (banner) banner.hidden = true;
@@ -54,7 +74,8 @@ function showUpdateBanner(data, hideLinks) {
 
 function openExternal(url) {
   if (!url || !/^https?:\/\//i.test(url)) return;
-  if (window.pywebview?.api?.openExternal) return window.pywebview.api.openExternal(url);
+  const api = window.pywebview?.api || window.parent?.pywebview?.api;
+  if (api?.openExternal) return api.openExternal(url);
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
@@ -84,30 +105,50 @@ function ensureDialog() {
     id: 'kasUpdateDlBtn',
     type: 'button',
     className: 'kas-primary-btn',
-    textContent: '⬇️ ទាញយក & ផ្ទៀងផ្ទាត់',
+    textContent: '⚡ Update ឥឡូវនេះ',
+    style: 'background:#f59e0b;border-color:#fbbf24;color:#111827;font-weight:700;',
     hidden: true,
-    onclick: () => startInAppDownload(),
+    onclick: () => {
+      autoApplyPending = true;
+      startInAppDownload();
+    },
   });
   const btnInstall = el('button', {
     id: 'kasUpdateInstallBtn',
     type: 'button',
     className: 'kas-primary-btn',
-    textContent: '🚀 ដំឡើង Update (SHA-256 OK)',
+    textContent: '🚀 ដំឡើង & បើកឡើងវិញ',
     hidden: true,
-    onclick: async () => {
-      const r = await fetch('/api/updates/install', { method: 'POST' });
-      const j = await r.json().catch(() => ({}));
-      if ($('kasUpdateBody')) {
-        $('kasUpdateBody').textContent = j.ok
-          ? '🚀 បានបើកកម្មវិធីដំឡើង Update ហើយ — សូមបិទកម្មវិធីនេះបន្តិចដើម្បីបញ្ចប់ការដំឡើង។'
-          : `⚠ ${j.error || 'មិនអាចបើកកម្មវិធីដំឡើងបានទេ'}`;
-      }
-    },
+    onclick: () => applyReadyUpdate(),
   });
   actions.append(btnRefresh, btnDownload, btnInstall, btnOpen);
   dialog.append(head, body, actions);
   document.body.append(dialog);
   return dialog;
+}
+
+async function applyReadyUpdate() {
+  const instBtn = $('kasUpdateInstallBtn');
+  if (instBtn) instBtn.disabled = true;
+  const r = await fetch('/api/updates/install', { method: 'POST' });
+  const j = await r.json().catch(() => ({}));
+  const body = $('kasUpdateBody');
+  if (!r.ok || !j.ok) {
+    if (body) body.textContent = `⚠ ${j.error || 'មិនអាចដំឡើង Update បានទេ'}`;
+    if (instBtn) instBtn.disabled = false;
+    return;
+  }
+  if (j.mode === 'in-place' && j.relaunch) {
+    if (body) body.textContent = `🚀 កំពុងបើកកម្មវិធីឡើងវិញទៅកំណែ v${j.version}...`;
+    const api = window.pywebview?.api || window.parent?.pywebview?.api;
+    if (api?.restartApp) {
+      setTimeout(() => { api.restartApp(); }, 450);
+    } else if (body) {
+      body.textContent = `✅ បានត្រៀម Update v${j.version} រួចរាល់! សូមបិទ ហើយបើកកម្មវិធីឡើងវិញដើម្បីប្រើកំណែថ្មី។`;
+    }
+    return;
+  }
+  if (body) body.textContent = '🚀 បានបើកកម្មវិធីដំឡើង Update ហើយ — សូមបិទកម្មវិធីនេះបន្តិចដើម្បីបញ្ចប់ការដំឡើង។';
 }
 
 let dlTimer = null;
@@ -118,20 +159,33 @@ async function pollDownloadStatus() {
     const body = $('kasUpdateBody');
     const dlBtn = $('kasUpdateDlBtn');
     const instBtn = $('kasUpdateInstallBtn');
-    if (st.status === 'downloading') {
+    if (st.status === 'downloading' || st.status === 'extracting') {
       const pct = Math.round((st.progress || 0) * 100);
-      if (body) body.textContent = `⏳ កំពុងទាញយកកំណែថ្មី v${st.version}... (${pct}%)\nកំពុងរៀបចំផ្ទៀងផ្ទាត់ SHA-256 ដោយសុវត្ថិភាព`;
+      if (body) {
+        body.textContent = st.status === 'extracting'
+          ? `📦 កំពុងរៀបចំដំឡើងកំណែ v${st.version}... (${pct}%)\n(ទិន្នន័យ & License របស់អ្នកត្រូវបានរក្សាទុក)`
+          : `⏳ កំពុងទាញយកកំណែថ្មី v${st.version}... (${pct}%)\nសូមរង់ចាំបន្តិច កម្មវិធីនឹង Update ដោយស្វ័យប្រវត្តិ។`;
+      }
       if (dlBtn) dlBtn.disabled = true;
       return;
     }
     if (dlTimer) { clearInterval(dlTimer); dlTimer = null; }
     if (dlBtn) dlBtn.disabled = false;
     if (st.status === 'verified' && st.readyToInstall) {
-      if (body) body.textContent = `✅ ទាញយក & ផ្ទៀងផ្ទាត់ SHA-256 រួចរាល់ (v${st.version})!\nចុច «🚀 ដំឡើង Update» ដើម្បីចាប់ផ្តើមដំឡើង។`;
+      if (body) {
+        body.textContent = st.mode === 'in-place'
+          ? `✅ រៀបចំកំណែថ្មី v${st.version} រួចរាល់!\nចុច «🚀 ដំឡើង & បើកឡើងវិញ» ដើម្បីចូលកំណែថ្មី។`
+          : `✅ ទាញយក & ផ្ទៀងផ្ទាត់ SHA-256 រួចរាល់ (v${st.version})!\nចុច «🚀 ដំឡើង & បើកឡើងវិញ» ដើម្បីដំឡើង។`;
+      }
       if (dlBtn) dlBtn.hidden = true;
       if (instBtn) instBtn.hidden = false;
+      if (autoApplyPending) {
+        autoApplyPending = false;
+        applyReadyUpdate();
+      }
     } else if (st.status === 'error') {
-      if (body) body.textContent = `⚠ ទាញយកបរាជ័យ៖ ${st.error || 'error'}`;
+      autoApplyPending = false;
+      if (body) body.textContent = `⚠ Update បរាជ័យ៖ ${st.error || 'error'}`;
     }
   } catch { /* ignore */ }
 }
@@ -139,15 +193,17 @@ async function pollDownloadStatus() {
 async function startInAppDownload() {
   const dlBtn = $('kasUpdateDlBtn');
   if (dlBtn) dlBtn.disabled = true;
+  if ($('kasUpdateBody')) $('kasUpdateBody').textContent = '⏳ កំពុងចាប់ផ្តើមទាញយកកំណែថ្មី...';
   const r = await fetch('/api/updates/download', { method: 'POST' });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
+    autoApplyPending = false;
     if ($('kasUpdateBody')) $('kasUpdateBody').textContent = `⚠ ${j.error || 'មិនអាចទាញយកបានទេ'}`;
     if (dlBtn) dlBtn.disabled = false;
     return;
   }
   if (dlTimer) clearInterval(dlTimer);
-  dlTimer = setInterval(pollDownloadStatus, 800);
+  dlTimer = setInterval(pollDownloadStatus, 650);
   pollDownloadStatus();
 }
 
@@ -183,23 +239,24 @@ async function runCheck(force = false, showModal = false) {
     if (dlBtn) dlBtn.hidden = true;
     if (instBtn) instBtn.hidden = true;
     if (data.ok && data.updateAvailable) {
+      const canAuto = Boolean(data.canAutoUpdate || data.hasInstaller);
       if (hideLinks) {
-        body.textContent = data.hasInstaller
-          ? `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}\n\nចុច «ទាញយក & ផ្ទៀងផ្ទាត់» ដើម្បី Update ដោយសុវត្ថិភាព (SHA-256)។`
+        body.textContent = canAuto
+          ? `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}\n\nចុច «⚡ Update ឥឡូវនេះ» ដើម្បីទាញយក និងដំឡើងទៅកំណែថ្មីដោយស្វ័យប្រវត្តិ (License & ទិន្នន័យត្រូវបានរក្សាទុកទាំងស្រុង)។`
           : `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}\n\nសូមទាក់ទង Admin ដើម្បីទទួលកំណែ Update ថ្មី។`;
         openBtn.hidden = true;
-        if (dlBtn) dlBtn.hidden = !data.hasInstaller;
+        if (dlBtn) dlBtn.hidden = !canAuto;
       } else {
         const lines = [
           `✨ មានកំណែថ្មី: v${data.latestVersion} (បច្ចុប្បន្ន: v${data.currentVersion})`,
           data.notes ? `\n${data.notes}` : '',
           '\n• Web: update-web.bat / update-web.sh',
-          '• Python App: download installer from Releases',
+          '• Python App: ចុច «Update ឥឡូវនេះ» ឬទាញយក Installer',
         ];
         body.textContent = lines.filter(Boolean).join('\n');
         openBtn.hidden = !data.releaseUrl;
         openBtn.onclick = () => openExternal(data.releaseUrl);
-        if (dlBtn) dlBtn.hidden = !data.hasInstaller;
+        if (dlBtn) dlBtn.hidden = !canAuto;
       }
     } else if (data.ok) {
       body.textContent = `✅ អ្នកកំពុងប្រើកំណែថ្មីបំផុត (v${data.currentVersion})!`;
@@ -249,6 +306,6 @@ export function initUpdateCheckerUi() {
     })
     .catch(() => {});
 
-  setTimeout(() => { runCheck(false, false).catch(() => {}); }, 5000);
+  setTimeout(() => { runCheck(false, false).catch(() => {}); }, 2500);
   setInterval(() => { runCheck(true, false).catch(() => {}); }, AUTO_RECHECK_MS);
 }

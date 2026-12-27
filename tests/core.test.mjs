@@ -10,7 +10,7 @@ import { inferEmotionFromText, stripEmotionTagsAndExtractProsody } from '../lib/
 import { normalizeKhmerForTts } from '../lib/khmer-tts-normalizer.js';
 import { computeGeminiCacheKey } from '../lib/gemini-tts.js';
 import { buildHfAuthHeaders, isAllowedHfUrl, parseGradioSse, prepareVoxCpmText, resolveVoxCpmVoiceDesc, sanitizeHfToken, VOXCPM_VOICE_DESCS } from '../lib/voxcpm-tts.js';
-import { compareSemver, formatPackageVersionPayload, formatReleasePayload, handleUpdatesApi, parseSha256Sums, readAppVersion, verifyFileSha256 } from '../lib/updater.js';
+import { compareSemver, formatPackageVersionPayload, formatReleasePayload, handleUpdatesApi, parseSha256Sums, readAppVersion, stageExtractedRepoToAppServer, verifyFileSha256 } from '../lib/updater.js';
 import { decryptSecret, encryptSecret, isEncryptedSecret, resetSecretKeyCacheForTests } from '../lib/secret-box.js';
 import { runWithRequestCtx, scopedKvKey } from '../lib/request-ctx.js';
 import { healthPayload } from '../lib/perf-scale.js';
@@ -190,6 +190,27 @@ test('secret-box encrypts at rest, request-ctx isolates multi-user KV keys, pars
     const sums = `${'a'.repeat(64)} *Khmer-Animator-Studio-Python-Setup-1.0.2.exe\n`;
     assert.equal(parseSha256Sums(sums, 'Khmer-Animator-Studio-Python-Setup-1.0.2.exe'), 'a'.repeat(64));
     assert.equal(parseSha256Sums(sums, 'other.exe'), '');
+
+    // Verify in-place updater staging allowlist skips private keys/admin folders and keeps public key
+    const fakeRepo = path.join(tmpDir, 'fake-repo');
+    const curApp = path.join(tmpDir, 'cur-app');
+    const staged = path.join(tmpDir, 'staged');
+    fs.mkdirSync(path.join(fakeRepo, 'lib'), { recursive: true });
+    fs.mkdirSync(path.join(fakeRepo, 'public'), { recursive: true });
+    fs.mkdirSync(path.join(fakeRepo, 'admin-keys'), { recursive: true });
+    fs.mkdirSync(path.join(curApp, 'lib', 'keys'), { recursive: true });
+    fs.writeFileSync(path.join(fakeRepo, 'package.json'), JSON.stringify({ version: '1.0.9' }));
+    fs.writeFileSync(path.join(fakeRepo, 'server.js'), '// srv');
+    fs.writeFileSync(path.join(fakeRepo, 'public', 'index.html'), '<h1>ok</h1>');
+    fs.writeFileSync(path.join(fakeRepo, 'lib', 'ed25519-private.pem'), 'SECRET');
+    fs.writeFileSync(path.join(fakeRepo, 'admin-keys', 'k.pem'), 'SECRET');
+    fs.writeFileSync(path.join(curApp, 'lib', 'keys', 'license-public.pem'), 'PUB');
+    const ver = stageExtractedRepoToAppServer(fakeRepo, staged, curApp);
+    assert.equal(ver, '1.0.9');
+    assert.equal(fs.existsSync(path.join(staged, 'server.js')), true);
+    assert.equal(fs.existsSync(path.join(staged, 'lib', 'keys', 'license-public.pem')), true);
+    assert.equal(fs.existsSync(path.join(staged, 'lib', 'ed25519-private.pem')), false);
+    assert.equal(fs.existsSync(path.join(staged, 'admin-keys')), false);
 
     const hp = healthPayload();
     assert.equal(typeof hp.queues.voxcpm.limit, 'number');

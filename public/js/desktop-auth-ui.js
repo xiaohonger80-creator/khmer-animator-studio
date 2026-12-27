@@ -153,7 +153,11 @@ function mountHeaderControls(user) {
     title: 'ចាកចេញ',
     onclick: async () => {
       await fetch('/api/desktop-auth/logout', { method: 'POST' }).catch(() => {});
-      location.reload();
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'kas:desktop-logout' }, location.origin);
+      } else {
+        location.reload();
+      }
     },
   });
   top.prepend(userChip);

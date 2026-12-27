@@ -74,18 +74,52 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def apply_staged_update(data_dir: Path) -> None:
+    """Atomically activate a downloaded in-place app-server update before backend starts."""
+    ready_file = data_dir / "staged-ready.json"
+    staged_dir = data_dir / "staged-app-server"
+    override_dir = data_dir / "app-server-override"
+    prev_dir = data_dir / "app-server-prev"
+    if not ready_file.is_file() or not (staged_dir / "server.js").is_file() or not (staged_dir / "public" / "index.html").is_file():
+        return
+    try:
+        if prev_dir.exists():
+            shutil.rmtree(prev_dir, ignore_errors=True)
+        if override_dir.exists():
+            override_dir.rename(prev_dir)
+        staged_dir.rename(override_dir)
+        ready_file.unlink(missing_ok=True)
+    except Exception:
+        # Roll back gracefully if rename failed
+        if not override_dir.exists() and prev_dir.exists():
+            try:
+                prev_dir.rename(override_dir)
+            except Exception:
+                pass
+
+
 def get_app_root() -> Path:
-    """Resolve the khmer-animator-studio root directory (dev or packaged --onedir)."""
+    """Resolve the khmer-animator-studio root directory (dev, packaged --onedir, or newer staged override)."""
     env_root = os.environ.get("KAS_APP_ROOT", "").strip()
     if env_root:
         return Path(env_root).resolve()
     if is_frozen():
         exe_dir = Path(sys.executable).resolve().parent
-        # Inno Setup / PyInstaller layout: app-server alongside exe or inside _internal
+        bundled: Path | None = None
         for candidate in (exe_dir / "app-server", exe_dir / "_internal" / "app-server", exe_dir.parent):
             if (candidate / "server.js").is_file():
-                return candidate.resolve()
-        return exe_dir
+                bundled = candidate.resolve()
+                break
+        override_dir = get_data_dir() / "app-server-override"
+        if (override_dir / "server.js").is_file() and (override_dir / "public" / "index.html").is_file():
+            try:
+                bundled_ver = read_app_version(bundled) if bundled else "0.0.0"
+                override_ver = read_app_version(override_dir)
+                if parse_semver(override_ver) >= parse_semver(bundled_ver):
+                    return override_dir.resolve()
+            except Exception:
+                pass
+        return bundled if bundled is not None else exe_dir
     return Path(__file__).resolve().parent.parent
 
 
@@ -174,9 +208,12 @@ def find_free_loopback_port(preferred: int = 4173) -> int:
 
 
 def find_node_binary(app_root: Path) -> str | None:
-    bundled = app_root.parent / "node" / ("node.exe" if sys.platform == "win32" else "node")
-    if bundled.is_file():
-        return str(bundled)
+    candidates = [app_root.parent / "node" / ("node.exe" if sys.platform == "win32" else "node")]
+    if is_frozen():
+        candidates.append(Path(sys.executable).resolve().parent / "node" / ("node.exe" if sys.platform == "win32" else "node"))
+    for bundled in candidates:
+        if bundled.is_file():
+            return str(bundled)
     found = shutil.which("node")
     if found:
         return found
@@ -482,7 +519,7 @@ def _show_native_error(title: str, message: str) -> None:
     print(f"{title}: {message}", file=sys.stderr)
 
 
-def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root: Path | None = None, on_window: Any = None, on_closed: Any = None) -> tuple[bool, str]:
+def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root: Path | None = None, on_window: Any = None, on_closed: Any = None, on_restart: Any = None) -> tuple[bool, str]:
     try:
         import webview  # type: ignore[import-not-found]
     except Exception as exc:
@@ -529,6 +566,12 @@ def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root:
                 and "github.com" not in target_url.lower()
             ):
                 webbrowser.open(target_url)
+
+        def restartApp(self) -> bool:
+            if on_restart:
+                on_restart()
+                return True
+            return False
 
     try:
         storage_dir = data_dir / "webview-profile"
@@ -596,6 +639,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-window", action="store_true")
     args = parser.parse_args(argv)
 
+    data_dir = get_data_dir()
+    if not args.smoke_test and not args.check_updates:
+        apply_staged_update(data_dir)
     app_root = Path(args.app_root).resolve() if args.app_root else get_app_root()
     version = read_app_version(app_root)
     hw = detect_hardware_profile(args.profile)
@@ -632,7 +678,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    data_dir = get_data_dir()
     lock = SingleInstanceLock(data_dir / "desktop.lock")
     if not lock.acquire():
         if not _focus_existing_window("Khmer Animator AI Studio"):
@@ -664,6 +709,17 @@ def main(argv: list[str] | None = None) -> int:
                 pass
         _focus_existing_window("Khmer Animator AI Studio")
 
+    def _request_restart() -> None:
+        relaunch_flag["yes"] = True
+        win = win_holder.get("win")
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception:
+                pass
+        stop_event.set()
+
+    relaunch_flag: dict[str, bool] = {"yes": False}
     _start_optional_tray(mgr, version, stop_event.set, _show_window)
 
     try:
@@ -676,14 +732,17 @@ def main(argv: list[str] | None = None) -> int:
             while not stop_event.is_set():
                 stop_event.wait(0.5)
         else:
+            shell_path = app_root / "public" / "desktop-shell.html"
+            window_url = f"{target_url}/desktop-shell.html" if shell_path.is_file() else target_url
             ok, err_msg = _run_pywebview(
-                target_url,
+                window_url,
                 f"Khmer Animator AI Studio v{version}",
                 version,
                 data_dir,
                 app_root=app_root,
                 on_window=lambda w: win_holder.__setitem__("win", w),
                 on_closed=stop_event.set,
+                on_restart=_request_restart,
             )
             if not ok:
                 _show_native_error(
@@ -697,6 +756,12 @@ def main(argv: list[str] | None = None) -> int:
         stop_event.set()
         mgr.stop()
         lock.release()
+    if relaunch_flag["yes"]:
+        try:
+            cmd = [sys.executable] if is_frozen() else [sys.executable, str(Path(__file__).resolve())]
+            subprocess.Popen(cmd, cwd=str(Path(sys.executable).resolve().parent if is_frozen() else app_root))
+        except Exception:
+            pass
     return 0
 
 

@@ -95,7 +95,12 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: web-archive
+          path: artifacts/web-archive
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-windows
+          path: artifacts/python-windows
       - name: Generate unified latest.json and SHA256SUMS.txt
         run: |
           VER="${GITHUB_REF_NAME#v}"
