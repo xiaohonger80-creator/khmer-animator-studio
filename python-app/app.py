@@ -744,6 +744,7 @@ def _run_pywebview(
     on_window: Any = None,
     on_closed: Any = None,
     on_restart: Any = None,
+    on_install_update: Any = None,
     on_notify: Any = None,
     boot_target_loader: Any = None,
     win_ctl: dict[str, Any] | None = None,
@@ -823,6 +824,20 @@ def _run_pywebview(
             win_ref["allow_close"] = True
             if on_restart:
                 on_restart()
+                return True
+            return False
+
+        def installUpdateAndQuit(self, file_name: str) -> bool:
+            updates_dir = (data_dir / "updates").resolve()
+            safe_name = Path(str(file_name or "")).name
+            if not safe_name.lower().endswith(".exe"):
+                return False
+            target = (updates_dir / safe_name).resolve()
+            if target.parent != updates_dir or not target.is_file():
+                return False
+            win_ref["allow_close"] = True
+            if on_install_update:
+                on_install_update(str(target))
                 return True
             return False
 
@@ -1042,6 +1057,7 @@ def main(argv: list[str] | None = None) -> int:
     win_holder: dict[str, Any] = {"win": None}
     win_ctl: dict[str, Any] = {"is_closing": stop_event.is_set}
     relaunch_flag: dict[str, bool] = {"yes": False}
+    pending_installer: dict[str, str] = {"path": ""}
 
     if not find_node_binary(app_root):
         lock.release()
@@ -1082,6 +1098,10 @@ def main(argv: list[str] | None = None) -> int:
 
     def _request_restart() -> None:
         relaunch_flag["yes"] = True
+        _destroy_window_cleanly(force=True)
+
+    def _request_install_update(installer_path: str) -> None:
+        pending_installer["path"] = installer_path
         _destroy_window_cleanly(force=True)
 
     tray_ref = _start_optional_tray(mgr, version, _request_quit, _show_window)
@@ -1145,6 +1165,7 @@ def main(argv: list[str] | None = None) -> int:
                 on_window=lambda w: win_holder.__setitem__("win", w),
                 on_closed=stop_event.set,
                 on_restart=_request_restart,
+                on_install_update=_request_install_update,
                 on_notify=_notify_user,
                 boot_target_loader=_boot_backend_and_url,
                 win_ctl=win_ctl,
@@ -1170,7 +1191,22 @@ def main(argv: list[str] | None = None) -> int:
                 pass
         mgr.stop()
         lock.release()
-    if relaunch_flag["yes"]:
+    if pending_installer["path"]:
+        try:
+            exe_path = Path(pending_installer["path"])
+            if exe_path.is_file():
+                flags = 0
+                if sys.platform == "win32":
+                    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+                subprocess.Popen(
+                    [str(exe_path), "/SILENT", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS"],
+                    cwd=str(exe_path.parent),
+                    close_fds=True,
+                    creationflags=flags,
+                )
+        except Exception:
+            pass
+    elif relaunch_flag["yes"]:
         try:
             cmd = [sys.executable, "--wait-lock"] if is_frozen() else [sys.executable, str(Path(__file__).resolve()), "--wait-lock"]
             flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0

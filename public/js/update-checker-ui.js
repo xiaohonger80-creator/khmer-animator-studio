@@ -130,7 +130,13 @@ function ensureDialog() {
 async function applyReadyUpdate() {
   const instBtn = $('kasUpdateInstallBtn');
   if (instBtn) instBtn.disabled = true;
-  const r = await fetch('/api/updates/install', { method: 'POST' });
+  const api = window.pywebview?.api || window.parent?.pywebview?.api;
+  const hasNativeInstall = Boolean(api && typeof api.installUpdateAndQuit === 'function');
+  const r = await fetch('/api/updates/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preferNativeBridge: hasNativeInstall }),
+  });
   const j = await r.json().catch(() => ({}));
   const body = $('kasUpdateBody');
   if (!r.ok || !j.ok) {
@@ -140,7 +146,6 @@ async function applyReadyUpdate() {
   }
   if (j.mode === 'in-place' && j.relaunch) {
     if (body) body.textContent = `🚀 កំពុងបើកកម្មវិធីឡើងវិញទៅកំណែ v${j.version}...`;
-    const api = window.pywebview?.api || window.parent?.pywebview?.api;
     if (api?.restartApp) {
       setTimeout(() => { api.restartApp(); }, 450);
     } else if (body) {
@@ -148,10 +153,27 @@ async function applyReadyUpdate() {
     }
     return;
   }
+  if (j.useNativeBridge && hasNativeInstall && j.fileName) {
+    if (body) body.textContent = '🚀 កំពុងបិទកម្មវិធីនេះ និងដំឡើងកំណែថ្មីដោយស្វ័យប្រវត្តិ...';
+    const ok = await Promise.resolve(api.installUpdateAndQuit(j.fileName)).catch(() => false);
+    if (!ok) {
+      if (body) body.textContent = '⚠ មិនអាចបើកកម្មវិធីដំឡើង Update បានទេ។ សូមសាកម្តងទៀត។';
+      if (instBtn) instBtn.disabled = false;
+    }
+    return;
+  }
   if (body) {
     body.textContent = j.autoClosing
       ? '🚀 កំពុងបិទកម្មវិធីនេះ និងបើកកម្មវិធីដំឡើង Update ដោយស្វ័យប្រវត្តិ...'
       : '🚀 បានបើកកម្មវិធីដំឡើង Update ហើយ — សូមបិទកម្មវិធីនេះបន្តិចដើម្បីបញ្ចប់ការដំឡើង។';
+  }
+  if (j.autoClosing) {
+    setTimeout(() => {
+      if ($('kasUpdateBody')) {
+        $('kasUpdateBody').textContent = '⏳ បើផ្ទាំងនេះមិនទាន់បិទដោយស្វ័យប្រវត្តិទេ សូមចុច X បិទកម្មវិធីម្តង ឬទាក់ទង Admin។';
+      }
+      if (instBtn) instBtn.disabled = false;
+    }, 12000);
   }
 }
 
