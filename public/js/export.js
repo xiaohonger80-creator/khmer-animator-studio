@@ -1,19 +1,32 @@
-// Frame-exact MP4 export with WebCodecs. Runs faster than real time and keeps working in a background tab.
-import { Muxer, ArrayBufferTarget } from '/vendor/mp4-muxer.mjs';
-import { Stage, FULL } from './stage.js';
+// Frame-exact MP4 export with WebCodecs.
+// Optimized for long videos on Desktop WebView2:
+//   - Direct-to-disk StreamTarget (`chunked: true`, 4 MB chunks) keeps JS RAM flat (~25 MB even on 1-hour videos)
+//   - Higher hardware encoder queue depth (16) + 720p Fast mode (2.25x fewer pixels)
+//   - Strict GPU/Canvas disposal in finally {} so the preview never turns black or runs out of VRAM
+import { Muxer, ArrayBufferTarget, StreamTarget } from '/vendor/mp4-muxer.mjs';
+import { Stage, FULL, SIZES } from './stage.js';
 import { RATE } from './audio.js';
+import { unregisterStage } from './perf-tabs.js';
 
 const tick = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 const FPS = 30;
+const STREAM_CHUNK_BYTES = 4 * 1024 * 1024;
+const MAX_PENDING_UPLOAD_BYTES = 24 * 1024 * 1024;
 
-async function pickVideo(width, height) {
+async function pickVideo(width, height, bitrate) {
   if (typeof VideoEncoder === 'undefined') return null;
-  for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028']) {
-    const cfg = { codec, width, height, bitrate: 5_500_000, framerate: FPS, hardwareAcceleration, avc: { format: 'avc' } };
-    if ((await VideoEncoder.isConfigSupported(cfg).catch(() => null))?.supported) return cfg;
+  const codecs = width <= 1280 && height <= 1280
+    ? ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']
+    : ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
+  for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
+    for (const codec of codecs) {
+      const cfg = { codec, width, height, bitrate, framerate: FPS, hardwareAcceleration, avc: { format: 'avc' } };
+      if ((await VideoEncoder.isConfigSupported(cfg).catch(() => null))?.supported) return cfg;
+    }
   }
   return null;
 }
+
 async function pickAudio() {
   if (typeof AudioEncoder === 'undefined') return null;
   for (const [codec, name] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
@@ -23,7 +36,16 @@ async function pickAudio() {
   return null;
 }
 
-export async function exportMp4({ tl, audio, ratio, subs, onProgress, cancelled }) {
+function resolveExportSize(ratio, quality = '1080p') {
+  if (quality === '720p') {
+    const [w, h] = SIZES[ratio] || SIZES['16:9'];
+    return { width: w, height: h, bitrate: 3_200_000 };
+  }
+  const [w, h] = FULL[ratio] || FULL['16:9'];
+  return { width: w, height: h, bitrate: 5_500_000 };
+}
+
+export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', streamSave = null, onProgress, cancelled }) {
   // Fast non-blocking disk space pre-check (fails open if endpoint unreachable)
   try {
     const ctrl = new AbortController();
@@ -38,48 +60,184 @@ export async function exportMp4({ tl, audio, ratio, subs, onProgress, cancelled 
     }
   } catch { /* fail open */ }
 
-  const [width, height] = FULL[ratio], v = await pickVideo(width, height), a = await pickAudio();
+  const { width, height, bitrate } = resolveExportSize(ratio, quality);
+  const [v, a] = await Promise.all([pickVideo(width, height, bitrate), pickAudio()]);
   if (!v || !a) throw new Error('កម្មវិធីអ៊ីនធឺណិតនេះមិនអាច Export MP4 បានទេ។ សូមបើក Studio ក្នុង Chrome ឬ Edge ជំនាន់ថ្មី។');
-  const canvas = document.createElement('canvas'), stage = new Stage(canvas); stage.setSize(ratio, width);
+
+  // Optional direct-to-disk streaming target (eliminates giant JS ArrayBuffer growth on long videos)
+  let streamSid = '';
+  let streamFinished = false;
+  let streamErr = null;
+  let pendingBytes = 0;
+  let writeChain = Promise.resolve();
+  let useStream = false;
+  const sHeaders = streamSave?.headers || {};
+
+  if (streamSave?.name && typeof StreamTarget === 'function') {
+    try {
+      const sr = await fetch('/api/export-stream/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...sHeaders },
+        body: JSON.stringify({ name: streamSave.name, ext: 'mp4', mime: 'video/mp4' }),
+      });
+      if (sr.ok) {
+        const sj = await sr.json();
+        if (sj?.sid) {
+          streamSid = sj.sid;
+          useStream = true;
+        }
+      }
+    } catch { /* fall back cleanly to in-memory Blob target */ }
+  }
+
+  const canvas = document.createElement('canvas');
+  const stage = new Stage(canvas);
+  stage.exportMode = true;
+  stage.setSize(ratio, width);
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-  const target = new ArrayBufferTarget();
-  const muxer = new Muxer({ target, fastStart: 'in-memory', video: { codec: 'avc', width, height, frameRate: FPS }, audio: { codec: a.name, numberOfChannels: 2, sampleRate: RATE } });
-  let failed = null; const error = e => { failed ||= e; };
-  const ve = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error }), ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error });
+
+  const arrayTarget = useStream ? null : new ArrayBufferTarget();
+  const target = useStream
+    ? new StreamTarget({
+        chunked: true,
+        chunkSize: STREAM_CHUNK_BYTES,
+        onData(data, position) {
+          // Copy synchronously because mp4-muxer may reuse its internal chunk buffer
+          const chunkCopy = data.slice();
+          pendingBytes += chunkCopy.byteLength;
+          writeChain = writeChain.then(async () => {
+            if (streamErr) return;
+            const wr = await fetch(`/api/export-stream/${streamSid}?pos=${position}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/octet-stream', ...sHeaders },
+              body: chunkCopy,
+            });
+            if (!wr.ok) {
+              const ej = await wr.json().catch(() => ({}));
+              throw new Error(ej.error || `Stream write HTTP ${wr.status}`);
+            }
+          }).catch(e => {
+            streamErr ||= e;
+          }).finally(() => {
+            pendingBytes = Math.max(0, pendingBytes - chunkCopy.byteLength);
+          });
+        },
+      })
+    : arrayTarget;
+
+  const muxer = new Muxer({
+    target,
+    fastStart: useStream ? false : 'in-memory',
+    video: { codec: 'avc', width, height, frameRate: FPS },
+    audio: { codec: a.name, numberOfChannels: 2, sampleRate: RATE },
+  });
+
+  let failed = null;
+  const error = e => { failed ||= e; };
+  const ve = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error });
+  const ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error });
+  const isHw = v.hardwareAcceleration === 'prefer-hardware';
+  const maxQueue = isHw ? 16 : 8;
+
   if (typeof window !== 'undefined') { window.__KAS_BUSY_EXPORT__ = true; window.__KAS_EXPORT_PCT__ = 0; }
   try {
-    ve.configure(v); ae.configure(a.cfg);
-    const total = Math.floor(tl.dur * FPS), L = audio.getChannelData(0), R = audio.getChannelData(1), len = Math.min(L.length, Math.round(total / FPS * RATE)), chunk = RATE;
+    ve.configure(v);
+    ae.configure(a.cfg);
+    const total = Math.max(1, Math.floor(tl.dur * FPS));
+    const L = audio.getChannelData(0);
+    const R = audio.getChannelData(1);
+    const len = Math.min(L.length, Math.round(total / FPS * RATE));
+    const chunk = RATE;
+    const reusablePcm = new Float32Array(chunk * 2);
     let pos = 0;
+    let lastProgressAt = 0;
+
     for (let i = 0; i < total; i++) {
       if (cancelled()) return null;
       if (failed) throw failed;
-      // keep sound slightly ahead of picture so the file stays interleaved
-      while (pos < len && pos / RATE <= i / FPS + .5) {
-        const n = Math.min(chunk, len - pos), data = new Float32Array(n * 2); data.set(L.subarray(pos, pos + n)); data.set(R.subarray(pos, pos + n), n);
-        const ad = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(pos / RATE * 1e6), data }); ae.encode(ad); ad.close(); pos += n;
+      if (streamErr) throw streamErr;
+
+      // Keep audio slightly ahead of video so the MP4 stays interleaved
+      while (pos < len && pos / RATE <= i / FPS + 0.5) {
+        const n = Math.min(chunk, len - pos);
+        const data = n === chunk ? reusablePcm : new Float32Array(n * 2);
+        data.set(L.subarray(pos, pos + n), 0);
+        data.set(R.subarray(pos, pos + n), n);
+        const ad = new AudioData({
+          format: 'f32-planar',
+          sampleRate: RATE,
+          numberOfFrames: n,
+          numberOfChannels: 2,
+          timestamp: Math.round(pos / RATE * 1e6),
+          data,
+        });
+        ae.encode(ad);
+        ad.close();
+        pos += n;
       }
+
       stage.draw(tl, i / FPS, { subs });
       const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
-      ve.encode(frame, { keyFrame: i % 60 === 0 }); frame.close();
-      while (ve.encodeQueueSize > 6 && !failed && !cancelled()) await tick();
-      if (i % 6 === 0) {
-        const pct = i / total;
+      ve.encode(frame, { keyFrame: i % 60 === 0 });
+      frame.close();
+
+      // Bounded upload backpressure keeps JS memory flat even on 60+ minute videos
+      if (useStream && pendingBytes >= MAX_PENDING_UPLOAD_BYTES) {
+        await writeChain;
+        if (streamErr) throw streamErr;
+      }
+      while (ve.encodeQueueSize > maxQueue && !failed && !streamErr && !cancelled()) {
+        await tick();
+      }
+
+      const now = performance.now();
+      if (now - lastProgressAt >= 110 || i === total - 1) {
+        lastProgressAt = now;
+        const pct = (i + 1) / total;
         if (typeof window !== 'undefined') window.__KAS_EXPORT_PCT__ = Math.round(pct * 100);
-        onProgress(pct);
+        onProgress?.(pct);
         await tick();
       }
     }
-    await ve.flush(); await ae.flush(); if (failed) throw failed;
+
+    await ve.flush();
+    await ae.flush();
+    if (failed) throw failed;
+    if (streamErr) throw streamErr;
     muxer.finalize();
-    const outBlob = new Blob([target.buffer], { type: 'video/mp4' });
+
+    if (useStream) {
+      await writeChain;
+      if (streamErr) throw streamErr;
+      const fr = await fetch(`/api/export-stream/${streamSid}/finish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...sHeaders },
+      });
+      const fj = await fr.json().catch(() => ({}));
+      if (!fr.ok) throw new Error(fj.error || 'រក្សាទុកមិនបាន');
+      streamFinished = true;
+      try {
+        const api = window?.pywebview?.api || window?.parent?.pywebview?.api;
+        api?.notifyUser?.('Export វីដេអូរួចរាល់! 🎉', `${quality} ${ratio} · ${((fj.size || 0) / 1e6).toFixed(1)} MB`);
+      } catch { /* ignore */ }
+      return { ...fj, streamed: true, quality };
+    }
+
+    const outBlob = new Blob([arrayTarget.buffer], { type: 'video/mp4' });
     try {
       const api = window?.pywebview?.api || window?.parent?.pywebview?.api;
-      api?.notifyUser?.('Export វីដេអូរួចរាល់! 🎉', `ទំហំ ${ratio} · ${(outBlob.size / 1e6).toFixed(1)} MB`);
+      api?.notifyUser?.('Export វីដេអូរួចរាល់! 🎉', `ទំហំ ${quality} ${ratio} · ${(outBlob.size / 1e6).toFixed(1)} MB`);
     } catch { /* ignore */ }
     return outBlob;
   } finally {
     if (typeof window !== 'undefined') { window.__KAS_BUSY_EXPORT__ = false; window.__KAS_EXPORT_PCT__ = null; }
-    if (ve.state !== 'closed') ve.close(); if (ae.state !== 'closed') ae.close();
+    try { if (ve.state !== 'closed') ve.close(); } catch { /* ignore */ }
+    try { if (ae.state !== 'closed') ae.close(); } catch { /* ignore */ }
+    // Strictly free GPU backing stores & remove temporary export Stage from liveStages
+    try { unregisterStage(stage); } catch { /* ignore */ }
+    try { canvas.width = 0; canvas.height = 0; } catch { /* ignore */ }
+    if (useStream && streamSid && !streamFinished) {
+      fetch(`/api/export-stream/${streamSid}`, { method: 'DELETE', headers: sHeaders, keepalive: true }).catch(() => {});
+    }
   }
 }

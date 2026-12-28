@@ -1,4 +1,5 @@
 import { INFO, BEAST_KM, HELD_TOO, WEARABLE, SHOULDERABLE, HEADABLE } from './names.js';
+import { WORLD_PLACES_DICT, WORLD_LOOKS_KEYS, WORLD_PROP_KEYS } from './world-pack-data.js';
 // Everything a story may refer to. Shared by the browser and the server (AI schema).
 export const PLACES = {
   village: 'ភូមិ', field: 'វាលស្រែ', garden: 'សួនដំណាំ', home: 'ក្នុងផ្ទះ', kitchen: 'ផ្ទះបាយ', school: 'សាលារៀន',
@@ -8,6 +9,7 @@ export const PLACES = {
   cafe: 'ហាងកាហ្វេ', office: 'ការិយាល័យ', mall: 'ផ្សារទំនើប', restaurant: 'ភោជនីយដ្ឋាន', station: 'ស្ថានីយ៍/ចំណត',
   nightmarket: 'ផ្សាររាត្រី', playground: 'សួនកម្សាន្ត', construction: 'ការដ្ឋានសំណង់', palace: 'ព្រះបរមរាជវាំង',
   bridge: 'លើស្ពាន', hospital: 'មន្ទីរពេទ្យ', planet: 'ភពចម្លែក', festival: 'ពិធីបុណ្យ',
+  ...WORLD_PLACES_DICT,
 };
 export const TIMES = { dawn: 'ព្រលឹម', day: 'ថ្ងៃ', dusk: 'ល្ងាច', night: 'យប់' };
 export const WEATHERS = { clear: 'មេឃស្រឡះ', wind: 'ខ្យល់', rain: 'ភ្លៀង', fog: 'អ័ព្ទ', storm: 'ព្យុះ' };
@@ -16,12 +18,12 @@ export const EMOTIONS = ['neutral', 'happy', 'sad', 'scared', 'angry', 'surprise
 export const PROPS = [...new Set(['compost', 'chest', 'boat', 'fire', 'table', 'well', 'basket', 'sign', 'drum', 'mango', 'radio', 'ship',
   'cart', 'dog', 'ox', 'chicken', 'tent', 'crystal', 'flowers', 'trophy', 'lamp', 'sack', 'bridge', 'brokenbridge',
   'motorbike', 'bicycle', 'car', 'tuktuk', 'truck', 'tractor', 'oxcart', 'bus', 'plane', 'house', 'tree', 'rock', 'bed', 'chair', 'tv', 'computer', 'jar',
-  'ball', 'ladder', 'books', 'money', 'birthday', ...Object.keys(INFO)])];
+  'ball', 'ladder', 'books', 'money', 'birthday', ...Object.keys(INFO), ...WORLD_PROP_KEYS])];
 export const LOOKS = ['farmer', 'boy', 'girl', 'girl2', 'sporty', 'sportyf', 'father', 'mother', 'grandpa', 'grandma', 'rabbit',
   'monkey', 'tiger', 'ghost', 'robot', 'robot_mech', 'robot_nano', 'robot_cyber', 'robot_gold',
   'kid', 'kidf', 'man', 'man2', 'woman', 'woman2', 'grandpa2', 'grandma2', 'monk', 'doctor', 'doctorf', 'police', 'king',
   'office', 'officef', 'chef', 'worker', 'delivery', 'singer', 'teacher', 'prince', 'princess',
-  'angel', 'angelf', 'yak', 'yakf', ...Object.keys(BEAST_KM)];
+  'angel', 'angelf', 'yak', 'yakf', ...Object.keys(BEAST_KM), ...WORLD_LOOKS_KEYS];
 export const DOING = {
   idle: 'ឈរ', walk: 'ដើរ', run: 'រត់', sneak: 'លបដើរ', talk: 'និយាយ', wave: 'បក់ដៃ', sampeah: 'សំពះ', point: 'ចង្អុល',
   nod: 'ងក់ក្បាល', think: 'គិត', cheer: 'ស្រែកអបអរ', clap: 'ទះដៃ', jump: 'លោត', dance: 'រាំ', laugh: 'សើច', cry: 'យំ',

@@ -2,9 +2,11 @@
 // and the scenes in between are drawn from a shared pool. `memory` remembers what was made, so a combination never comes back
 // before all the others have been used.
 import { PLOTS } from './plots.js';
+import { WORLD_PLOTS } from './plots-world.js';
 import { NAMES, VILLAGES, TRAITS, MEETINGS, ELDERS, TRIALS, NIGHTS, TURNS, ENDINGS } from './plots-shared.js';
 import { stageScene } from './staging.js';
 import { PLACES, TIMES, WEATHERS, MOODS, PROPS, ACTIONS, EMOTIONS } from './catalog.js';
+import { WORLD_STORY_CAST_POOLS, WORLD_STORY_PLACE_POOLS } from './world-pack-data.js';
 
 const list = s => s.trim().split(',').map(x => { const [km, en] = x.split('='); return { km, en }; });
 const rows = s => s.split('\n').map(x => x.trim()).filter(Boolean);
@@ -23,7 +25,13 @@ function scenes(lines) {
   return out;
 }
 const blocks = text => { const out = []; for (const l of rows(text)) if (l[0] === '@') out.push([l.slice(1)]); else out.at(-1).push(l); return out; };
-const plots = Object.fromEntries(Object.entries(PLOTS).map(([g, text]) => [g, blocks(text).map(([head, ...l]) => {
+const MERGED_PLOTS = Object.fromEntries(
+  [...new Set([...Object.keys(PLOTS), ...Object.keys(WORLD_PLOTS)])].map(g => [
+    g,
+    [PLOTS[g] || '', WORLD_PLOTS[g] || ''].filter(Boolean).join('\n'),
+  ])
+);
+const plots = Object.fromEntries(Object.entries(MERGED_PLOTS).map(([g, text]) => [g, blocks(text).map(([head, ...l]) => {
   const [key, km, en, look, xkm, xen, xg] = head.split('|'), of = c => l.filter(x => x.startsWith(c + ' ')).map(x => x.slice(2)), [id, ...flags] = key.split('!');
   const pair = x => { const [k, e] = x.split('|'); return { km: k, en: e }; }, [open, middle, solve] = scenes(l.filter(x => !/^[TABCRJKD] /.test(x)));
   return { id: `${g}.${id}`, early: flags.includes('early'), late: flags.includes('late'), away: flags.includes('away'), why: pair(of('J')[0]), gain: pair(of('K')[0]), doubt: pair(of('D')[0]), goal: { km, en }, x: look && { look, name: { km: xkm, en: xen }, gender: xg }, titles: of('T').map(pair), A: list(of('A')[0]), B: of('B').map(b => { const [k, e, rk, re] = b.split('|'); return { km: k, en: e, r: { km: rk, en: re } }; }), clue: pair(of('C')[0]), result: pair(of('R')[0]), open, middle, solve };
@@ -110,19 +118,66 @@ function writePart({ genre, plan, cast, rand, memory, trialCount }) {
 const castList = cast => Object.entries(cast).map(([role, c]) => ({ role, name_km: c.name.km, name_en: c.name.en, gender: c.gender, look: c.look }));
 const PART = { 2: [1, 2], 4: [2, 1], 7: [3, 2] }; // length setting -> parts, trials in each
 
+const WORLD_PLACE_REMAP = {
+  cave: WORLD_STORY_PLACE_POOLS.underground,
+  ruins: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /angkor|bayon|taprohm|preahvihear|watphnom|indep/.test(k)),
+  mountain: [...WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /bokor|kulen|mondulkiri/.test(k)), ...WORLD_STORY_PLACE_POOLS.land_world.filter(k => /fuji|alps|aurora/.test(k))],
+  river: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /tonlesap|kratie|kohrong|kep|yeaklaom/.test(k)),
+  city: WORLD_STORY_PLACE_POOLS.land_world.filter(k => /tokyo|nyc|paris|london|seoul|cyber|santorini/.test(k)),
+  town: [...WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /pubstreet|indep|chaktomuk/.test(k)), ...WORLD_STORY_PLACE_POOLS.land_world.filter(k => /kyoto|venice|rome|china_bamboo/.test(k))],
+  planet: WORLD_STORY_PLACE_POOLS.sky,
+  palace: [...WORLD_STORY_PLACE_POOLS.sky.filter(k => /heaven|indra|cloud_city|rainbow/.test(k)), ...WORLD_STORY_PLACE_POOLS.land_world.filter(k => /castle|seoul|egypt/.test(k))],
+};
+
+function maybeUpgradePlace(place, genre, rand) {
+  if (String(place).startsWith('wp_')) return place;
+  const pool = WORLD_PLACE_REMAP[place];
+  if (!pool?.length) return place;
+  // Blend fresh world/underground/sky/Cambodia landmark variants into stories naturally (~45% rate)
+  const chance = genre === 'adventure' || genre === 'folk' || genre === 'comedy' ? 0.55 : 0.35;
+  return rand() < chance ? pool[Math.floor(rand() * pool.length)] : place;
+}
+
 // A whole new story as raw parts for importAi(). `edits` are names and genders the user typed; everything else is chosen here.
 export function newStory({ genre, edits = {}, arcs = 2, rand = Math.random, memory = {} }) {
   const log = memory.log ||= { at: 0 }, { one, fresh, saw } = chooser(rand, log), cast = {}, g = () => rand() < .5 ? 'm' : 'f';
-  const person = (r, gender, looks) => { const e = edits[r] || {}, sex = e.gender || gender, pool = names[r === 'e' ? 'o' + sex : sex].filter(n => !Object.values(cast).some(c => c.name.km === n.km)), n = fresh('name', pool, x => x.km); saw('name', n.km); const l = looks(sex).filter(x => !Object.values(cast).some(c => c.look === x)); cast[r] = { name: { km: e.km || n.km, en: e.en || (e.km ? e.km : n.en) }, gender: sex, look: one(l) }; };
-  const young = sex => PREFER[genre] && rand() < .6 ? [PREFER[genre][sex], LOOK[sex][0]] : LOOK[sex];
-  person('h', g(), young); person('f', cast.h.gender === 'm' ? (rand() < .75 ? 'f' : 'm') : (rand() < .75 ? 'm' : 'f'), young); person('e', g(), sex => sex === 'f' ? ['grandma', 'grandma2'] : ['grandpa', 'grandpa2']);
+  const person = (r, gender, looks) => { const e = edits[r] || {}, sex = e.gender || gender, pool = names[r === 'e' ? 'o' + sex : sex].filter(n => !Object.values(cast).some(c => c.name.km === n.km)), n = fresh('name', pool, x => x.km); saw('name', n.km); const avail = looks(sex).filter(x => !Object.values(cast).some(c => c.look === x)); cast[r] = { name: { km: e.km || n.km, en: e.en || (e.km ? e.km : n.en) }, gender: sex, look: one(avail.length ? avail : looks(sex)) }; };
+  const young = sex => {
+    const base = PREFER[genre] && rand() < .6 ? [PREFER[genre][sex], LOOK[sex][0]] : LOOK[sex];
+    // Actively cast fresh characters from the 1,400 new World Pack looks (humans, angels, demons, robots)!
+    if (rand() < 0.72) {
+      const pickN = (arr, k = 3) => Array.from({ length: k }, () => arr[Math.floor(rand() * arr.length)]);
+      const humanPool = sex === 'f' ? WORLD_STORY_CAST_POOLS.human_f : WORLD_STORY_CAST_POOLS.human_m;
+      if (genre === 'folk') return [...pickN(WORLD_STORY_CAST_POOLS.angel, 2), ...pickN(humanPool, 2), ...base];
+      if (genre === 'ghost') return [...pickN(WORLD_STORY_CAST_POOLS.demon, 2), ...pickN(humanPool, 2), ...base];
+      if (genre === 'comedy') return [...pickN(WORLD_STORY_CAST_POOLS.robot, 2), ...pickN(humanPool, 2), ...base];
+      if (genre === 'adventure') return [...pickN(humanPool, 2), ...pickN(WORLD_STORY_CAST_POOLS.angel, 1), ...pickN(WORLD_STORY_CAST_POOLS.robot, 1), ...base];
+      return [...pickN(humanPool, 3), ...base];
+    }
+    return base;
+  };
+  const elderLooks = sex => {
+    const base = sex === 'f' ? ['grandma', 'grandma2'] : ['grandpa', 'grandpa2'];
+    if (rand() < 0.55) {
+      const ep = sex === 'f' ? WORLD_STORY_CAST_POOLS.elder_f : WORLD_STORY_CAST_POOLS.elder_m;
+      return ep.length ? [ep[Math.floor(rand() * ep.length)], ...base] : base;
+    }
+    return base;
+  };
+  person('h', g(), young); person('f', cast.h.gender === 'm' ? (rand() < .75 ? 'f' : 'm') : (rand() < .75 ? 'm' : 'f'), young); person('e', g(), elderLooks);
   const v = fresh('village', villages, x => x.km); saw('village', v.km); const plan = { v, used: [] }, [parts, trialCount] = PART[arcs] || PART[2], out = [];
-  for (let i = 0; i < parts; i++) { const part = writePart({ genre, plan, cast, rand, memory, trialCount }); if (part) out.push({ title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: part.raw }); }
+  for (let i = 0; i < parts; i++) {
+    const part = writePart({ genre, plan, cast, rand, memory, trialCount });
+    if (part) {
+      const scenesUp = part.raw.map(sc => ({ ...sc, place: maybeUpgradePlace(sc.place, genre, rand) }));
+      out.push({ title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: scenesUp });
+    }
+  }
   return { parts: out, plan };
 }
 // The next part of a story made here: the same people, a plot they have not lived through yet.
 export function nextPart(story, { rand = Math.random, memory = {}, trialCount = 3 } = {}) {
   const plan = structuredClone(story.plan), cast = structuredClone(story.cast), own = plots[story.genre] ? [story.genre] : [];
-  for (const genre of [...own, ...Object.keys(plots).filter(g => g !== story.genre).sort(() => rand() - .5)]) { const part = writePart({ genre, plan, cast, rand, memory, trialCount }); if (part) return { raw: { title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: part.raw }, plan }; }
+  for (const genre of [...own, ...Object.keys(plots).filter(g => g !== story.genre).sort(() => rand() - .5)]) { const part = writePart({ genre, plan, cast, rand, memory, trialCount }); if (part) { const scenesUp = part.raw.map(sc => ({ ...sc, place: maybeUpgradePlace(sc.place, genre, rand) })); return { raw: { title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: scenesUp }, plan }; } }
   return null;
 }

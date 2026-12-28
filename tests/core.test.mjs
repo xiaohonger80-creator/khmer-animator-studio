@@ -1056,3 +1056,67 @@ test('VoxCPM2 cross-beat role locking, 20-emotion prompts, persona separation, a
     fs.rmSync(tmpDbDir, { recursive: true, force: true });
   }
 });
+
+test('export-stream writes chunks at arbitrary byte offsets, finalizes cleanly, and removes .part on cancel', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-stream-test-'));
+  const prevDb = process.env.STUDIO_DB_PATH;
+  process.env.STUDIO_DB_PATH = path.join(tmpDir, 'stream.db');
+  try {
+    const dbMod = await import('../lib/shared-db.js');
+    const { handleExportStream } = await import('../lib/export-stream.js');
+    dbMod.closeSharedDb();
+    dbMod.dbSetKv('export_dir:unit_stream_prof', tmpDir);
+
+    const srv = http.createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (await handleExportStream(req, res, url.pathname, url)) return;
+      res.writeHead(404); res.end();
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    const reqRaw = (method, p, data = null, headers = {}) => new Promise((resolve, reject) => {
+      const req = http.request({ hostname: '127.0.0.1', port, path: p, method, headers }, res => {
+        const chunks = [];
+        res.on('data', d => chunks.push(d));
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') }));
+      });
+      req.on('error', reject);
+      if (data) req.write(data);
+      req.end();
+    });
+
+    try {
+      // 1. Start -> write chunk at 0 -> write chunk at 10 -> patch bytes 2..6 (simulating mdat size patch) -> finish
+      const start = await reqRaw('POST', '/api/export-stream/start', JSON.stringify({ name: 'stream-unit-test', ext: 'mp4', mime: 'video/mp4' }), { 'Content-Type': 'application/json', 'X-KAS-Profile': 'unit_stream_prof' });
+      assert.equal(start.status, 200);
+      assert.ok(start.body.sid);
+      const sid = start.body.sid;
+
+      assert.equal((await reqRaw('PUT', `/api/export-stream/${sid}?pos=0`, Buffer.from('0000000000'))).status, 200);
+      assert.equal((await reqRaw('PUT', `/api/export-stream/${sid}?pos=10`, Buffer.from('HELLOWORLD'))).status, 200);
+      assert.equal((await reqRaw('PUT', `/api/export-stream/${sid}?pos=2`, Buffer.from('MP4!'))).status, 200);
+
+      const fin = await reqRaw('POST', `/api/export-stream/${sid}/finish`);
+      assert.equal(fin.status, 200);
+      assert.equal(fin.body.size, 20);
+      const diskBytes = fs.readFileSync(fin.body.file).toString('ascii');
+      assert.equal(diskBytes, '00MP4!0000HELLOWORLD');
+      assert.equal(fs.existsSync(`${fin.body.file}.part`), false);
+      fs.rmSync(fin.body.file, { force: true });
+
+      // 2. Start -> write -> DELETE removes .part cleanly
+      const start2 = await reqRaw('POST', '/api/export-stream/start', JSON.stringify({ name: 'stream-cancel-test', ext: 'mp4', mime: 'video/mp4' }), { 'Content-Type': 'application/json', 'X-KAS-Profile': 'unit_stream_prof' });
+      const sid2 = start2.body.sid;
+      await reqRaw('PUT', `/api/export-stream/${sid2}?pos=0`, Buffer.from('TEMP'));
+      assert.equal(fs.existsSync(`${start2.body.file}.part`), true);
+      assert.equal((await reqRaw('DELETE', `/api/export-stream/${sid2}`)).status, 200);
+      assert.equal(fs.existsSync(`${start2.body.file}.part`), false);
+    } finally {
+      srv.close();
+      dbMod.closeSharedDb();
+    }
+  } finally {
+    if (prevDb === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prevDb;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

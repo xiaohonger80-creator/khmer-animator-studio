@@ -157,19 +157,23 @@ export function initExportQueueUi(studioHooks) {
         for (const ratio of ratios) {
           if (stopReq) break;
           const rTag = ratio.replace(':', 'x');
-          row._st.textContent = `🎬 ${ratio} (0%)`;
-          const blob = await exportMp4({
-            tl, audio, ratio, subs,
-            cancelled: () => stopReq,
-            onProgress: k => { row._st.textContent = `🎬 ${ratio} (${Math.round(k * 100)}%)`; },
-          });
-          if (!blob || stopReq) break;
           const base = `${row._label} ${rTag}`.replace(/[\\/:*?"<>|]+/g, ' ').trim();
-          try {
-            const r = await fetch(`/api/export/${encodeURIComponent(base)}`, { method: 'PUT', headers: getExportHeaders(), body: blob });
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-          } catch {
-            downloadBlob(blob, `${base}.mp4`);
+          const quality = window.studio?.set?.exportQuality === '720p' ? '720p' : '1080p';
+          row._st.textContent = `🎬 ${ratio} ${quality} (0%)`;
+          const res = await exportMp4({
+            tl, audio, ratio, subs, quality,
+            streamSave: { name: base, headers: getExportHeaders() },
+            cancelled: () => stopReq,
+            onProgress: k => { row._st.textContent = `🎬 ${ratio} ${quality} (${Math.round(k * 100)}%)`; },
+          });
+          if (!res || stopReq) break;
+          if (!res.streamed) {
+            try {
+              const r = await fetch(`/api/export/${encodeURIComponent(base)}`, { method: 'PUT', headers: getExportHeaders(), body: res });
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+            } catch {
+              downloadBlob(res, `${base}.mp4`);
+            }
           }
         }
         if (!stopReq) {

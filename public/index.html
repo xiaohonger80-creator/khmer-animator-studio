@@ -113,6 +113,7 @@
   <form method="dialog" id="exportForm">
     <h2>Export វីដេអូ</h2>
     <label class="col">ឈ្មោះវីដេអូ<input type="text" id="exportName" maxlength="100" spellcheck="false" autocomplete="off"></label>
+    <label class="col">គុណភាព & ល្បឿន<select id="exportQuality"><option value="1080p">1080p Full HD (ច្បាស់បំផុត)</option><option value="720p">720p HD (លឿន ~2x · ឯកសារតូច)</option></select></label>
     <div class="col"><span>ទីតាំងដាក់វីដេអូ</span><div class="folder"><output id="exportDir"></output><button type="button" id="pickDir">ជ្រើស Folder</button></div><button type="button" id="resetDir" class="link">ប្រើ Folder ដើមវិញ (exports)</button></div>
     <p id="exportMsg" role="alert"></p>
     <div class="top-actions"><button type="submit" id="exportGo" class="gold">ចាប់ផ្តើម Export</button><button type="button" id="exportNo" class="plain">បោះបង់</button></div>
@@ -145,7 +146,7 @@
 <dialog id="done">
   <form method="dialog">
     <h2>វីដេអូរួចរាល់</h2>
-    <video id="doneVideo" controls playsinline></video>
+    <video id="doneVideo" controls playsinline preload="metadata"></video>
     <p id="doneInfo"></p>
     <div class="top-actions"><a id="doneLink" class="btn gold">ទាញយក MP4</a><button type="button" id="doneFolder">បើក Folder</button><button class="plain">បិទ</button></div>
   </form>

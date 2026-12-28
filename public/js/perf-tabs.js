@@ -139,13 +139,30 @@ export function trimAllStageCaches(forceClear = false) {
   return dropped;
 }
 
+export function unregisterStage(stage) {
+  if (!stage) return;
+  liveStages.delete(stage);
+  if (stage.cache) {
+    for (const entry of stage.cache.values()) {
+      if (entry) {
+        for (const k of ['img', 'far', 'sky']) {
+          if (entry[k]) { entry[k].width = 0; entry[k].height = 0; entry[k] = null; }
+        }
+      }
+    }
+    stage.cache.clear();
+  }
+  if (stage.subs) stage.subs.clear();
+  if (stage.held?.img) { stage.held.img.width = 0; stage.held.img.height = 0; stage.held = null; }
+}
+
 function patchStageCache() {
   if (origBackground) return;
   origBackground = Stage.prototype.background;
   Stage.prototype.background = function backgroundPatched(scene, S) {
-    liveStages.add(this);
+    if (!this.exportMode) liveStages.add(this);
     const out = origBackground.call(this, scene, S);
-    const limit = Math.max(1, effectiveCacheLimit());
+    const limit = this.exportMode ? 6 : Math.max(1, effectiveCacheLimit());
     while (this.cache.size > limit) {
       const oldest = this.cache.keys().next().value;
       if (oldest && this.cache.get(oldest) !== out) {

@@ -71,8 +71,8 @@ const SAID_TIME = /(?:យប់|ងងឹត|ងងឺត|ល្ងាច|ព្
 const LINK = /\s+(?=(?:ហើយ|រួច|បន្ទាប់មក|ក្រោយមក|ទើប|ស្រាប់តែ|រហូតដល់|លុះ|ចំណែក|ឯ)|(?:and then|(?<!and )then|until|and (?:went|walked|ran|came|returned))\b)|(?<=[^\s]{12})(?=ហើយ(?:ក៏)?(?:ដើរ|ទៅ|ចូល|រត់|ត្រឡប់|ជិះ|បើក|ចេញ|មក|ឡើង|ធ្វើដំណើរ|នាំគ្នា))/;
 const unitsOf = text => text.split(/(?<=[។!?៕])\s*|(?<=[a-z]\.)\s+/i).filter(x => /\p{L}/u.test(x)).flatMap(s => s.split(LINK).filter(Boolean).map((u, i, l) => ({ text: u, rest: l.slice(i + 1).join(' '), inside: i > 0 })));
 
-const ROOM = new Set(['home', 'kitchen', 'school', 'classroom', 'bedroom', 'apartment', 'library', 'palace_hall', 'lab', 'haunted', 'hospital', 'cave', 'cafe', 'office', 'mall', 'restaurant']), NO_ROAD = new Set([...ROOM, 'river', 'lake', 'ruins', 'planet', 'festival', 'market', 'palace', 'playground', 'nightmarket']);
-const DOOR = { home: 'village', kitchen: 'village', bedroom: 'home', school: 'road', classroom: 'school', apartment: 'city', library: 'city', palace_hall: 'palace', hospital: 'town', haunted: 'forest', cave: 'mountain', lab: 'town', cafe: 'city', office: 'city', mall: 'city', restaurant: 'city' };
+export const ROOM = new Set(['home', 'kitchen', 'school', 'classroom', 'bedroom', 'apartment', 'library', 'palace_hall', 'lab', 'haunted', 'hospital', 'cave', 'cafe', 'office', 'mall', 'restaurant']), NO_ROAD = new Set([...ROOM, 'river', 'lake', 'ruins', 'planet', 'festival', 'market', 'palace', 'playground', 'nightmarket']);
+export const DOOR = { home: 'village', kitchen: 'village', bedroom: 'home', school: 'road', classroom: 'school', apartment: 'city', library: 'city', palace_hall: 'palace', hospital: 'town', haunted: 'forest', cave: 'mountain', lab: 'town', cafe: 'city', office: 'city', mall: 'city', restaurant: 'city' };
 const NEXT = { dawn: 'day', day: 'dusk', dusk: 'night', night: 'dawn' }, SPARE = ['village', 'road', 'garden', 'river', 'market', 'field'];
 const first = (table, text) => table.find(([re]) => re.test(text))?.[1] ?? null;
 

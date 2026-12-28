@@ -24,6 +24,7 @@ import { handleStudioProApi } from './lib/studio-pro-api.js';
 import { handleUpdatesApi } from './lib/updater.js';
 import { handleDesktopAuthAndAdmin, isDesktopMode, shouldRedactDeveloperLinks } from './lib/desktop-auth.js';
 import { handleDesktopToolsApi } from './lib/desktop-tools-api.js';
+import { handleExportStream } from './lib/export-stream.js';
 import { syncOnlineClock, syncRevocationList } from './lib/licensing.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -93,6 +94,7 @@ const server = http.createServer(async (req, res) => {
       if (await handleAiAssets(req, res, p)) return true;
       if (await handleVoxCpmTts(req, res, p)) return true;
       if (await handleDesktopToolsApi(req, res, p, url, { redactDevLinks: shouldRedactDeveloperLinks(req) })) return true;
+      if (await handleExportStream(req, res, p, url, { ownerKey })) return true;
       return false;
     });
     if (handled) return;

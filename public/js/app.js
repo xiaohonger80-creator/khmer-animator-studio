@@ -374,6 +374,7 @@ $('export').onclick = async () => {
   pause(); const d = new Date(), p = n => String(n).padStart(2, '0');
   ensureExportScopeToggle();
   $('exportName').value = `${story.title.km}${epName()} ${set.ratio.replace(':', 'x')} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  if ($('exportQuality')) $('exportQuality').value = set.exportQuality || '1080p';
   try { showFolder(await folderCall()); $('exportBox').showModal(); } catch { notice('ភ្ជាប់ Server មិនបាន។ សូមបើក start-cluster.bat ម្តងទៀត។'); }
 };
 $('pickDir').onclick = async () => {
@@ -382,21 +383,87 @@ $('pickDir').onclick = async () => {
 };
 $('resetDir').onclick = async () => { try { showFolder(await folderCall(folderPost({ reset: true }))); } catch (e) { $('exportMsg').textContent = e.message; } };
 $('exportNo').onclick = () => $('exportBox').close();
-$('exportForm').onsubmit = e => { e.preventDefault(); if ($('exportGo').disabled) return; $('exportBox').close(); runExport($('exportName').value.trim() || slug()); };
+$('exportForm').onsubmit = e => {
+  e.preventDefault();
+  if ($('exportGo').disabled) return;
+  if ($('exportQuality')) { set.exportQuality = $('exportQuality').value === '720p' ? '720p' : '1080p'; persist(); }
+  $('exportBox').close();
+  runExport($('exportName').value.trim() || slug());
+};
+function releaseDoneVideo() {
+  const v = $('doneVideo');
+  if (!v) return;
+  try { v.pause(); } catch { /* ignore */ }
+  v.removeAttribute('src');
+  try { v.load(); } catch { /* ignore */ }
+}
 async function runExport(name) {
   if ((!audio || dirty) && !(await produce())) return; pause();
   if (failedVoices) return; // the notice already offers a retry; never export a film with missing voices
-  const job = startBusy('កំពុង Export វីដេអូ'), started = performance.now(); let blob;
+  const quality = set.exportQuality === '720p' ? '720p' : '1080p';
+  const job = startBusy(`កំពុង Export វីដេអូ (${quality})`), started = performance.now();
+  let res = null, doneMeta = null, errObj = null;
   try {
-    blob = await exportMp4({ tl, audio, ratio: set.ratio, subs: set.subs, cancelled: () => job.stop, onProgress: k => { const left = k > .03 ? (performance.now() - started) / k * (1 - k) / 1000 : 0; step(`កំពុង Export ${kmNum(Math.round(k * 100))}%${left ? ` · នៅសល់ ${fmt(left)}` : ''}`, k); } });
-    if (!blob) return;
-    step('កំពុងរក្សាទុក', 1); 
-    const r = await fetch('/api/export/' + encodeURIComponent(name), { method: 'PUT', headers: exportHeaders(), body: blob }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'រក្សាទុកមិនបាន');
-    $('doneVideo').src = j.url; $('doneLink').href = j.url + '?dl=1'; $('doneLink').download = j.name; $('doneInfo').textContent = `${fmt(tl.dur)} · ${(blob.size / 1e6).toFixed(1)} MB · ${$('exportDir').textContent}\\${j.name}`; $('done').showModal();
-  } catch (e) { console.error(e); if (blob) download(blob, slug() + '.mp4'); notice(`Export មានបញ្ហា៖ ${e.message}។${blob ? ' វីដេអូត្រូវបានដាក់ក្នុង Downloads ជំនួស។' : ''}`); } finally { endBusy(); paint(); }
+    res = await exportMp4({
+      tl, audio, ratio: set.ratio, subs: set.subs, quality,
+      streamSave: { name, headers: exportHeaders() },
+      cancelled: () => job.stop,
+      onProgress: k => {
+        const left = k > .03 ? (performance.now() - started) / k * (1 - k) / 1000 : 0;
+        step(`កំពុង Export ${quality} · ${kmNum(Math.round(k * 100))}%${left ? ` · នៅសល់ ${fmt(left)}` : ''}`, k);
+      },
+    });
+    if (!res) return;
+    if (res.streamed) {
+      doneMeta = { j: res, size: res.size || 0 };
+    } else {
+      step('កំពុងរក្សាទុក', 1);
+      const r = await fetch('/api/export/' + encodeURIComponent(name), { method: 'PUT', headers: exportHeaders(), body: res });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'រក្សាទុកមិនបាន');
+      doneMeta = { j, size: res.size || 0 };
+    }
+  } catch (e) {
+    errObj = e;
+    console.error(e);
+  } finally {
+    endBusy();
+    paint();
+    requestAnimationFrame(() => paint());
+  }
+  if (errObj) {
+    if (res instanceof Blob) download(res, slug() + '.mp4');
+    notice(`Export មានបញ្ហា៖ ${errObj.message}។${res instanceof Blob ? ' វីដេអូត្រូវបានដាក់ក្នុង Downloads ជំនួស។' : ''}`);
+    return;
+  }
+  if (doneMeta) {
+    const { j, size } = doneMeta;
+    const v = $('doneVideo');
+    v.hidden = false;
+    v.onerror = () => {
+      v.hidden = true;
+      $('doneInfo').textContent = `✅ រក្សាទុករួចរាល់! ${fmt(tl.dur)} · ${(size / 1e6).toFixed(1)} MB · ${$('exportDir').textContent}\\${j.name} (ចុច «បើក Folder» ដើម្បីចាក់មើល)`;
+    };
+    $('doneInfo').textContent = `${fmt(tl.dur)} · ${(size / 1e6).toFixed(1)} MB · ${quality} · ${$('exportDir').textContent}\\${j.name}`;
+    $('doneLink').href = j.url + '?dl=1';
+    $('doneLink').download = j.name;
+    // Skip auto-loading huge >250 MB videos into WebView2's inline <video> decoder to prevent black/dark compositor resets
+    if (size > 250 * 1e6) {
+      releaseDoneVideo();
+      v.hidden = true;
+      $('doneInfo').textContent = `${fmt(tl.dur)} · ${(size / 1e6).toFixed(1)} MB · ${quality} · ${$('exportDir').textContent}\\${j.name} (វីដេអូធំ — ចុច «បើក Folder» ដើម្បីចាក់មើលដោយរលូន!)`;
+    } else {
+      v.src = j.url;
+    }
+    if (!$('done').open) $('done').showModal();
+  }
 }
 $('doneFolder').onclick = () => fetch('/api/open-exports', { method: 'POST', headers: exportHeaders() });
-$('done').onclose = () => { $('doneVideo').pause(); $('doneVideo').removeAttribute('src'); };
+$('done').onclose = () => {
+  releaseDoneVideo();
+  paint();
+  requestAnimationFrame(() => paint());
+};
 
 // ---------- thumbnails ----------
 // What was typed and picked is kept for each cover while the page is open.

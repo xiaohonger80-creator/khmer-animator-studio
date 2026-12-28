@@ -456,8 +456,12 @@ function head(c, L, s) {
     if (L.style === 'bun') blob(c, -26, -22, 13, 12, L.hair);
   }
   if (L.halo) {
-    c.save(); c.strokeStyle = '#ffe570'; c.lineWidth = 4; c.shadowColor = '#fff2a0'; c.shadowBlur = 10;
-    c.beginPath(); c.ellipse(1, -56, 23, 6.5, -.05, 0, 7); c.stroke(); c.restore();
+    c.save(); c.strokeStyle = '#ffe570';
+    c.globalAlpha = 0.28; c.lineWidth = 9.5;
+    c.beginPath(); c.ellipse(1, -56, 23, 6.5, -.05, 0, 7); c.stroke();
+    c.globalAlpha = 1; c.lineWidth = 4;
+    c.beginPath(); c.ellipse(1, -56, 23, 6.5, -.05, 0, 7); c.stroke();
+    c.restore();
   }
   if (k === 'rabbit') for (const [x, a] of [[-12, -.2], [8, .1]]) { c.save(); c.translate(x, -24); c.rotate(a + sway * .02); blob(c, 0, -26, 8.5, 28, L.skin); blob(c, 1, -24, 4, 20, L.inner, 0); c.restore(); }
   if (k === 'monkey') for (const x of [-30, 32]) { blob(c, x, -2, 10, 11, L.skin); blob(c, x, -2, 5.5, 6.5, L.inner, 0); }

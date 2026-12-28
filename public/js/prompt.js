@@ -1,14 +1,19 @@
 // The brief given to an AI writer, and the JSON shape it must return. Used by the server and by "copy prompt".
 import { PLACES, TIMES, WEATHERS, MOODS, EMOTIONS, PROPS, LOOKS, DOING, ROLES, CUTS } from './catalog.js';
+import { AI_HIGHLIGHT_PLACES, AI_HIGHLIGHT_LOOKS, AI_HIGHLIGHT_PROPS } from './world-pack-data.js';
+
+const CORE_PLACES = [...new Set([...Object.keys(PLACES).filter(k => !k.startsWith('wp_')), ...AI_HIGHLIGHT_PLACES])];
+const CORE_LOOKS = [...new Set([...LOOKS.filter(k => !k.startsWith('wc_') && !k.startsWith('wcm_')), ...AI_HIGHLIGHT_LOOKS])];
+const CORE_PROPS = [...new Set([...PROPS.filter(k => !k.startsWith('wa_') && !k.startsWith('wam_') && !k.startsWith('wo_') && !k.startsWith('wom_')), ...AI_HIGHLIGHT_PROPS])];
 
 const obj = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 const str = { type: 'string' }, num = { type: 'number' }, en = v => ({ type: 'string', enum: Array.isArray(v) ? v : Object.keys(v) }), arr = items => ({ type: 'array', items });
 export const aiShape = obj({
   title_km: str, title_en: str,
-  cast: arr(obj({ role: en(ROLES), name_km: str, name_en: str, gender: en(['m', 'f']), look: en(LOOKS) })),
+  cast: arr(obj({ role: en(ROLES), name_km: str, name_en: str, gender: en(['m', 'f']), look: en(CORE_LOOKS) })),
   scenes: arr(obj({
-    title_km: str, title_en: str, place: en(PLACES), time: en(TIMES), weather: en(WEATHERS), mood: en(MOODS), cut: en(CUTS),
-    actors: arr(obj({ role: en(ROLES), x: num })), props: arr(obj({ name: en(PROPS), x: num })), growth_start: num, growth_end: num,
+    title_km: str, title_en: str, place: en(CORE_PLACES), time: en(TIMES), weather: en(WEATHERS), mood: en(MOODS), cut: en(CUTS),
+    actors: arr(obj({ role: en(ROLES), x: num })), props: arr(obj({ name: en(CORE_PROPS), x: num })), growth_start: num, growth_end: num,
     beats: arr(obj({ who: en(['n', ...ROLES]), km: str, en: str, actions: arr(obj({ role: en(ROLES), action: en(DOING), move_to: { anyOf: [num, { type: 'null' }] }, emotion: en(EMOTIONS) })) })),
   })),
 });
@@ -38,7 +43,7 @@ Requirements
 - Use real objects and vehicles when the plot needs them. Someone who travels uses motorbike, bicycle, car, tuktuk, truck, tractor, oxcart or row: give the driver that action with move_to 0, and everyone who travels along the action "ride" in the same beat. They stay on the vehicle while they talk; any other action gets them off. Vehicles belong outdoors (road, town, bridge, village, field); row belongs to river.
 - Every beat needs at least one action that fits what is being said. If the line says someone waters plants, use "water".
 
-Roles: h = hero, f = friend, e = elder, and x, a, b, c, d, g, k for everybody else. h is required. Give every person who appears in the story a role of their own (3 to 8 people is good): old men and women, parents, men, women, boys, girls, neighbours. Nobody may be mentioned as present without being in actors. At most 5 actors in one scene. Choose a different look for each: kid and kidf are small children, man, man2, woman, woman2, father, mother adults, grandpa, grandpa2, grandma, grandma2 old people. "n" is the narrator.
+Roles: h = hero, f = friend, e = elder, and x, a, b, c, d, g, k for everybody else. h is required. Give every person who appears in the story a role of their own (3 to 8 people is good): old men and women, parents, men, women, boys, girls, neighbours, angels (wc_a_*), demons (wc_d_*), robots (wc_r_*), or world cultures (wc_h_*). Nobody may be mentioned as present without being in actors. At most 5 actors in one scene. Choose a different look for each: kid and kidf are small children, man, man2, woman, woman2, father, mother adults, grandpa, grandpa2, grandma, grandma2 old people. Places span underground (wp_u_*), Cambodia landmarks (wp_kh_*), foreign countries (wp_w_*), and sky/heaven/space (wp_s_*). "n" is the narrator.
 x positions run from -1 (left) to 1 (right). Start an actor at -1.3 or 1.3 to make them enter, then use move_to. move_to is null when the actor stays. Keep actors at least 0.35 apart.
 growth_start and growth_end (0 to 1) show how grown the plants are in "garden" and "field".
 

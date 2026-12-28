@@ -269,8 +269,10 @@ armor|អាវក្រោះ|armor/armour|40 96|
 helmet|មួកដែក|helmet|28 40|hand
 target|ស៊ីប|archery target|42 118|`;
 
+import { WORLD_INFO } from './world-pack-data.js';
 const read = (t, kind) => Object.fromEntries(t.trim().split('\n').map(l => { const [key, km, en, size, flags] = l.split('|'), f = new Set(flags.split(' ').filter(Boolean)), [w, h] = size.split(' ').map(Number); return [key, { kind, km: km.split('/'), en: en.split('/'), w, h, ...Object.fromEntries([...f].map(k => [k, true])) }]; }));
-export const INFO = { ...read(ANIMALS, 'animal'), ...read(THINGS, 'thing'), ...read(WEAPONS, 'weapon') };
+const CORE_INFO = { ...read(ANIMALS, 'animal'), ...read(THINGS, 'thing'), ...read(WEAPONS, 'weapon') };
+export const INFO = { ...CORE_INFO, ...WORLD_INFO };
 export const infoOf = name => Object.hasOwn(INFO, name) ? INFO[name] : null;
 
 // Animals that can play a part in a story: they talk, stand upright and wear clothes.
@@ -328,7 +330,7 @@ export function wordEdges(text) {
   const E = new Set([0, text.length]); for (const x of seg.segment(text)) E.add(x.index);
   return { starts: i => E.has(i) || !KH.test(text[i - 1] || '') || BEFORE.test(text.slice(Math.max(0, i - 10), i)), ends: i => E.has(i) || !KH.test(text[i] || '') || AFTER.test(text.slice(i, i + 12)) };
 }
-const WORDS = Object.entries(INFO).flatMap(([key, o]) => [...o.km, ...o.en].map(w => [w, key])).sort((a, b) => b[0].length - a[0].length);
+const WORDS = Object.entries(CORE_INFO).flatMap(([key, o]) => [...o.km, ...o.en].map(w => [w, key])).sort((a, b) => b[0].length - a[0].length);
 // words that look like a thing but mean something else
 const OTHER = /ឈ្មោះ\s*$|(?:ភូមិ|ស្រុក|ឃុំ|ខេត្ត|ក្រុង|កោះ|ភ្នំ|បឹង|ស្ទឹង|ព្រែក|អូរ|ទួល|ឆ្នាំ|ផ្សារ)$/;
 const NOT_BEFORE = { palm: /ពណ៌\s*$/, orange: /ពណ៌\s*$/, mangofruit: /ដើម\s*$/, bear: /\b(?:can|cannot|can't|to|not|will|must)\s+$/, fly: /\b(?:can|cannot|can't|to|not|will|birds|i)\s+$/ };

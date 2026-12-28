@@ -1,5 +1,6 @@
 // VoxCPM2-Khmer Cloud GPU Story Voice Settings & Role Mapping (Web + Python Desktop App).
 // 100% VoxCPM2-Khmer — Zero Gemini TTS / Edge TTS / Hugging Face ZeroGPU Demo.
+import { WORLD_CHARS_MAP } from './world-pack-data.js';
 
 const LS_KEY = 'kas-voxcpm-story-v1';
 
@@ -151,64 +152,47 @@ const ELDER_M_LOOKS = new Set(['grandpa', 'grandpa2', 'king', 'monk']);
 const ELDER_F_LOOKS = new Set(['grandma', 'grandma2']);
 const YOUNG_M_LOOKS = new Set(['boy']);
 const YOUNG_F_LOOKS = new Set(['girl', 'girl2', 'sportyf']);
-const GIANT_LOOKS = new Set(['yak', 'yakf', 'robot_mech', 'robot_gold']);
-const ROBOT_LOOKS = new Set(['robot', 'robot_cyber']);
 const SMALL_ANIMALS = new Set(['rabbit', 'mouse', 'squirrel', 'bird', 'parrot', 'chicken', 'duck', 'cat', 'frog', 'turtle']);
-const DEEP_ANIMALS = new Set(['tiger', 'bear', 'ox', 'buffalo', 'lion', 'elephant', 'crocodile', 'rhino', 'hippo']);
+
+// Only crystal-clear natural Cambodian human studio voices are assigned to speaking characters.
+// Unclear stylized prompts (booming demon/giant, robotic, breathy ghost/angel) are intentionally excluded
+// because VoxCPM2-Khmer produces muffled or unstable Khmer speech with them.
+const CLEAR_STUDIO_PERSONAS = {
+  narrator_m: { id: 'narrator_m', prompt: 'clear warm calm adult Cambodian male narrator storyteller voice, studio microphone' },
+  narrator_f: { id: 'narrator_f', prompt: 'clear warm calm adult Cambodian female narrator storyteller voice, studio microphone' },
+  child_m: { id: 'child_m', prompt: 'clear bright natural young Cambodian boy voice, studio microphone' },
+  child_f: { id: 'child_f', prompt: 'clear bright natural young Cambodian girl voice, studio microphone' },
+  young_m: { id: 'young_m', prompt: 'clear friendly natural young Cambodian man voice, studio microphone' },
+  young_f: { id: 'young_f', prompt: 'clear bright warm natural young Cambodian woman voice, studio microphone' },
+  adult_m: { id: 'adult_m', prompt: 'clear confident warm natural adult Cambodian male voice, studio microphone' },
+  adult_f: { id: 'adult_f', prompt: 'clear warm natural adult Cambodian female voice, studio microphone' },
+  elder_m: { id: 'elder_m', prompt: 'clear wise calm elderly Cambodian grandfather voice, studio microphone' },
+  elder_f: { id: 'elder_f', prompt: 'clear gentle warm elderly Cambodian grandmother voice, studio microphone' },
+};
 
 export function classifyRolePersona(story, who, narrator = 'f') {
   if (who === 'n') {
-    const isMale = narrator === 'm';
-    return {
-      id: isMale ? 'narrator_m' : 'narrator_f',
-      prompt: isMale
-        ? 'clear warm calm adult Cambodian male narrator storyteller voice, studio microphone'
-        : 'clear warm calm adult Cambodian female narrator storyteller voice, studio microphone',
-    };
+    return narrator === 'm' ? CLEAR_STUDIO_PERSONAS.narrator_m : CLEAR_STUDIO_PERSONAS.narrator_f;
   }
   const member = story?.cast?.[who] || {};
   const look = String(member.look || '').toLowerCase();
+  const wSpec = WORLD_CHARS_MAP[look];
+  if (wSpec) {
+    const isFemW = wSpec.gender === 'f';
+    if (wSpec.age === 'child') return isFemW ? CLEAR_STUDIO_PERSONAS.child_f : CLEAR_STUDIO_PERSONAS.child_m;
+    if (wSpec.age === 'elder') return isFemW ? CLEAR_STUDIO_PERSONAS.elder_f : CLEAR_STUDIO_PERSONAS.elder_m;
+    if (wSpec.age === 'young') return isFemW ? CLEAR_STUDIO_PERSONAS.young_f : CLEAR_STUDIO_PERSONAS.young_m;
+    return isFemW ? CLEAR_STUDIO_PERSONAS.adult_f : CLEAR_STUDIO_PERSONAS.adult_m;
+  }
   const isFem = member.gender === 'f' || ['kidf', 'girl', 'girl2', 'sportyf', 'mother', 'woman', 'woman2', 'grandma', 'grandma2', 'doctorf', 'officef', 'singer', 'teacher', 'princess', 'angelf', 'yakf'].includes(look);
 
-  if (CHILD_LOOKS.has(look)) {
-    return {
-      id: isFem ? 'child_f' : 'child_m',
-      prompt: isFem
-        ? 'young girl child bright sweet clear playful voice'
-        : 'young boy child bright clear cheerful playful voice',
-    };
+  if (CHILD_LOOKS.has(look)) return isFem ? CLEAR_STUDIO_PERSONAS.child_f : CLEAR_STUDIO_PERSONAS.child_m;
+  if (ELDER_F_LOOKS.has(look)) return CLEAR_STUDIO_PERSONAS.elder_f;
+  if (ELDER_M_LOOKS.has(look)) return CLEAR_STUDIO_PERSONAS.elder_m;
+  if (SMALL_ANIMALS.has(look) || YOUNG_F_LOOKS.has(look) || YOUNG_M_LOOKS.has(look)) {
+    return isFem ? CLEAR_STUDIO_PERSONAS.young_f : CLEAR_STUDIO_PERSONAS.young_m;
   }
-  if (ELDER_F_LOOKS.has(look)) {
-    return { id: 'elder_f', prompt: 'warm gentle elderly Cambodian grandmother soft wise clear voice' };
-  }
-  if (ELDER_M_LOOKS.has(look)) {
-    return { id: 'elder_m', prompt: 'warm wise elderly Cambodian grandfather calm deep steady clear voice' };
-  }
-  if (GIANT_LOOKS.has(look)) {
-    return { id: isFem ? 'giant_f' : 'giant_m', prompt: 'deep booming powerful dramatic heavy giant voice' };
-  }
-  if (ROBOT_LOOKS.has(look)) {
-    return { id: 'robot', prompt: 'clean crisp articulate steady neutral young voice' };
-  }
-  if (SMALL_ANIMALS.has(look)) {
-    return {
-      id: isFem ? 'small_f' : 'small_m',
-      prompt: isFem ? 'light bright lively sweet young female voice' : 'light bright energetic cheerful playful young voice',
-    };
-  }
-  if (DEEP_ANIMALS.has(look)) {
-    return { id: 'deep_m', prompt: 'deep strong resonant bold adult male voice' };
-  }
-  if (YOUNG_F_LOOKS.has(look)) {
-    return { id: 'young_f', prompt: 'bright clear warm young Cambodian woman voice' };
-  }
-  if (YOUNG_M_LOOKS.has(look)) {
-    return { id: 'young_m', prompt: 'clear friendly energetic young Cambodian man voice' };
-  }
-  if (isFem) {
-    return { id: 'adult_f', prompt: 'clear warm natural adult Cambodian female voice' };
-  }
-  return { id: 'adult_m', prompt: 'clear confident warm adult Cambodian male voice' };
+  return isFem ? CLEAR_STUDIO_PERSONAS.adult_f : CLEAR_STUDIO_PERSONAS.adult_m;
 }
 
 export function geminiVoiceSpecFor(story, who, lang = 'km', narrator = 'f', emo = null) {

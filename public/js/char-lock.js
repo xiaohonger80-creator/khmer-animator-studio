@@ -111,7 +111,7 @@ export function listLockedSeries() {
 // ---------- Random Distinct Face / Outfit DNA Generator ----------
 export function generateFaceDna(look, { seed = Math.floor(Math.random() * 1e9), usedShirts = new Set(), usedFaces = new Set(), role = 'h', gender = 'm' } = {}) {
   const L = LOOK[look];
-  if (!L || L.head || L.quadruped) return null; // keep animals/robots/yaksha base shapes untouched
+  if (!L || L.head || L.quadruped || L._worldSpec) return null; // keep animals/robots/yaksha/world-pack silhouettes untouched
   const r = prng(seed);
 
   const isOld = look.startsWith('grandpa') || look.startsWith('grandma');

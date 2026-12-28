@@ -398,9 +398,75 @@ function drawWatermark(c, W, H, wm) {
   return { x: bx, y: by, w: unit.w, h: unit.h };
 }
 
+let _wmLayerCache = { key: '', canvas: null, box: null };
+let _spLayerCache = { key: '', canvas: null, box: null };
+
+function canCacheLayer() {
+  return typeof document !== 'undefined' && typeof document.createElement === 'function';
+}
+
+function getCachedLayer(slot, key, W, H, px, drawFn) {
+  if (!canCacheLayer()) return null;
+  const cw = Math.max(1, Math.round(W * px));
+  const ch = Math.max(1, Math.round(H * px));
+  if (slot.key === key && slot.canvas && slot.canvas.width === cw && slot.canvas.height === ch) {
+    return slot;
+  }
+  const off = slot.canvas || document.createElement('canvas');
+  off.width = cw;
+  off.height = ch;
+  const oc = off.getContext('2d');
+  if (!oc) return null;
+  oc.setTransform(px, 0, 0, px, 0, 0);
+  oc.clearRect(0, 0, W, H);
+  const box = drawFn(oc);
+  slot.key = key;
+  slot.canvas = off;
+  slot.box = box;
+  return slot;
+}
+
+function fastImgSig(src, imgRec) {
+  const s = String(src || '');
+  return `${s.length}:${s.slice(0, 24)}:${s.slice(-24)}:${imgRec ? `${imgRec.w}x${imgRec.h}` : '0'}`;
+}
+
 export function drawBrandingOverlay(c, W, H, meta = {}) {
-  const wmBox = drawWatermark(c, W, H, branding.watermark);
-  const spBox = drawSponsor(c, W, H, branding.sponsor, meta);
+  const px = Math.max(0.5, Math.min(3, meta.px || (c.getTransform?.().a) || 1));
+  const wm = branding.watermark;
+  const sp = branding.sponsor;
+  let wmBox = null;
+  let spBox = null;
+
+  if (wm?.enabled) {
+    const imgRec = getLoadedImage(wm.image);
+    const wmKey = `${W}x${H}@${px}|${wm.kind}|${wm.text}|${wm.position}|${wm.x}|${wm.y}|${wm.size}|${wm.opacity}|${wm.style}|${wm.color}|${wm.rotation}|${fastImgSig(wm.image, imgRec)}`;
+    const cached = getCachedLayer(_wmLayerCache, wmKey, W, H, px, oc => drawWatermark(oc, W, H, wm));
+    if (cached) {
+      if (cached.box) c.drawImage(cached.canvas, 0, 0, W, H);
+      wmBox = cached.box;
+    } else {
+      wmBox = drawWatermark(c, W, H, wm);
+    }
+  } else if (_wmLayerCache.canvas) {
+    _wmLayerCache.canvas.width = 0; _wmLayerCache.canvas.height = 0; _wmLayerCache = { key: '', canvas: null, box: null };
+  }
+
+  if (sp?.enabled) {
+    const kind = meta.kind || 'scene';
+    const imgRec = getLoadedImage(sp.image);
+    const spKey = `${W}x${H}@${px}|${kind}|${sp.mode}|${sp.label}|${sp.position}|${sp.x}|${sp.y}|${sp.size}|${sp.opacity}|${sp.style}|${sp.radius}|${sp.showOn}|${fastImgSig(sp.image, imgRec)}`;
+    const cached = getCachedLayer(_spLayerCache, spKey, W, H, px, oc => drawSponsor(oc, W, H, sp, meta));
+    if (cached) {
+      if (cached.box) c.drawImage(cached.canvas, 0, 0, W, H);
+      spBox = cached.box;
+    } else {
+      spBox = drawSponsor(c, W, H, sp, meta);
+    }
+  } else if (_spLayerCache.canvas) {
+    _spLayerCache.canvas.width = 0; _spLayerCache.canvas.height = 0; _spLayerCache = { key: '', canvas: null, box: null };
+  }
+
   return { spBox, wmBox };
 }
 
@@ -416,7 +482,7 @@ export function installBrandingStageHook() {
       const c = this.c;
       c.save();
       c.setTransform(this.px, 0, 0, this.px, 0, 0);
-      drawBrandingOverlay(c, this.W, this.H, { kind: sg?.kind || 'scene', t });
+      drawBrandingOverlay(c, this.W, this.H, { kind: sg?.kind || 'scene', t, px: this.px });
       c.restore();
     }
     return sg;
