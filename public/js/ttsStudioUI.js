@@ -117,6 +117,7 @@ function populateSelects() {
   }
   if ($('vcmCloneMode')) $('vcmCloneMode').value = sp.cloneMode || 'reference';
   if ($('vcmMastering')) $('vcmMastering').value = sp.mastering || 'cinema';
+  if ($('vcmEmoMode')) $('vcmEmoMode').value = sp.emotionStyleMode || 'strict';
   if ($('vcmSpeed')) $('vcmSpeed').value = sp.speedMode || 'balanced';
   if ($('vcmUseTag')) $('vcmUseTag').checked = sp.useStyleTag !== false;
   if ($('vcmCleanNoise')) $('vcmCleanNoise').checked = sp.cleanRefNoise !== false;
@@ -266,6 +267,15 @@ function ensureModal() {
           </select>
         </label>
       </div>
+      <div class="kas-cfx-inputs">
+        <label class="kas-exp-field"><span>🔒 ការ Lock សម្លេងតួ (Character Emotion Mode)</span>
+          <select id="vcmEmoMode" class="kas-cg-input">
+            <option value="strict">🔒 Strict Lock (ណែនាំ — សម្លេងតួមិនដូរ 100%)</option>
+            <option value="gentle">🎭 Gentle Tone (អារម្មណ៍ស្រាល + Lock)</option>
+            <option value="expressive">🔥 Expressive (អារម្មណ៍ខ្លាំង — អាចប្រែសម្លេងតិចតួច)</option>
+          </select>
+        </label>
+      </div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin:4px 0 8px;align-items:center;">
         <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="vcmUseTag" checked> 🏷 AI Emotion Tag (VoxCPM2)</label>
         <label style="display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="vcmCleanNoise" checked> 🔇 Auto-Denoise Reference Audio</label>
@@ -351,6 +361,10 @@ function ensureModal() {
   };
   $('vcmCloneMode').onchange = e => setStoryVoicePrefs({ cloneMode: e.target.value });
   $('vcmMastering').onchange = e => setStoryVoicePrefs({ mastering: e.target.value });
+  $('vcmEmoMode').onchange = e => {
+    setStoryVoicePrefs({ emotionStyleMode: e.target.value });
+    showMsg('ok', e.target.value === 'strict' ? '🔒 Strict Lock៖ សម្លេងតួរក្សាដដែលដូចអ្នកនិទាន' : `🎭 បានប្តូរទៅ ${e.target.value}`);
+  };
   $('vcmSpeed').onchange = e => setStoryVoicePrefs({ speedMode: e.target.value });
   $('vcmUseTag').onchange = e => setStoryVoicePrefs({ useStyleTag: e.target.checked });
   $('vcmCleanNoise').onchange = e => setStoryVoicePrefs({ cleanRefNoise: e.target.checked });

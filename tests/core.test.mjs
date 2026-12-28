@@ -970,18 +970,24 @@ test('VoxCPM2 cross-beat role locking, 20-emotion prompts, persona separation, a
     assert.equal(calls[0].hasRefAudio, false);
     assert.ok(calls[0].style.includes('female narrator') && !calls[0].style.includes('angry'), `Unexpected narrator beat1 style: ${calls[0].style}`);
     assert.equal(calls[0].steps, '16');
-    assert.equal(calls[1].cloneMode, 'reference');
+    assert.equal(calls[1].cloneMode, 'ultimate'); // prompt_wav + prompt_text + reference_wav lock!
     assert.equal(calls[1].hasRefAudio, true);
     assert.equal(calls[1].style, ''); // locked narrator stays even & ignores random emotion!
 
-    // Character beat with same role anchor reuses locked ref_audio AND sends rich scared emotion prompt
+    // Character beat with default STRICT Voice Lock:
+    //   Beat 1 establishes clean persona anchor (no wild emotion distortion)
+    //   Beat 2 (>16 chars) locks via ultimate + empty style (same exact rock-solid lock as Narrator!)
+    //   Beat 3 (<=16 chars) locks via reference + empty style (avoids ref_text leak)
+    //   Beat 4 (gentle mode) sends safe prosody-only cue (no speaker-swapping words)
+    //   Beat 5 (expressive mode) sends full 20-emotion cue
     const charAk = `kas_test_char_${Date.now()}`;
     await vox.speakVoxCpm({
-      text: 'ជំរាបសួរលោកតា',
+      text: 'ជំរាបសួរលោកតា តើលោកតាសុខសប្បាយទេ',
       voiceId: '__design__',
       cloneMode: 'design',
       anchorKey: charAk,
       personaPrompt: 'young boy child bright clear cheerful playful voice',
+      emotionStyle: resolveStoryEmotionPrompt('angry'),
       isNarrator: false,
       mastering: 'none',
       useCache: false,
@@ -997,11 +1003,51 @@ test('VoxCPM2 cross-beat role locking, 20-emotion prompts, persona separation, a
       mastering: 'none',
       useCache: false,
     });
+    await vox.speakVoxCpm({
+      text: 'បាទលោកតា!',
+      voiceId: '__design__',
+      cloneMode: 'design',
+      anchorKey: charAk,
+      personaPrompt: 'young boy child bright clear cheerful playful voice',
+      isNarrator: false,
+      mastering: 'none',
+      useCache: false,
+    });
+    await vox.speakVoxCpm({
+      text: 'ជួយខ្ញុំផង ខ្ញុំភ័យណាស់',
+      voiceId: '__design__',
+      cloneMode: 'design',
+      anchorKey: charAk,
+      personaPrompt: 'young boy child bright clear cheerful playful voice',
+      emotionStyle: 'scared',
+      emotionStyleMode: 'gentle',
+      isNarrator: false,
+      mastering: 'none',
+      useCache: false,
+    });
+    await vox.speakVoxCpm({
+      text: 'ជួយខ្ញុំផង ខ្ញុំភ័យណាស់',
+      voiceId: '__design__',
+      cloneMode: 'design',
+      anchorKey: charAk,
+      personaPrompt: 'young boy child bright clear cheerful playful voice',
+      emotionStyle: 'scared',
+      emotionStyleMode: 'expressive',
+      isNarrator: false,
+      mastering: 'none',
+      useCache: false,
+    });
     assert.equal(calls[2].cloneMode, 'design');
-    assert.ok(calls[2].style.includes('young boy child'));
-    assert.equal(calls[3].cloneMode, 'reference');
+    assert.ok(calls[2].style.includes('young boy child') && !calls[2].style.includes('angry'), `Anchor beat must stay clean persona: ${calls[2].style}`);
+    assert.equal(calls[3].cloneMode, 'ultimate');
     assert.equal(calls[3].hasRefAudio, true);
-    assert.ok(/scared|frightened/i.test(calls[3].style), `Expected scared emotion on GPU call, got: ${calls[3].style}`);
+    assert.equal(calls[3].style, ''); // strict lock keeps speaker 100% locked!
+    assert.equal(calls[4].cloneMode, 'reference'); // short line safely drops prompt_text
+    assert.equal(calls[4].hasRefAudio, true);
+    assert.equal(calls[4].style, '');
+    assert.equal(calls[5].style, 'nervous worried tone'); // gentle prosody-only cue
+    assert.ok(!/shouting|whispering|sobbing|breathy|screaming|loud|quiet|deep|high|voice/i.test(calls[5].style));
+    assert.ok(/scared|frightened/i.test(calls[6].style)); // expressive opt-in works
   } finally {
     await vox.clearRoleAnchors();
     mockSrv.close();

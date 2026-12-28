@@ -14,6 +14,7 @@ const DEFAULT_PREFS = {
   speedMode: 'balanced',      // 'fast' | 'balanced' | 'studio'
   cloneMode: 'reference',     // 'reference' | 'ultimate' | 'design'
   mastering: 'cinema',        // 'cinema' | 'studio_clean' | 'clarity' | 'broadcast' | 'trim'
+  emotionStyleMode: 'strict', // 'strict' (100% locked character voice) | 'gentle' (safe tone cues) | 'expressive' (full style tags)
   useStyleTag: true,
   cleanRefNoise: true,
   consistentCast: true,
@@ -52,6 +53,7 @@ function loadPrefs() {
       speedMode,
       cloneMode: ['ultimate', 'reference', 'design'].includes(raw.cloneMode) ? raw.cloneMode : 'reference',
       mastering: ['cinema', 'studio_clean', 'clarity', 'broadcast', 'trim', 'none'].includes(raw.mastering) ? raw.mastering : 'cinema',
+      emotionStyleMode: ['strict', 'gentle', 'expressive'].includes(raw.emotionStyleMode) ? raw.emotionStyleMode : 'strict',
       useStyleTag: raw.useStyleTag !== false,
       cleanRefNoise: raw.cleanRefNoise !== false,
       singleVoiceAllRoles: Boolean(raw.singleVoiceAllRoles),
@@ -77,6 +79,7 @@ export function setStoryVoicePrefs(patch = {}) {
     speedMode: nextSpeed,
     cloneMode: ['ultimate', 'reference', 'design'].includes(patch.cloneMode ?? prefs.cloneMode) ? (patch.cloneMode ?? prefs.cloneMode) : prefs.cloneMode,
     mastering: ['cinema', 'studio_clean', 'clarity', 'broadcast', 'trim', 'none'].includes(patch.mastering ?? prefs.mastering) ? (patch.mastering ?? prefs.mastering) : prefs.mastering,
+    emotionStyleMode: ['strict', 'gentle', 'expressive'].includes(patch.emotionStyleMode ?? prefs.emotionStyleMode) ? (patch.emotionStyleMode ?? prefs.emotionStyleMode) : prefs.emotionStyleMode,
     singleVoiceAllRoles: typeof patch.singleVoiceAllRoles === 'boolean' ? patch.singleVoiceAllRoles : prefs.singleVoiceAllRoles,
     roleRefs: nextRefs,
   };
@@ -228,6 +231,7 @@ export function geminiVoiceSpecFor(story, who, lang = 'km', narrator = 'f', emo 
     voiceId: roleVoice,
     cloneMode: roleVoice === '__design__' ? 'design' : p.cloneMode,
     mastering: p.mastering,
+    emotionStyleMode: p.emotionStyleMode || 'strict',
     useStyleTag: p.useStyleTag,
     cleanRefNoise: p.cleanRefNoise,
     tune,

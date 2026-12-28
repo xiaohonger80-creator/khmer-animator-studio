@@ -142,12 +142,13 @@ function readBeatTune(beatId) {
 
 function clipCacheKey(req, emoTag, look, provider = 'auto') {
   return JSON.stringify({
-    v: 2,
+    v: 3,
     text: req.text,
     voice: req.voice,
     nar: req.isNarrator ? 1 : 0,
     prov: provider || 'auto',
     tune: req.tune || 'normal',
+    em: req.emotionStyleMode || 'strict',
     mast: req.mastering || 'cinema',
     voicePrompt: req.personaPrompt || req.voicePrompt || '',
     stylePrompt: req.isNarrator ? '' : (req.emotionStyle || req.stylePrompt || ''),
@@ -302,6 +303,7 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
     cloneMode: req.cloneMode || 'reference',
     tune: req.tune || 'normal',
     mastering: req.mastering || 'cinema',
+    emotionStyleMode: req.emotionStyleMode || 'strict',
     useStyleTag: req.useStyleTag !== false,
     cleanRefNoise: req.cleanRefNoise !== false,
     isNarrator,
@@ -623,6 +625,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
             cloneMode: j.req.cloneMode || 'reference',
             tune: j.req.tune || 'normal',
             mastering: j.req.mastering || 'cinema',
+            emotionStyleMode: j.req.emotionStyleMode || 'strict',
             useStyleTag: j.req.useStyleTag !== false,
             isNarrator: j.isNarrator,
             emotionStyle: j.isNarrator ? '' : (j.req.emotionStyle || j.req.stylePrompt || ''),
