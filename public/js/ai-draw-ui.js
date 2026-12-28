@@ -1,7 +1,8 @@
 // UI & Studio Hooks for Live AI Drawing (Objects, Locations, Characters) + Saved Reusable Library.
 // Attaches cleanly via additive DOM observers and callbacks without modifying existing app.js workflows.
 import { PLACES, PROPS, LOOKS } from './catalog.js';
-import { INFO } from './names.js';
+import { INFO, infoOf } from './names.js';
+import { LOOK_KM } from './paste.js';
 import { SETS, drawProp, sky, clouds, tint, INDOOR } from './places.js';
 import { drawActor, poseAt, LOOK } from './rig.js';
 import {
@@ -37,6 +38,7 @@ const ENGINE_KM = {
   'sd-image': 'Stable Diffusion',
   quick: 'គូររហ័សក្នុងកម្មវិធី',
   upload: 'រូបភាពផ្ទាល់ខ្លួន',
+  builtin: '🔒 មានស្រាប់',
 };
 const IDEAS = {
   object: ['ទូកង', 'ដាវភ្លើង', 'កញ្ចក់វេទមន្ត', 'ដ្រូន', 'កាហ្វេ', 'គុយទាវ', 'សត្វភីនិក', 'ចេតិយ'],
@@ -44,6 +46,15 @@ const IDEAS = {
   character: ['ទេពអប្សរ', 'យក្ស', 'ព្រះនាង', 'ព្រះអង្គម្ចាស់', 'តាឥសី', 'អ្នកអវកាស', 'ចុងភៅ', 'នីនចា'],
 };
 const ROLE_KM = { h: 'តួឯក', f: 'មិត្ត', e: 'ចាស់ទុំ', x: 'ភ្ញៀវ' };
+const CORE_PROP_KM = {
+  compost: 'រណ្តៅជីកំប៉ុស', chest: 'ហិប', boat: 'ទូក', fire: 'ភ្លើង', table: 'តុ', well: 'អណ្តូងទឹក',
+  basket: 'កន្ត្រក', sign: 'ផ្លាកសញ្ញា', drum: 'ស្គរ', mango: 'ដើមស្វាយ', radio: 'វិទ្យុ', ship: 'កប៉ាល់',
+  cart: 'រទេះរុញ', tent: 'តង់', crystal: 'គ្រីស្តាល់', flowers: 'ផ្កា', trophy: 'ពានរង្វាន់', lamp: 'ចង្កៀង',
+  sack: 'បាវ', bridge: 'ស្ពាន', brokenbridge: 'ស្ពានបាក់', motorbike: 'ម៉ូតូ', bicycle: 'កង់', car: 'ឡាន',
+  tuktuk: 'កង់បីទុកទុក', truck: 'ឡានដឹកទំនិញ', tractor: 'ត្រាក់ទ័រ', oxcart: 'រទេះគោ', bus: 'ឡានក្រុង',
+  plane: 'យន្តហោះ', house: 'ផ្ទះ', tree: 'ដើមឈើ', rock: 'ថ្ម', bed: 'គ្រែ', chair: 'កៅអី', tv: 'ទូរទស្សន៍',
+  computer: 'កុំព្យូទ័រ', jar: 'ពាងទឹក', ball: 'បាល់', ladder: 'ជណ្តើរ', books: 'សៀវភៅ', money: 'លុយ', birthday: 'នំខួបកំណើត',
+};
 
 let hooks = null;
 let modal = null;
@@ -56,14 +67,86 @@ let previewAction = 'wave';
 let previewInHand = false;
 let previewRaf = 0;
 let libFilter = 'all';
+let libSource = 'all'; // 'all' | 'custom' | 'builtin'
 let libQuery = '';
+let libPage = 0;
+const LIB_PAGE_SIZE = 24;
 let variantCount = 0;
 let drawBusy = false;
+let builtinCache = null;
+let builtinCacheSig = '';
+
+function getBuiltinAssets() {
+  const placeKeys = Object.keys(PLACES).filter(k => !k.startsWith('ai_'));
+  const propKeys = PROPS.filter(k => !k.startsWith('ai_'));
+  const lookKeys = LOOKS.filter(k => !k.startsWith('ai_'));
+  const sig = `${placeKeys.length}|${propKeys.length}|${lookKeys.length}`;
+  if (builtinCache && builtinCacheSig === sig) return builtinCache;
+
+  const sortCoreFirst = (keys, prefixTest) => {
+    const core = [], world = [];
+    for (const k of keys) (prefixTest(k) ? world : core).push(k);
+    return [...core, ...world];
+  };
+
+  const out = [];
+  for (const key of sortCoreFirst(propKeys, k => /^(?:wa|wam|wo|wom)_/.test(k))) {
+    const inf = infoOf(key) || {};
+    const km = inf.km?.[0] || CORE_PROP_KM[key] || key;
+    const en = inf.en?.[0] || key;
+    out.push({
+      id: `builtin:object:${key}`,
+      key,
+      type: 'object',
+      engine: 'builtin',
+      _builtin: true,
+      name_km: km,
+      name_en: en,
+      words_km: inf.km || [],
+      hand: Boolean(inf.hand),
+      w: Number(inf.w) || 60,
+      h: Number(inf.h) || 85,
+    });
+  }
+  for (const key of sortCoreFirst(placeKeys, k => k.startsWith('wp_'))) {
+    const km = PLACES[key] || key;
+    out.push({
+      id: `builtin:place:${key}`,
+      key,
+      type: 'place',
+      engine: 'builtin',
+      _builtin: true,
+      name_km: km,
+      name_en: key.replace(/_/g, ' '),
+      words_km: [],
+    });
+  }
+  for (const key of sortCoreFirst(lookKeys, k => /^(?:wc|wcm)_/.test(k))) {
+    const lk = LOOK[key] || {};
+    const km = LOOK_KM[key] || lk.km || key;
+    const en = lk.en || key.replace(/_/g, ' ');
+    out.push({
+      id: `builtin:character:${key}`,
+      key,
+      type: 'character',
+      engine: 'builtin',
+      _builtin: true,
+      name_km: km,
+      name_en: en,
+      gender: lk.gender || '',
+      words_km: [],
+    });
+  }
+
+  builtinCache = out;
+  builtinCacheSig = sig;
+  return out;
+}
 
 function propLabel(key) {
   const custom = getAiAssets().find(a => a.key === key);
   if (custom) return `✨ ${custom.name_km}`;
-  return INFO[key]?.km?.[0] || key;
+  return INFO[key]?.km?.[0] || CORE_PROP_KM[key] || key;
 }
 
 function getTargetScene() {
@@ -232,13 +315,19 @@ function ensureModal() {
         </div>
       </div>
 
-      <!-- TAB 2: SAVED LIBRARY -->
+      <!-- TAB 2: SAVED & BUILT-IN LIBRARY -->
       <div id="aidTabLib" class="col" hidden>
         <div class="aid-lib-bar">
           <div class="seg" id="aidLibFilter" role="radiogroup"></div>
-          <input type="text" id="aidLibSearch" placeholder="ស្វែងរករូបដែលបានរក្សាទុក...">
+          <div class="seg aid-lib-src" id="aidLibSource" role="radiogroup"></div>
+          <input type="text" id="aidLibSearch" placeholder="ស្វែងរក (ខ្មែរ/English)...">
         </div>
         <div id="aidLibGrid" class="aid-lib-grid"></div>
+        <div id="aidLibPager" class="aid-lib-pager">
+          <button type="button" id="aidLibPrev">⬅ មុន</button>
+          <span id="aidLibInfo" class="hint"></span>
+          <button type="button" id="aidLibNext">បន្ទាប់ ➡</button>
+        </div>
       </div>
 
       <!-- TAB 3: ENGINE SETTINGS -->
@@ -286,7 +375,9 @@ function ensureModal() {
   $('aidRegen').onclick = () => runDraw(true);
   $('aidUploadBtn').onclick = () => $('aidFileInput').click();
   $('aidFileInput').onchange = handleUploadFile;
-  $('aidLibSearch').oninput = e => { libQuery = e.target.value.trim().toLowerCase(); renderLibrary(); };
+  $('aidLibSearch').oninput = e => { libQuery = e.target.value.trim().toLowerCase(); libPage = 0; renderLibrary(); };
+  $('aidLibPrev').onclick = () => { if (libPage > 0) { libPage--; renderLibrary(); } };
+  $('aidLibNext').onclick = () => { libPage++; renderLibrary(); };
   $('aidCfgSave').onclick = handleSaveConfig;
   modal.querySelectorAll('[data-clear]').forEach(btn => {
     btn.onclick = async () => {
@@ -377,9 +468,11 @@ function renderApplyBox() {
   box.hidden = false;
   box.replaceChildren();
   const sc = getTargetScene();
+  const isBuiltin = Boolean(currentAsset._builtin);
+  const srcNote = isBuiltin ? 'រូបមានស្រាប់ក្នុងកម្មវិធី (🔒 មិនអាចលុបបាន)' : 'រក្សាទុកក្នុងបណ្ណាល័យរួចហើយ · ប្រើបានរហូត!';
   if (currentAsset.type === 'place') {
     box.append(
-      el('div', { className: 'hint', textContent: `រក្សាទុកក្នុងបណ្ណាល័យរួចហើយ (${currentAsset.name_km}) · ប្រើបានរហូត!` }),
+      el('div', { className: 'hint', textContent: `${currentAsset.name_km} — ${srcNote}` }),
       el('button', {
         type: 'button', className: 'gold',
         textContent: `✅ ដាក់ជាទីតាំងក្នុងឈុត «${sc?.title?.km || 'បច្ចុប្បន្ន'}» ភ្លាម`,
@@ -388,7 +481,7 @@ function renderApplyBox() {
     );
   } else if (currentAsset.type === 'object') {
     box.append(
-      el('div', { className: 'hint', textContent: `រក្សាទុកក្នុងបណ្ណាល័យរួចហើយ (${currentAsset.name_km})${currentAsset.hand ? ' · អាចកាន់ក្នុងដៃបាន' : ''}` }),
+      el('div', { className: 'hint', textContent: `${currentAsset.name_km}${currentAsset.hand ? ' · អាចកាន់ក្នុងដៃបាន' : ''} — ${srcNote}` }),
       el('button', {
         type: 'button', className: 'gold',
         textContent: `✅ ដាក់វត្ថុនេះក្នុងឈុត «${sc?.title?.km || 'បច្ចុប្បន្ន'}» ភ្លាម`,
@@ -401,7 +494,7 @@ function renderApplyBox() {
       type: 'button', className: 'gold', textContent: '✅ ដាក់ឱ្យតួអង្គនេះភ្លាម',
       onclick: () => { applyAssetToStudio(currentAsset, sel.value); setStatus(`បានប្តូររូបរាង ${story.cast[sel.value].name.km} ជា «${currentAsset.name_km}» រួចហើយ!`); },
     }));
-    box.append(el('div', { className: 'hint', textContent: `រក្សាទុកតួអង្គ «${currentAsset.name_km}» រួចហើយ · ប្រើបានរាល់រឿងក្រោយ!` }), row);
+    box.append(el('div', { className: 'hint', textContent: `តួអង្គ «${currentAsset.name_km}» — ${srcNote}` }), row);
   }
 }
 
@@ -410,7 +503,7 @@ function renderDrawTab() {
     drawType = v;
     previewInHand = false;
     if (currentAsset && currentAsset.type !== v) currentAsset = null;
-    $('aidRegen').disabled = !currentAsset;
+    $('aidRegen').disabled = !currentAsset || Boolean(currentAsset._builtin);
     renderDrawTab();
   });
   $('aidChips').replaceChildren(...(IDEAS[drawType] || []).map(w => el('button', {
@@ -446,7 +539,7 @@ async function runDraw(isRegen = false) {
   $('aidGo').disabled = $('aidRegen').disabled = true;
   setStatus(`AI កំពុងគូរ${TYPE_KM[drawType]} «${name}» ភ្លាមៗ...`);
   try {
-    const existingId = isRegen && currentAsset && currentAsset.type === drawType ? currentAsset.id : null;
+    const existingId = isRegen && currentAsset && !currentAsset._builtin && currentAsset.type === drawType ? currentAsset.id : null;
     const { asset } = await requestAiDraw({
       type: drawType,
       name,
@@ -467,7 +560,7 @@ async function runDraw(isRegen = false) {
   } finally {
     drawBusy = false;
     $('aidGo').disabled = false;
-    $('aidRegen').disabled = !currentAsset;
+    $('aidRegen').disabled = !currentAsset || Boolean(currentAsset._builtin);
   }
 }
 
@@ -503,62 +596,115 @@ async function handleUploadFile(e) {
 function renderLibrary() {
   const grid = $('aidLibGrid');
   if (!grid) return;
-  segButtons($('aidLibFilter'), [['all', 'ទាំងអស់'], ['object', 'វត្ថុ'], ['place', 'ទីតាំង'], ['character', 'តួអង្គ']], libFilter, v => { libFilter = v; renderLibrary(); });
-  const list = getAiAssets().filter(a => (libFilter === 'all' || a.type === libFilter) && (!libQuery || `${a.name_km} ${a.name_en} ${(a.words_km || []).join(' ')}`.toLowerCase().includes(libQuery)));
+  segButtons($('aidLibFilter'), [['all', 'ទាំងអស់'], ['object', 'វត្ថុ'], ['place', 'ទីតាំង'], ['character', 'តួអង្គ']], libFilter, v => { libFilter = v; libPage = 0; renderLibrary(); });
+  segButtons($('aidLibSource'), [['all', 'ទាំងអស់'], ['custom', '✨ រូបខ្ញុំ'], ['builtin', '🔒 មានស្រាប់']], libSource, v => { libSource = v; libPage = 0; renderLibrary(); });
+
+  const customList = getAiAssets().slice().reverse();
+  const builtinList = getBuiltinAssets();
+  const combined = libSource === 'custom'
+    ? customList
+    : libSource === 'builtin'
+      ? builtinList
+      : [...customList, ...builtinList];
+
+  const list = combined.filter(a => {
+    if (libFilter !== 'all' && a.type !== libFilter) return false;
+    if (!libQuery) return true;
+    return `${a.name_km || ''} ${a.name_en || ''} ${a.key || ''} ${(a.words_km || []).join(' ')}`.toLowerCase().includes(libQuery);
+  });
+
+  const pager = $('aidLibPager');
   if (!list.length) {
-    grid.replaceChildren(el('div', { className: 'aid-empty', textContent: 'មិនទាន់មានរូបដែលបានរក្សាទុកទេ។ ចូលផ្ទាំង «គូរថ្មីភ្លាមៗ» ដើម្បីឱ្យ AI គូរ!' }));
+    if (pager) pager.hidden = true;
+    grid.replaceChildren(el('div', {
+      className: 'aid-empty',
+      textContent: libSource === 'custom'
+        ? 'មិនទាន់មានរូបដែលអ្នកបានគូររក្សាទុកទេ។ សាកជ្រើស «🔒 មានស្រាប់» ឬ «🎨 គូរថ្មីភ្លាមៗ»!'
+        : 'រកមិនឃើញរូបត្រូវនឹងពាក្យស្វែងរកទេ។',
+    }));
     return;
   }
-  grid.replaceChildren(...list.slice().reverse().map(a => {
+
+  const totalPages = Math.max(1, Math.ceil(list.length / LIB_PAGE_SIZE));
+  libPage = Math.max(0, Math.min(libPage, totalPages - 1));
+  const slice = list.slice(libPage * LIB_PAGE_SIZE, (libPage + 1) * LIB_PAGE_SIZE);
+
+  if (pager) {
+    pager.hidden = totalPages <= 1 && list.length <= LIB_PAGE_SIZE;
+    $('aidLibInfo').textContent = `ទំព័រ ${kmNum(libPage + 1)} / ${kmNum(totalPages)} (${kmNum(list.length)} រូប)`;
+    $('aidLibPrev').disabled = libPage <= 0;
+    $('aidLibNext').disabled = libPage >= totalPages - 1;
+  }
+
+  grid.replaceChildren(...slice.map(a => {
+    const isBuiltin = Boolean(a._builtin);
     const cv = el('canvas', { width: 240, height: 140 });
     renderAssetPreview(cv, a, 0.5);
-    const card = el('div', { className: 'aid-card' },
+
+    const btns = [
+      el('button', {
+        type: 'button', className: 'gold', textContent: 'ប្រើឥឡូវ',
+        onclick: () => {
+          if (!hooks?.getStory?.()) {
+            hooks?.notice?.('សូមបង្កើត ឬបើករឿងជាមុនសិន ដើម្បីដាក់ចូលរឿង!');
+            return;
+          }
+          if (a.type === 'character') { openAiDraw({ type: a.type, asset: a }); return; }
+          applyAssetToStudio(a);
+          hooks?.notice?.(`បានប្រើ ${TYPE_KM[a.type]} «${a.name_km}» ក្នុងឈុតរួចហើយ!`);
+          modal.close();
+        },
+      }),
+    ];
+
+    if (isBuiltin) {
+      btns.push(el('button', {
+        type: 'button', textContent: 'មើល',
+        title: 'មើលគំរូធំ (រូបមានស្រាប់ មិនអាចលុបបាន)',
+        onclick: () => { openAiDraw({ type: a.type, asset: a }); },
+      }));
+    } else {
+      btns.push(
+        el('button', {
+          type: 'button', textContent: 'កែ/គូរថ្មី',
+          onclick: () => { openAiDraw({ type: a.type, asset: a, name: a.name_km, desc: a.prompt || '' }); },
+        }),
+        el('button', {
+          type: 'button', textContent: 'លុប',
+          onclick: async () => {
+            try {
+              const story = hooks?.getStory?.();
+              if (story) {
+                for (const s of story.scenes || []) {
+                  if (s.place === a.key) s.place = 'village';
+                  if (s.props) s.props = s.props.filter(p => p.name !== a.key);
+                  for (const b of s.beats || []) {
+                    if (b.prop === a.key) delete b.prop;
+                    for (const act of b.acts || []) if (act.action === 'hold:' + a.key) act.action = 'idle';
+                  }
+                }
+                for (const c of Object.values(story.cast || {})) if (c.look === a.key) c.look = c.gender === 'f' ? 'girl' : 'boy';
+              }
+              await requestAiDelete(a.id);
+              if (currentAsset?.id === a.id) currentAsset = null;
+              renderLibrary();
+              hooks?.edited?.(false);
+              refreshStudioUI();
+            } catch (err) { hooks?.notice?.(err.message); }
+          },
+        }),
+      );
+    }
+
+    const card = el('div', { className: `aid-card${isBuiltin ? ' is-builtin' : ''}` },
       cv,
       el('div', { className: 'aid-card-body' },
         el('div', { className: 'aid-card-top' },
-          el('span', { className: 'aid-card-name', textContent: a.name_km, title: a.name_km }),
+          el('span', { className: 'aid-card-name', textContent: a.name_km, title: `${a.name_km} (${a.name_en || a.key})` }),
           el('span', { className: 'aid-kind', textContent: TYPE_KM[a.type] }),
         ),
         el('div', { className: 'aid-card-meta', textContent: `${ENGINE_KM[a.engine] || a.engine}${a.hand ? ' · កាន់ដៃបាន' : ''}` }),
-        el('div', { className: 'aid-card-btns' },
-          el('button', {
-            type: 'button', className: 'gold', textContent: 'ប្រើឥឡូវ',
-            onclick: () => {
-              if (a.type === 'character') { openAiDraw({ type: a.type, asset: a }); return; }
-              applyAssetToStudio(a);
-              hooks?.notice?.(`បានប្រើ ${TYPE_KM[a.type]} «${a.name_km}» ក្នុងឈុតរួចហើយ!`);
-              modal.close();
-            },
-          }),
-          el('button', {
-            type: 'button', textContent: 'កែ/គូរថ្មី',
-            onclick: () => { openAiDraw({ type: a.type, asset: a, name: a.name_km, desc: a.prompt || '' }); },
-          }),
-          el('button', {
-            type: 'button', textContent: 'លុប',
-            onclick: async () => {
-              try {
-                const story = hooks?.getStory?.();
-                if (story) {
-                  for (const s of story.scenes || []) {
-                    if (s.place === a.key) s.place = 'village';
-                    if (s.props) s.props = s.props.filter(p => p.name !== a.key);
-                    for (const b of s.beats || []) {
-                      if (b.prop === a.key) delete b.prop;
-                      for (const act of b.acts || []) if (act.action === 'hold:' + a.key) act.action = 'idle';
-                    }
-                  }
-                  for (const c of Object.values(story.cast || {})) if (c.look === a.key) c.look = c.gender === 'f' ? 'girl' : 'boy';
-                }
-                await requestAiDelete(a.id);
-                if (currentAsset?.id === a.id) currentAsset = null;
-                renderLibrary();
-                hooks?.edited?.(false);
-                refreshStudioUI();
-              } catch (err) { hooks?.notice?.(err.message); }
-            },
-          }),
-        ),
+        el('div', { className: 'aid-card-btns' }, ...btns),
       ),
     );
     return card;
@@ -608,10 +754,11 @@ async function handleSaveConfig() {
 
 function switchTab(t) {
   activeTab = t;
-  const count = getAiAssets().length;
+  const customCount = getAiAssets().length;
+  const builtinCount = getBuiltinAssets().length;
   segButtons($('aidTabs'), [
     ['draw', '🎨 គូរថ្មីភ្លាមៗ'],
-    ['lib', `📚 រូបដែលរក្សាទុក (${kmNum(count)})`],
+    ['lib', `📚 បណ្ណាល័យ (${kmNum(customCount + builtinCount)})`],
     ['cfg', '⚙️ ម៉ាស៊ីន AI'],
   ], activeTab, switchTab);
   $('aidTabDraw').hidden = t !== 'draw';
@@ -630,7 +777,7 @@ export function openAiDraw({ type = 'object', name = '', desc = '', sceneId = nu
   if (name) $('aidName').value = name;
   else if (!asset) $('aidName').value = '';
   $('aidDesc').value = desc || '';
-  $('aidRegen').disabled = !currentAsset;
+  $('aidRegen').disabled = !currentAsset || Boolean(currentAsset._builtin);
   setStatus('');
   switchTab(tab);
   if (!modal.open) modal.showModal();
