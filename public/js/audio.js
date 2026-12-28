@@ -13,8 +13,8 @@ export function voiceFor(story, who, lang, narrator, emo = null) {
   return geminiVoiceSpecFor(story, who, lang, narrator, funnySettings.emotionVoice ? emo : null);
 }
 
-// Studio broadcast voice polish: removes DC/rumble, preserves natural breaths, smooth cosine edges, soft-knee leveling
-function masterHumanVoice(raw) {
+// Studio broadcast voice polish: when server already mastered at 48 kHz (VoxCPM2), skip double-EQ!
+function masterHumanVoice(raw, { alreadyMastered = false } = {}) {
   // Trim only dead digital silence while preserving soft Khmer initial consonants (45ms lead-in) and natural tail (175ms)
   const th = 0.0012;
   let s = 0, e = raw.length - 1;
@@ -26,13 +26,26 @@ function masterHumanVoice(raw) {
   const len = max(1, e - s);
   const pcm = new Float32Array(len);
 
-  // 1. Clean 75Hz 1st-order high-pass filter (removes mic rumble/DC while preserving warm chest resonance)
+  if (alreadyMastered) {
+    // Preserve VoxCPM2 FFmpeg 48 kHz cinema mastering untouched; apply only silky edge fades + safety ceiling
+    const fadeIn = min(floor(RATE * 0.010), floor(len * 0.25));
+    const fadeOut = min(floor(RATE * 0.024), floor(len * 0.25));
+    for (let i = 0; i < len; i++) {
+      let v = raw[s + i];
+      if (v > 0.92) v = 0.92;
+      else if (v < -0.92) v = -0.92;
+      if (i < fadeIn) v *= 0.5 - 0.5 * Math.cos((i / fadeIn) * PI);
+      if (i >= len - fadeOut) v *= 0.5 - 0.5 * Math.cos(((len - 1 - i) / max(1, fadeOut)) * PI);
+      pcm[i] = v;
+    }
+    return pcm;
+  }
+
+  // Fallback polish for unmastered sources: 75Hz high-pass + gentle presence + RMS leveling
   const rc = 1 / (TAU * 75);
   const dt = 1 / RATE;
   const alphaHp = rc / (rc + dt);
   let prevIn = 0, prevOut = 0;
-
-  // 2. Subtle high-shelf air/clarity tilt (+1.2dB gentle presence for crisp close-mic voice)
   let lpPrev = 0;
   const lpAlpha = 0.18;
 
@@ -51,7 +64,6 @@ function masterHumanVoice(raw) {
     if (q > pk) pk = q;
   }
 
-  // 3. Natural RMS leveling + gentle soft-knee limiter (keeps natural human speech dynamics without harshness)
   const rms = sqrt(sumSq / max(1, activeN));
   const gain = min(0.17 / max(0.01, rms), 1.05 / max(0.01, pk));
   const fadeIn = min(floor(RATE * 0.012), floor(len * 0.25));
@@ -59,13 +71,11 @@ function masterHumanVoice(raw) {
 
   for (let i = 0; i < len; i++) {
     let v = pcm[i] * gain;
-    // Soft-knee saturation only above 0.78 so normal speech stays 100% transparent
     const av = abs(v);
     if (av > 0.78) {
       const excess = (av - 0.78) / 0.22;
       v = Math.sign(v) * (0.78 + 0.17 * (excess / (1 + excess)));
     }
-    // Silky cosine fade-in / fade-out (zero clicks)
     if (i < fadeIn) v *= 0.5 - 0.5 * Math.cos((i / fadeIn) * PI);
     if (i >= len - fadeOut) v *= 0.5 - 0.5 * Math.cos(((len - 1 - i) / max(1, fadeOut)) * PI);
     pcm[i] = v;
@@ -104,8 +114,8 @@ export function audioClipCacheStats() {
   return { entries: clipCache.size, approxMB: Number(((clipCacheSamples * 4) / 1e6).toFixed(1)) };
 }
 
-function buildClip(raw, emoTag = '', look = null, isNarrator = false) {
-  let pcm = masterHumanVoice(raw);
+function buildClip(raw, emoTag = '', look = null, isNarrator = false, { alreadyMastered = false } = {}) {
+  let pcm = masterHumanVoice(raw, { alreadyMastered });
   // Narrator stays smooth, even, and natural from start to end (no per-beat volume/emotion jumps!)
   if (emoTag && !isNarrator) pcm = applyVoiceEmotionDsp(pcm, emoTag, look);
   const hop = RATE / 50, env = new Float32Array(Math.ceil(pcm.length / hop));
@@ -132,16 +142,19 @@ function readBeatTune(beatId) {
 
 function clipCacheKey(req, emoTag, look, provider = 'auto') {
   return JSON.stringify({
+    v: 2,
     text: req.text,
     voice: req.voice,
     nar: req.isNarrator ? 1 : 0,
     prov: provider || 'auto',
-    voicePrompt: req.voicePrompt || '',
-    stylePrompt: req.isNarrator ? '' : (req.stylePrompt || ''),
+    tune: req.tune || 'normal',
+    mast: req.mastering || 'cinema',
+    voicePrompt: req.personaPrompt || req.voicePrompt || '',
+    stylePrompt: req.isNarrator ? '' : (req.emotionStyle || req.stylePrompt || ''),
     anchorKey: req.anchorKey || '',
     ref: req.referenceVoiceId || '',
     cfg: req.cfgValue || 2.0,
-    steps: req.inferenceTimesteps || 6,
+    steps: req.inferenceTimesteps || 12,
     emo: req.isNarrator ? '' : (emoTag || ''),
     ro: Number(req.rateOffset) || 0,
     po: Number(req.pitchOffset) || 0,
@@ -281,19 +294,29 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
   const key = clipCacheKey(req, emoTag, look, provider);
   if (!forceFresh && clipCache.has(key)) return clipCache.get(key);
 
-  const steps = stepsOverride ?? (req.inferenceTimesteps || 5);
+  const steps = stepsOverride ?? (req.inferenceTimesteps || 12);
   const res = await fetchVoxAudio({
     text: req.text,
     voice: req.voice,
+    voiceId: req.voiceId || req.voice,
+    cloneMode: req.cloneMode || 'reference',
+    tune: req.tune || 'normal',
+    mastering: req.mastering || 'cinema',
+    useStyleTag: req.useStyleTag !== false,
+    cleanRefNoise: req.cleanRefNoise !== false,
     isNarrator,
-    provider,
-    stylePrompt: isNarrator ? '' : (req.stylePrompt || ''),
+    provider: 'voxcpm',
+    anchorKey: req.anchorKey || '',
+    personaPrompt: req.personaPrompt || req.voicePrompt || '',
+    emotionStyle: isNarrator ? '' : (req.emotionStyle || req.stylePrompt || ''),
+    stylePrompt: isNarrator ? '' : (req.emotionStyle || req.stylePrompt || ''),
+    steps,
+    cfgValue: Number(req.cfgValue) || 2.0,
     languageCode: req.languageCode || 'km-KH',
-    model: req.model || 'auto',
+    model: req.model || 'sumnim/VoxCPM2-Khmer',
     rateOffset: Number(req.rateOffset) || 0,
     pitchOffset: Number(req.pitchOffset) || 0,
     useCache: !forceFresh,
-    ...(provider === 'voxcpm' ? { allowFallback: true } : {}),
   }, cancelled);
   let a = res.pcm;
   let engineUsed = String(res.engineUsed || '');
@@ -316,7 +339,8 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
     fallbackUsed = Boolean(retryRes.fallbackUsed);
     check = verifyClipCompleteness(a, req.text, RATE);
   }
-  const clip = buildClip(a, emoTag, look, isNarrator);
+  const alreadyMastered = /^voxcpm/i.test(engineUsed);
+  const clip = buildClip(a, emoTag, look, isNarrator, { alreadyMastered });
   clip.verified = check.ok;
   clip.engineUsed = engineUsed;
   clip.fallbackUsed = fallbackUsed;
@@ -513,25 +537,16 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 }
 async function detectTransportInfo(speedProfile) {
   const now = Date.now();
-  if (now - transportProbe.ts < 6_000) {
-    if (transportProbe.isVoxCpm) return { ...transportProbe, concurrency: 1 };
-    const cap = transportProbe.isBuiltin ? 10 : (speedProfile.maxParallelCloud || 4);
-    return { ...transportProbe, concurrency: min(transportProbe.concurrency, cap) };
-  }
+  if (now - transportProbe.ts < 6_000) return { ...transportProbe, concurrency: 2, isVoxCpm: true, isBuiltin: false, provider: 'voxcpm' };
   try {
-    const r = await fetch('/api/gemini-tts/status', { signal: AbortSignal.timeout(4000) });
+    const r = await fetch('/api/voxcpm/status', { signal: AbortSignal.timeout(4000) });
     if (r.ok) {
       const st = await r.json();
-      const keyCount = Number(st.keyCount) || 0;
-      const isVoxCpm = Boolean(st.isVoxCpm || st.provider === 'voxcpm');
-      const isBuiltin = !isVoxCpm && Boolean(st.isBuiltin || st.provider === 'unlimited' || !st.hasApiKey || st.geminiCoolingAll);
-      const rec = isVoxCpm ? 1 : (Number(st.recommendedConcurrency) || (isBuiltin ? 10 : 4));
-      transportProbe = { ts: now, concurrency: isVoxCpm ? 1 : (isBuiltin ? min(10, max(6, rec)) : rec), isBuiltin, isVoxCpm, provider: st.provider || 'auto', keyCount };
-      const cap = isVoxCpm ? 1 : (isBuiltin ? 10 : (speedProfile.maxParallelCloud || 4));
-      return { ...transportProbe, concurrency: min(transportProbe.concurrency, cap) };
+      transportProbe = { ts: now, concurrency: Number(st.recommendedConcurrency) || 2, isBuiltin: false, isVoxCpm: true, provider: 'voxcpm', keyCount: 0 };
+      return transportProbe;
     }
-  } catch { /* default safely to fast built-in parallel daemon */ }
-  return { concurrency: 8, isBuiltin: true, isVoxCpm: false, provider: 'auto', keyCount: 0 };
+  } catch { /* fallback */ }
+  return { concurrency: 2, isBuiltin: false, isVoxCpm: true, provider: 'voxcpm', keyCount: 0 };
 }
 
 export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
@@ -556,12 +571,10 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
     }
   }
 
-  // Decide ONE consistent engine family for the ENTIRE story BEFORE hitting cache or network!
-  // On Free Tier `auto` (10 Gemini calls/day), any story > 10 beats CANNOT finish on Gemini without
-  // splitting the narrator half-WAV / half-MP3 -> lock cleanly to 100% Built-In Neural Khmer!
-  let isVoxCpm = Boolean(transport.isVoxCpm || transport.provider === 'voxcpm');
-  let builtinActive = !isVoxCpm && (transport.isBuiltin || (transport.provider === 'auto' && allJobs.length > 10 && transport.keyCount < 3));
-  let storyProvider = isVoxCpm ? 'voxcpm' : (builtinActive ? 'unlimited' : (transport.provider === 'gemini' ? 'gemini' : 'auto'));
+  // Pure VoxCPM2-Khmer Cloud GPU Pool for 100% of beats (1 beat = 1 clean voice-locked WAV)
+  let isVoxCpm = true;
+  let builtinActive = false;
+  let storyProvider = 'voxcpm';
 
   const emitVoxProgress = (active, curDone, totalN, startedAtMs, completedCold) => {
     if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
@@ -598,20 +611,25 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
   const serverHits = new Set();
   if (uncached.length > 1) {
     try {
-      const r = await fetch('/api/gemini-tts/cache-batch', {
+      const r = await fetch('/api/voxcpm/cache-batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           items: uncached.map(j => ({
             text: j.req.text,
-            voice: j.req.voice,
+            voiceId: j.req.voiceId || j.req.voice,
+            anchorKey: j.req.anchorKey || '',
+            personaPrompt: j.req.personaPrompt || j.req.voicePrompt || '',
+            cloneMode: j.req.cloneMode || 'reference',
+            tune: j.req.tune || 'normal',
+            mastering: j.req.mastering || 'cinema',
+            useStyleTag: j.req.useStyleTag !== false,
             isNarrator: j.isNarrator,
-            provider: storyProvider,
-            stylePrompt: j.isNarrator ? '' : (j.req.stylePrompt || ''),
-            languageCode: j.req.languageCode || 'km-KH',
-            model: j.req.model || 'auto',
+            emotionStyle: j.isNarrator ? '' : (j.req.emotionStyle || j.req.stylePrompt || ''),
+            stylePrompt: j.isNarrator ? '' : (j.req.emotionStyle || j.req.stylePrompt || ''),
+            steps: Number(j.req.inferenceTimesteps) || 12,
+            cfgValue: Number(j.req.cfgValue) || 2.0,
             rateOffset: Number(j.req.rateOffset) || 0,
-            pitchOffset: Number(j.req.pitchOffset) || 0,
           })),
         }),
         signal: AbortSignal.timeout(3000),
@@ -627,7 +645,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
   const warmJobs = [];
   uncached.forEach((j, idx) => (serverHits.has(idx) ? warmJobs : coldJobs).push(j));
 
-  const concurrency = isVoxCpm ? 1 : (builtinActive ? min(10, max(6, transport.concurrency)) : max(1, transport.concurrency));
+  const concurrency = max(1, min(2, transport.concurrency || 2));
   // Built-In Unlimited TTS & VoxCPM-Khmer ALWAYS run 1 beat = 1 pure audio file (ZERO word drops, ZERO cross-scene bleed!).
   // Gemini AI Studio batches strictly within the SAME scene (max 5 beats / 380 chars) with tight acoustic verification.
   const effectiveMaxBeats = (builtinActive || isVoxCpm) ? 1 : max(1, min(5, Number(profile.batchMaxBeats) || 5));
@@ -671,10 +689,12 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
     groups.get(gKey).push(job);
   }
 
-  // Split each group into safe same-scene batches (1 beat on Built-In Unlimited; <=5 beats / 380 chars on Gemini)
+  // Split each group into safe same-scene batches (1 beat on VoxCPM2-Khmer; <=5 beats / 380 chars on Gemini).
+  // For Design-mode role locking, pick the BEST calm/normal medium-length line (18..85 chars) as the
+  // priority anchor beat so every character & narrator locks onto their clearest, most natural voice!
   const anchorGroups = new Map(); // anchorKey -> batches[]
   const readyBatches = [];
-  const seenAnchor = new Set();
+  const allBatches = [];
 
   for (const items of groups.values()) {
     let cur = [], curChars = 0;
@@ -690,42 +710,51 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
       curChars += len;
     }
     if (cur.length) localBatches.push(cur);
+    allBatches.push(...localBatches);
+  }
 
-    for (const batch of localBatches) {
-      const ak = batch[0].req.anchorKey;
-      const hasManualRef = Boolean(batch[0].req.referenceVoiceId);
-      if (ak && !hasManualRef) {
-        if (!seenAnchor.has(ak)) {
-          seenAnchor.add(ak);
-          batch._unlockAnchor = ak;
-          readyBatches.push(batch); // priority: unlock this character ASAP!
-        } else {
-          if (!anchorGroups.has(ak)) anchorGroups.set(ak, []);
-          anchorGroups.get(ak).push(batch);
-        }
+  const scoreAnchorBatch = batch => {
+    const it = batch[0];
+    const txt = String(it.req.text || '').trim();
+    const len = txt.length;
+    const hasEmo = !it.isNarrator && Boolean(it.emoTag);
+    let score = 0;
+    if (!hasEmo) score += 50; // calm neutral line yields the cleanest locked timbre!
+    if (len >= 18 && len <= 85) score += 30;
+    else if (len >= 12 && len <= 120) score += 15;
+    score += Math.min(20, len * 0.3);
+    if (!/[!?]/.test(txt)) score += 6;
+    return score;
+  };
+
+  const bestAnchorByKey = new Map();
+  for (const batch of allBatches) {
+    const ak = batch[0].req.anchorKey;
+    const hasManualRef = Boolean(batch[0].req.referenceVoiceId);
+    if (!ak || hasManualRef) continue;
+    const sc = scoreAnchorBatch(batch);
+    const curBest = bestAnchorByKey.get(ak);
+    if (!curBest || sc > curBest.score) bestAnchorByKey.set(ak, { batch, score: sc });
+  }
+
+  for (const batch of allBatches) {
+    const ak = batch[0].req.anchorKey;
+    const hasManualRef = Boolean(batch[0].req.referenceVoiceId);
+    if (ak && !hasManualRef) {
+      if (bestAnchorByKey.get(ak)?.batch === batch) {
+        batch._unlockAnchor = ak;
+        readyBatches.unshift(batch); // priority: lock this role's cleanest voice ASAP!
       } else {
-        readyBatches.push(batch);
+        if (!anchorGroups.has(ak)) anchorGroups.set(ak, []);
+        anchorGroups.get(ak).push(batch);
       }
+    } else {
+      readyBatches.push(batch);
     }
   }
 
   const switchToConsistentUnlimited = () => {
-    if (storyProvider === 'unlimited') return;
-    isVoxCpm = false;
-    builtinActive = true;
-    storyProvider = 'unlimited';
-    emitVoxProgress(false, done, total, voxStartedAt, voxColdDone);
-    // Re-queue any narrator beat previously generated by Gemini/VoxCPM so 100% of narrator lines share ONE voice!
-    for (const job of allJobs) {
-      if (job.isNarrator && clips.has(job.b.id)) {
-        const c = clips.get(job.b.id);
-        if (!/^builtin-|^tts-cache-mp3/i.test(String(c?.engineUsed || ''))) {
-          clips.delete(job.b.id);
-          job.cacheKey = clipCacheKey(job.req, job.emoTag, job.look, 'unlimited');
-          if (!individualFallback.some(x => x.b.id === job.b.id)) individualFallback.push(job);
-        }
-      }
-    }
+    // Removed Edge TTS / Gemini TTS fallback — studio runs strictly on VoxCPM2-Khmer Cloud GPU Pool.
   };
 
   const onSwitchToEdge = () => {

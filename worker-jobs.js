@@ -13,28 +13,32 @@ import {
 } from './lib/job-queue.js';
 import { dbSetKv, getExportRecord, putExportRecord } from './lib/shared-db.js';
 import { isRemoteObjectStoreEnabled, putObject } from './lib/object-store.js';
-import { speakGeminiTts } from './lib/gemini-tts.js';
+import { speakVoxCpm } from './lib/voxcpm-tts.js';
 
 const POLL_MS = Math.max(50, Number(process.env.JOB_POLL_MS) || 80);
 const CONCURRENCY = Math.max(1, Math.min(16, Number(process.env.JOB_WORKER_CONCURRENCY) || 8));
+const VOXCPM_CONCURRENCY = Math.max(1, Math.min(4, Number(process.env.VOXCPM_CONCURRENCY) || 2));
 
 let stopping = false;
-let active = 0;
+let fastActive = 0;
+let voxActive = 0;
 
 export async function processSingleJob(job) {
   if (!job) return;
   try {
-    if (job.type === 'tts') {
-      updateJobProgress(job.id, 0.25, 'Synthesizing Khmer voice (Gemini AI Studio)');
-      const out = await speakGeminiTts(job.payload || {});
+    if (job.type === 'tts' || job.type === 'tts_voxcpm') {
+      updateJobProgress(job.id, 0.25, 'Synthesizing Khmer voice (VoxCPM2-Khmer)');
+      const out = await speakVoxCpm(job.payload || {});
       completeJob(job.id, {
         cacheKey: out.cacheKey || null,
         engineUsed: out.engineUsed,
         contentType: out.contentType,
         ext: out.ext || 'wav',
         size: out.buffer?.length || 0,
-        audioUrl: out.cacheKey ? `/api/gemini-tts/cached/${out.cacheKey}` : null,
-        ...(out.fallbackUsed ? { fallbackUsed: true, fallbackReason: out.fallbackReason || '' } : {}),
+        audioUrl: out.cacheKey ? `/api/voxcpm/cached/${out.cacheKey}` : null,
+        endpointName: out.endpointName || '',
+        lineTunes: out.lineTunes || [],
+        failoverFrom: out.failoverFrom || [],
       });
       return;
     }
@@ -47,14 +51,14 @@ export async function processSingleJob(job) {
         if (!latest || latest.status === 'cancelled') return;
         updateJobProgress(job.id, i / Math.max(1, items.length), `Synthesizing ${i + 1}/${items.length}`);
         try {
-          const out = await speakGeminiTts(items[i]);
+          const out = await speakVoxCpm(items[i]);
           results.push({
             index: i,
             ok: true,
             cacheKey: out.cacheKey || null,
             engineUsed: out.engineUsed,
             size: out.buffer?.length || 0,
-            audioUrl: out.cacheKey ? `/api/gemini-tts/cached/${out.cacheKey}` : null,
+            audioUrl: out.cacheKey ? `/api/voxcpm/cached/${out.cacheKey}` : null,
           });
         } catch (e) {
           results.push({ index: i, ok: false, error: e.message || String(e) });
@@ -90,19 +94,26 @@ export async function processSingleJob(job) {
 }
 
 async function tick() {
-  if (stopping || active >= CONCURRENCY) return;
-  while (!stopping && active < CONCURRENCY) {
-    const job = claimNextJob(process.pid);
+  if (stopping) return;
+  // Separate fast TTS / upload lane so slow VoxCPM jobs can never starve Edge/Google TTS
+  while (!stopping && fastActive < CONCURRENCY) {
+    const job = claimNextJob(process.pid, { excludeTypes: ['tts_voxcpm'] });
     if (!job) break;
-    active++;
-    processSingleJob(job).finally(() => { active--; });
+    fastActive++;
+    processSingleJob(job).finally(() => { fastActive--; });
+  }
+  while (!stopping && voxActive < VOXCPM_CONCURRENCY) {
+    const job = claimNextJob(process.pid, { onlyTypes: ['tts_voxcpm'] });
+    if (!job) break;
+    voxActive++;
+    processSingleJob(job).finally(() => { voxActive--; });
   }
 }
 
 // Run standalone loop when executed directly or forked as dedicated worker
 const isMain = process.argv[1]?.endsWith('worker-jobs.js') || process.env.KAS_JOB_WORKER_PROC === '1';
 if (isMain) {
-  console.log(`[job-worker] PID ${process.pid} started (concurrency=${CONCURRENCY}, poll=${POLL_MS}ms)`);
+  console.log(`[job-worker] PID ${process.pid} started (fast=${CONCURRENCY}, voxcpm=${VOXCPM_CONCURRENCY}, poll=${POLL_MS}ms)`);
   const beat = () => { try { dbSetKv('job_worker_heartbeat', Date.now()); } catch { /* ignore */ } };
   beat();
   recoverStaleJobs();
@@ -122,7 +133,7 @@ if (isMain) {
     clearInterval(hbTimer);
     clearInterval(maint);
     const wait = setInterval(() => {
-      if (active <= 0) { clearInterval(wait); process.exit(0); }
+      if (fastActive + voxActive <= 0) { clearInterval(wait); process.exit(0); }
     }, 100);
     setTimeout(() => process.exit(0), 5000).unref();
   };

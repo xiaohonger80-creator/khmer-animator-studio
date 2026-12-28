@@ -220,11 +220,14 @@ async function saveCoverPng(tl, opts, baseName) {
   const fname = `${baseName} Cover ${tag}`.replace(/[\\/:*?"<>|]+/g, ' ').trim();
   try {
     const r = await fetch(`/api/export/${encodeURIComponent(fname)}?ext=png`, {
-      method: 'PUT', headers: getExportHeaders(), body: blob,
+      method: 'PUT',
+      headers: { ...getExportHeaders(), 'Content-Type': blob.type || 'image/png' },
+      body: blob,
     });
     if (!r.ok) throw new Error('server');
     const j = await r.json().catch(() => ({}));
-    return j.name || `${fname}.png`;
+    if (!/\.png$/i.test(j.name || '')) throw new Error('unexpected extension');
+    return j.name;
   } catch {
     downloadBlob(blob, `${fname}.png`);
     return `${fname}.png (Downloads)`;

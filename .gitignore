@@ -16,3 +16,4 @@ story-memory.json
 admin-keys/
 *-private.pem
 ed25519-private.pem
+voices/

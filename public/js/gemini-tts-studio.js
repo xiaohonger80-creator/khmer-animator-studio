@@ -1,41 +1,40 @@
-// Google Gemini AI Studio TTS — 30 Prebuilt Voices, Real Story Emotion Tags & Turbo Mega-Batch 16.
-import { analyzeKhmerName } from './khmer-identity.js';
+// VoxCPM2-Khmer Cloud GPU Story Voice Settings & Role Mapping (Web + Python Desktop App).
+// 100% VoxCPM2-Khmer — Zero Gemini TTS / Edge TTS / Hugging Face ZeroGPU Demo.
 
-const LS_KEY = 'kas-gemini-tts-story-v1';
+const LS_KEY = 'kas-voxcpm-story-v1';
 
 export const SPEED_PROFILES = {
-  // Benchmarked live on gemini-3.8-flash-lite-tts: 6 mixed-emotion Khmer lines (17.8s audio) in 4.57s -> ~0.76s/beat!
-  // Turbo Mega-Batch 20 + 4x parallel slashes total story time & saves Free Tier RPD quota across Chrome tabs!
-  fast:     { steps: 5,  batchMaxBeats: 20, batchMaxChars: 1400, groupByEmotion: false, maxParallelCloud: 4, maxParallelLocal: 4, model: 'gemini-3.8-flash-lite-tts' },
-  balanced: { steps: 8,  batchMaxBeats: 10, batchMaxChars: 750,  groupByEmotion: false, maxParallelCloud: 3, maxParallelLocal: 3, model: 'gemini-3.8-flash-tts' },
-  studio:   { steps: 12, batchMaxBeats: 1,  batchMaxChars: 240,  groupByEmotion: true,  maxParallelCloud: 2, maxParallelLocal: 2, model: 'gemini-3.8-flash-tts' },
+  fast:     { steps: 10, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 2, model: 'sumnim/VoxCPM2-Khmer' },
+  balanced: { steps: 12, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 2, model: 'sumnim/VoxCPM2-Khmer' },
+  studio:   { steps: 20, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 1, maxParallelLocal: 1, model: 'sumnim/VoxCPM2-Khmer' },
 };
 
 const DEFAULT_PREFS = {
-  humanStyle: 'natural', // 'natural' | 'cinematic' | 'warm'
-  speedMode: 'fast',     // 'fast' | 'balanced' | 'studio'
-  consistentCast: true,  // Prebuilt Gemini voices keep 100% consistent identity automatically!
-  roleRefs: { n: '', h: '', f: '', e: '', x: '' }, // optional custom Gemini prebuilt voice override per role
+  humanStyle: 'normal',       // Tune preset id for narrator/default
+  speedMode: 'balanced',      // 'fast' | 'balanced' | 'studio'
+  cloneMode: 'reference',     // 'reference' | 'ultimate' | 'design'
+  mastering: 'cinema',        // 'cinema' | 'studio_clean' | 'clarity' | 'broadcast' | 'trim'
+  useStyleTag: true,
+  cleanRefNoise: true,
+  consistentCast: true,
+  singleVoiceAllRoles: false, // keep Narrator/Child/Elder/Male/Female distinct & locked by default!
+  roleRefs: { n: '', h: '', f: '', e: '', x: '' }, // optional voice profile ID per role
 };
 
 const listeners = new Set();
 const providerListeners = new Set();
-let activeProvider = 'auto';
+let activeProvider = 'voxcpm';
 
 export function getActiveTtsProvider() {
-  return activeProvider;
+  return 'voxcpm';
 }
 
-export function setActiveTtsProvider(provider) {
-  const next = ['auto', 'unlimited', 'gemini', 'voxcpm'].includes(provider) ? provider : 'auto';
-  activeProvider = next;
+export function setActiveTtsProvider() {
+  activeProvider = 'voxcpm';
   for (const fn of providerListeners) {
-    try { fn(next); } catch (e) { console.error('[gemini-tts-studio]', e); }
+    try { fn('voxcpm'); } catch (e) { console.error('[voxcpm-studio]', e); }
   }
-  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    window.dispatchEvent(new CustomEvent('kas:tts-provider-changed', { detail: { provider: next } }));
-  }
-  return next;
+  return activeProvider;
 }
 
 export function onTtsProviderChange(fn) {
@@ -46,13 +45,16 @@ export function onTtsProviderChange(fn) {
 function loadPrefs() {
   try {
     const raw = JSON.parse(localStorage.getItem(LS_KEY)) || {};
-    const speedMode = ['fast', 'balanced', 'studio'].includes(raw.speedMode) ? raw.speedMode : 'fast';
+    const speedMode = ['fast', 'balanced', 'studio'].includes(raw.speedMode) ? raw.speedMode : 'balanced';
     return {
       ...DEFAULT_PREFS,
       ...raw,
-      humanStyle: ['natural', 'cinematic', 'warm'].includes(raw.humanStyle) ? raw.humanStyle : 'natural',
       speedMode,
-      consistentCast: raw.consistentCast !== false,
+      cloneMode: ['ultimate', 'reference', 'design'].includes(raw.cloneMode) ? raw.cloneMode : 'reference',
+      mastering: ['cinema', 'studio_clean', 'clarity', 'broadcast', 'trim', 'none'].includes(raw.mastering) ? raw.mastering : 'cinema',
+      useStyleTag: raw.useStyleTag !== false,
+      cleanRefNoise: raw.cleanRefNoise !== false,
+      singleVoiceAllRoles: Boolean(raw.singleVoiceAllRoles),
       roleRefs: { ...DEFAULT_PREFS.roleRefs, ...(raw.roleRefs || {}) },
     };
   } catch {
@@ -63,23 +65,24 @@ function loadPrefs() {
 let prefs = loadPrefs();
 
 export function getStoryVoicePrefs() {
-  return { ...prefs, roleRefs: { ...prefs.roleRefs }, speedProfile: SPEED_PROFILES[prefs.speedMode] || SPEED_PROFILES.fast };
+  return { ...prefs, roleRefs: { ...prefs.roleRefs }, speedProfile: SPEED_PROFILES[prefs.speedMode] || SPEED_PROFILES.balanced };
 }
 
 export function setStoryVoicePrefs(patch = {}) {
   const nextRefs = patch.roleRefs ? { ...prefs.roleRefs, ...patch.roleRefs } : { ...prefs.roleRefs };
-  const nextSpeed = ['fast', 'balanced', 'studio'].includes(patch.speedMode ?? prefs.speedMode) ? (patch.speedMode ?? prefs.speedMode) : 'fast';
+  const nextSpeed = ['fast', 'balanced', 'studio'].includes(patch.speedMode ?? prefs.speedMode) ? (patch.speedMode ?? prefs.speedMode) : 'balanced';
   prefs = {
     ...prefs,
     ...patch,
-    humanStyle: ['natural', 'cinematic', 'warm'].includes(patch.humanStyle ?? prefs.humanStyle) ? (patch.humanStyle ?? prefs.humanStyle) : 'natural',
     speedMode: nextSpeed,
-    consistentCast: (patch.consistentCast ?? prefs.consistentCast) !== false,
+    cloneMode: ['ultimate', 'reference', 'design'].includes(patch.cloneMode ?? prefs.cloneMode) ? (patch.cloneMode ?? prefs.cloneMode) : prefs.cloneMode,
+    mastering: ['cinema', 'studio_clean', 'clarity', 'broadcast', 'trim', 'none'].includes(patch.mastering ?? prefs.mastering) ? (patch.mastering ?? prefs.mastering) : prefs.mastering,
+    singleVoiceAllRoles: typeof patch.singleVoiceAllRoles === 'boolean' ? patch.singleVoiceAllRoles : prefs.singleVoiceAllRoles,
     roleRefs: nextRefs,
   };
   try { localStorage.setItem(LS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
   for (const fn of listeners) {
-    try { fn(getStoryVoicePrefs()); } catch (e) { console.error('[gemini-tts-studio]', e); }
+    try { fn(getStoryVoicePrefs()); } catch (e) { console.error('[voxcpm-studio]', e); }
   }
   return getStoryVoicePrefs();
 }
@@ -89,169 +92,154 @@ export function onStoryVoicePrefsChange(fn) {
   return () => listeners.delete(fn);
 }
 
-// Accurate age/gender/personality mapping from Studio 2D character looks to Gemini 30 prebuilt voices
-const LOOK_TO_GEMINI_VOICE = {
-  boy: 'Achird',
-  kid: 'Puck',
-  girl: 'Leda',
-  kidf: 'Leda',
-  girl2: 'Zephyr',
-  sporty: 'Fenrir',
-  sportyf: 'Laomedeia',
-  farmer: 'Umbriel',
-  father: 'Orus',
-  mother: 'Sulafat',
-  grandpa: 'Algenib',
-  grandpa2: 'Enceladus',
-  grandma: 'Vindemiatrix',
-  grandma2: 'Gacrux',
-  man: 'Puck',
-  man2: 'Sadachbia',
-  woman: 'Kore',
-  woman2: 'Autonoe',
-  monk: 'Schedar',
-  doctor: 'Iapetus',
-  doctorf: 'Erinome',
-  police: 'Orus',
-  king: 'Alnilam',
-  office: 'Algieba',
-  officef: 'Despina',
-  chef: 'Sadachbia',
-  worker: 'Umbriel',
-  delivery: 'Puck',
-  singer: 'Aoede',
-  teacher: 'Erinome',
-  prince: 'Algieba',
-  princess: 'Callirrhoe',
-  angel: 'Charon',
-  angelf: 'Achernar',
-  yak: 'Alnilam',
-  yakf: 'Pulcherrima',
-  rabbit: 'Leda',
-  monkey: 'Puck',
-  tiger: 'Alnilam',
-  lion: 'Alnilam',
-  elephant: 'Enceladus',
-  bear: 'Algenib',
-  panda: 'Umbriel',
-  wolf: 'Algenib',
-  fox: 'Algieba',
-  dog: 'Achird',
-  cat: 'Callirrhoe',
-  mouse: 'Leda',
-  squirrel: 'Zephyr',
-  bird: 'Aoede',
-  parrot: 'Laomedeia',
-  owl: 'Sadaltager',
-  chicken: 'Sadachbia',
-  duck: 'Puck',
-  frog: 'Umbriel',
-  crocodile: 'Algenib',
-  turtle: 'Enceladus',
-  ghost: 'Enceladus',
-  robot: 'Iapetus',
-  robot_mech: 'Alnilam',
-  robot_nano: 'Leda',
-  robot_cyber: 'Algieba',
-  robot_gold: 'Charon',
-};
-
-// Verified native inline emotion cues accepted by Gemini 3.8 Flash / Flash-Lite TTS (NOT spoken aloud!)
 export const GEMINI_EMOTION_TAGS = {
-  happy:     'warmly smiling, joyful',
-  excited:   'excited, energetic',
-  laugh:     'laughing warmly',
-  cry:       'crying softly, tearful',
-  sad:       'sadly, heavy-hearted, soft',
-  sigh:      'sighing softly, weary',
-  scared:    'scared, trembling',
-  surprised: 'surprised, amazed',
-  angry:     'angry, stern',
-  urgent:    'urgent, hurried',
-  love:      'tenderly, affectionate',
-  pleading:  'pleading, earnest, tender',
-  relieved:  'relieved, exhaling warmly',
-  proud:     'proud, confident, smiling',
-  whisper:   'whispering softly',
-  curious:   'curious, gently questioning',
-  confused:  'confused, hesitant',
-  smug:      'smug, playful',
-  dizzy:     'exhausted, breathless',
-  comedy:    'playfully, lighthearted',
+  happy: 'friendly',
+  excited: 'excited',
+  laugh: 'laugh',
+  cry: 'sad',
+  sad: 'sad',
+  sigh: 'sad',
+  scared: 'surprised',
+  surprised: 'surprised',
+  angry: 'angry',
+  urgent: 'urgent',
+  love: 'calm',
+  pleading: 'sad',
+  relieved: 'calm',
+  proud: 'excited',
+  whisper: 'whisper',
+  curious: 'question',
+  confused: 'question',
+  smug: 'comedy',
+  dizzy: 'sad',
+  comedy: 'comedy',
 };
 
-const STYLE_TAG = {
-  natural: 'warm storytelling',
-  cinematic: 'dramatic cinematic',
-  warm: 'gentle affectionate',
-};
-
-export function geminiEmotionTag(emo, humanStyle = 'natural') {
+export function geminiEmotionTag(emo, humanStyle = 'normal') {
   if (emo && GEMINI_EMOTION_TAGS[emo]) return GEMINI_EMOTION_TAGS[emo];
-  return STYLE_TAG[humanStyle] || 'warm storytelling';
+  return humanStyle || 'normal';
 }
 
-const FEMALE_GEMINI_VOICES = new Set([
-  'Aoede', 'Kore', 'Leda', 'Zephyr', 'Vindemiatrix', 'Gacrux',
-  'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Laomedeia',
-  'Achernar', 'Sulafat', 'Pulcherrima',
-]);
+export const GEMINI_EMOTION_PROMPTS = {
+  happy: 'bright smiling cheerful warm happy voice',
+  excited: 'excited enthusiastic joyful upbeat energetic voice',
+  laugh: 'laughing happily, giggling amused cheerful voice',
+  cry: 'crying tearful trembling sobbing emotional soft voice',
+  sad: 'sad sorrowful gentle quiet melancholic voice',
+  sigh: 'tired sighing exhaling heavy weary soft voice',
+  scared: 'scared frightened trembling panicked breathless anxious voice',
+  surprised: 'shocked surprised amazed startled gasp voice',
+  angry: 'angry stern intense firm frustrated shouting voice',
+  urgent: 'urgent dramatic tense fast breaking serious voice',
+  love: 'warm tender affectionate gentle loving soft voice',
+  pleading: 'pleading begging earnest hopeful soft desperate voice',
+  relieved: 'relieved warm exhaling peaceful comfortable gentle voice',
+  proud: 'proud confident triumphant warm strong voice',
+  whisper: 'whispering softly quiet hushed breathy secret voice',
+  curious: 'curious inquisitive interested rising questioning tone',
+  confused: 'confused puzzled hesitant questioning unsure tone',
+  smug: 'smug confident teasing playful amused smirk voice',
+  dizzy: 'dizzy exhausted weak slow tired breathless voice',
+  comedy: 'funny playful joking witty amused voice',
+};
+
+const CHILD_LOOKS = new Set(['kid', 'kidf', 'robot_nano']);
+const ELDER_M_LOOKS = new Set(['grandpa', 'grandpa2', 'king', 'monk']);
+const ELDER_F_LOOKS = new Set(['grandma', 'grandma2']);
+const YOUNG_M_LOOKS = new Set(['boy']);
+const YOUNG_F_LOOKS = new Set(['girl', 'girl2', 'sportyf']);
+const GIANT_LOOKS = new Set(['yak', 'yakf', 'robot_mech', 'robot_gold']);
+const ROBOT_LOOKS = new Set(['robot', 'robot_cyber']);
+const SMALL_ANIMALS = new Set(['rabbit', 'mouse', 'squirrel', 'bird', 'parrot', 'chicken', 'duck', 'cat', 'frog', 'turtle']);
+const DEEP_ANIMALS = new Set(['tiger', 'bear', 'ox', 'buffalo', 'lion', 'elephant', 'crocodile', 'rhino', 'hippo']);
+
+export function classifyRolePersona(story, who, narrator = 'f') {
+  if (who === 'n') {
+    const isMale = narrator === 'm';
+    return {
+      id: isMale ? 'narrator_m' : 'narrator_f',
+      prompt: isMale
+        ? 'clear warm calm adult Cambodian male narrator storyteller voice, studio microphone'
+        : 'clear warm calm adult Cambodian female narrator storyteller voice, studio microphone',
+    };
+  }
+  const member = story?.cast?.[who] || {};
+  const look = String(member.look || '').toLowerCase();
+  const isFem = member.gender === 'f' || ['kidf', 'girl', 'girl2', 'sportyf', 'mother', 'woman', 'woman2', 'grandma', 'grandma2', 'doctorf', 'officef', 'singer', 'teacher', 'princess', 'angelf', 'yakf'].includes(look);
+
+  if (CHILD_LOOKS.has(look)) {
+    return {
+      id: isFem ? 'child_f' : 'child_m',
+      prompt: isFem
+        ? 'young girl child bright sweet clear playful voice'
+        : 'young boy child bright clear cheerful playful voice',
+    };
+  }
+  if (ELDER_F_LOOKS.has(look)) {
+    return { id: 'elder_f', prompt: 'warm gentle elderly Cambodian grandmother soft wise clear voice' };
+  }
+  if (ELDER_M_LOOKS.has(look)) {
+    return { id: 'elder_m', prompt: 'warm wise elderly Cambodian grandfather calm deep steady clear voice' };
+  }
+  if (GIANT_LOOKS.has(look)) {
+    return { id: isFem ? 'giant_f' : 'giant_m', prompt: 'deep booming powerful dramatic heavy giant voice' };
+  }
+  if (ROBOT_LOOKS.has(look)) {
+    return { id: 'robot', prompt: 'clean crisp articulate steady neutral young voice' };
+  }
+  if (SMALL_ANIMALS.has(look)) {
+    return {
+      id: isFem ? 'small_f' : 'small_m',
+      prompt: isFem ? 'light bright lively sweet young female voice' : 'light bright energetic cheerful playful young voice',
+    };
+  }
+  if (DEEP_ANIMALS.has(look)) {
+    return { id: 'deep_m', prompt: 'deep strong resonant bold adult male voice' };
+  }
+  if (YOUNG_F_LOOKS.has(look)) {
+    return { id: 'young_f', prompt: 'bright clear warm young Cambodian woman voice' };
+  }
+  if (YOUNG_M_LOOKS.has(look)) {
+    return { id: 'young_m', prompt: 'clear friendly energetic young Cambodian man voice' };
+  }
+  if (isFem) {
+    return { id: 'adult_f', prompt: 'clear warm natural adult Cambodian female voice' };
+  }
+  return { id: 'adult_m', prompt: 'clear confident warm adult Cambodian male voice' };
+}
 
 export function geminiVoiceSpecFor(story, who, lang = 'km', narrator = 'f', emo = null) {
   const p = getStoryVoicePrefs();
-  const profile = SPEED_PROFILES[p.speedMode] || SPEED_PROFILES.fast;
-  const override = p.roleRefs?.[who] || '';
-  const validOverride = /^[A-Z][a-z]+$/.test(override) ? override : '';
+  const profile = SPEED_PROFILES[p.speedMode] || SPEED_PROFILES.balanced;
   const isNarrator = who === 'n';
-
-  let voice = 'Aoede';
-  if (validOverride) {
-    voice = validOverride;
-  } else if (isNarrator) {
-    // Narrator is strictly locked to ONE voice from start to finish!
-    voice = narrator === 'f' ? 'Aoede' : 'Charon';
-  } else {
-    const c = story?.cast?.[who];
-    const autoP = c?.autoProfile || c?.autoSpec;
-    const rawName = typeof c?.name === 'string' ? c.name : `${c?.name?.km || ''} ${c?.name?.en || ''}`.trim();
-    const nameInfo = rawName ? analyzeKhmerName(rawName) : null;
-    const nameAge = (nameInfo?.isElderM || nameInfo?.isElderF) ? 'elder'
-      : nameInfo?.isChild ? 'child'
-      : nameInfo?.isYoung ? 'young'
-      : nameInfo?.isAdult ? 'adult' : '';
-    const effGender = autoP?.gender || c?.gender || nameInfo?.gender || (nameInfo?.isElderF ? 'f' : nameInfo?.isElderM ? 'm' : '');
-    const effAge = autoP?.ageTier || nameAge;
-    const isParentTitle = ['ម៉ាក់', 'ម៉ែ', 'ម្តាយ', 'ម្ដាយ', 'អ្នកម្តាយ', 'អ្នកម្ដាយ', 'អ្នកម៉ាក់', 'ប៉ា', 'ពុក', 'ឪពុក', 'លោកប៉ា', 'លោកឪពុក'].includes(nameInfo?.title);
-    const effOcc = autoP?.occupation || (nameInfo?.isCelebrity ? 'singer' : isParentTitle ? 'parent' : 'casual');
-
-    if (effGender && effAge) {
-      if (effOcc === 'yak') voice = effGender === 'f' ? 'Pulcherrima' : 'Alnilam';
-      else if (effOcc === 'monk') voice = 'Schedar';
-      else if (effOcc === 'singer') voice = effGender === 'f' ? 'Aoede' : 'Sadachbia';
-      else if (effAge === 'child') voice = effGender === 'f' ? 'Leda' : 'Achird';
-      else if (effAge === 'elder') voice = effGender === 'f' ? 'Vindemiatrix' : 'Algenib';
-      else if (effAge === 'young') voice = effGender === 'f' ? (effOcc === 'delivery' || effOcc === 'sporty' ? 'Laomedeia' : 'Zephyr') : (effOcc === 'sporty' ? 'Fenrir' : 'Puck');
-      else voice = effGender === 'f' ? (effOcc === 'parent' ? 'Sulafat' : effOcc === 'doctor' || effOcc === 'teacher' ? 'Erinome' : effOcc === 'office' ? 'Despina' : 'Kore') : (effOcc === 'parent' ? 'Orus' : effOcc === 'doctor' ? 'Iapetus' : effOcc === 'office' ? 'Algieba' : 'Orus');
-    } else {
-      const look = c?.look || (effGender === 'f' ? 'woman' : 'man');
-      voice = LOOK_TO_GEMINI_VOICE[look] || (effGender === 'f' ? 'Kore' : 'Puck');
-      // Guard against gender mismatch even on older saved projects where e.g. ពិសី still had look: 'delivery'
-      if (effGender === 'f' && !FEMALE_GEMINI_VOICES.has(voice)) voice = 'Laomedeia';
-      else if (effGender === 'm' && FEMALE_GEMINI_VOICES.has(voice) && !['rabbit', 'mouse', 'squirrel', 'bird', 'parrot', 'cat'].includes(look)) voice = 'Puck';
-    }
-  }
-
-  // Narrator keeps ONE consistent warm storytelling tone (never swings wildly per beat emotion!)
-  const stylePrompt = isNarrator ? (STYLE_TAG[p.humanStyle] || 'warm storytelling') : geminiEmotionTag(emo, p.humanStyle);
+  const persona = classifyRolePersona(story, who, narrator);
+  // Only fall back to narrator's custom profile when user explicitly enables singleVoiceAllRoles!
+  const roleVoice = p.singleVoiceAllRoles
+    ? (String(p.roleRefs?.n || '__design__').trim() || '__design__')
+    : (String(p.roleRefs?.[who] || '__design__').trim() || '__design__');
+  const storyKey = String(story?.id || 'default').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 28) || 'default';
+  const anchorKey = roleVoice === '__design__'
+    ? `kas_${storyKey}_${who}_${persona.id}`
+    : '';
+  const tune = isNarrator ? (p.humanStyle || 'normal') : (emo && GEMINI_EMOTION_TAGS[emo] ? GEMINI_EMOTION_TAGS[emo] : 'normal');
+  const emotionStyle = isNarrator ? '' : (emo && GEMINI_EMOTION_PROMPTS[emo] ? GEMINI_EMOTION_PROMPTS[emo] : '');
   return {
-    voice,
+    voice: roleVoice,
+    voiceId: roleVoice,
+    cloneMode: roleVoice === '__design__' ? 'design' : p.cloneMode,
+    mastering: p.mastering,
+    useStyleTag: p.useStyleTag,
+    cleanRefNoise: p.cleanRefNoise,
+    tune,
     isNarrator,
-    voicePrompt: '',
-    stylePrompt,
+    voicePrompt: persona.prompt,
+    personaPrompt: persona.prompt,
+    emotionStyle,
+    stylePrompt: isNarrator ? '' : (emotionStyle || String(emo || '')),
     model: profile.model,
     languageCode: lang === 'en' ? 'en-US' : 'km-KH',
-    anchorKey: '',
-    referenceVoiceId: '',
+    anchorKey,
+    referenceVoiceId: roleVoice === '__design__' ? '' : roleVoice,
     cfgValue: 2.0,
     inferenceTimesteps: profile.steps,
   };
@@ -259,160 +247,111 @@ export function geminiVoiceSpecFor(story, who, lang = 'km', narrator = 'f', emo 
 
 export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
   const narr = document.getElementById('narrator');
-  if (!narr || document.getElementById('gemHumanStyle')) return;
+  if (!narr || document.getElementById('voxTuneQuick')) return;
 
-  const provRow = document.createElement('label');
-  provRow.className = 'vox-sidebar-row';
-  const provLbl = document.createTextNode('ប្រភពសម្លេង TTS');
-  const provSel = document.createElement('select');
-  provSel.id = 'gemProviderQuick';
-  provSel.setAttribute('aria-label', 'ជ្រើសប្រភពសម្លេង TTS');
-  provSel.innerHTML = `
-    <option value="auto">⚡ Auto (Google TTS → Edge TTS)</option>
-    <option value="unlimited">♾️ Edge TTS (លឿន · ឥតកំណត់)</option>
-    <option value="gemini">✨ Google TTS (Gemini AI Studio)</option>
-    <option value="voxcpm">🐢 VoxCPM-Khmer (Free HF · យឺត)</option>
-  `;
-  provSel.value = activeProvider;
-  provRow.append(provLbl, provSel);
+  const box = document.createElement('div');
+  box.id = 'voxSidebarPanel';
+  box.style.cssText = 'margin:6px 0 8px;display:flex;flex-direction:column;gap:6px;';
 
-  const slowWarn = document.createElement('div');
-  slowWarn.id = 'voxSlowWarn';
-  slowWarn.hidden = activeProvider !== 'voxcpm';
-  slowWarn.style.cssText = 'margin:4px 0 6px;padding:7px 9px;border-radius:8px;border:1px solid #f59e0b;background:rgba(120,53,15,0.42);color:#fde68a;font-size:11px;line-height:1.45;';
-  const slowTxt = document.createElement('span');
-  slowTxt.textContent = '⚠️ VoxCPM-Khmer (Free Online HF) ដំណើរការយឺតជាង Google TTS និង Edge TTS (~10–30 វិនាទី/ប្រយោគ)។ ';
-  const hfLinkBtn = document.createElement('button');
-  hfLinkBtn.type = 'button';
-  hfLinkBtn.textContent = '🤗 ដាក់ HF Token';
-  hfLinkBtn.style.cssText = 'border:0;background:transparent;color:#7dd3fc;text-decoration:underline;cursor:pointer;font-size:11px;padding:0;font-weight:700;';
-  hfLinkBtn.onclick = () => {
-    openVoiceStudio?.();
-    setTimeout(() => document.getElementById('gemHfToken')?.focus(), 120);
-  };
-  slowWarn.append(slowTxt, hfLinkBtn);
-
-  const voxQueueBox = document.createElement('div');
-  voxQueueBox.id = 'voxQueueBox';
-  voxQueueBox.hidden = true;
-  voxQueueBox.style.cssText = 'margin:4px 0 6px;padding:7px 9px;border-radius:8px;border:1px solid #38bdf8;background:rgba(12,74,110,0.45);color:#e0f2fe;font-size:11px;line-height:1.45;display:none;flex-direction:column;gap:5px;';
-  const voxQueueTxt = document.createElement('span');
-  const voxSwitchBtn = document.createElement('button');
-  voxSwitchBtn.type = 'button';
-  voxSwitchBtn.textContent = '⚡ ប្តូរទៅ Edge TTS (លឿន)';
-  voxSwitchBtn.style.cssText = 'align-self:flex-start;padding:3px 8px;border-radius:6px;border:1px solid #7dd3fc;background:rgba(2,132,199,0.55);color:#f0f9ff;cursor:pointer;font-size:11px;font-weight:600;';
-  voxSwitchBtn.onclick = async () => {
-    voxQueueTxt.textContent = '⚡ កំពុងប្តូរទៅ Edge TTS...';
-    setActiveTtsProvider('unlimited');
-    window.dispatchEvent(new CustomEvent('kas:voxcpm-switch-edge'));
-    try {
-      await fetch('/api/gemini-tts/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: 'unlimited' }),
-      });
-    } catch { /* ignore */ }
-  };
-  voxQueueBox.append(voxQueueTxt, voxSwitchBtn);
-  const fmtEta = sec => {
-    const s = Math.max(0, Math.round(Number(sec) || 0));
-    if (s < 60) return `${s} វិនាទី`;
-    const m = Math.floor(s / 60), r = s % 60;
-    return `${m} នាទី${r ? ` ${r}s` : ''}`;
-  };
-  window.addEventListener('kas:voxcpm-progress', e => {
-    const d = e?.detail || {};
-    voxQueueBox.hidden = !d.active;
-    voxQueueBox.style.display = d.active ? 'flex' : 'none';
-    if (d.active) {
-      voxQueueTxt.textContent = `🐢 VoxCPM-Khmer: ប្រយោគ ${d.done}/${d.total} · នៅសល់ ~${fmtEta(d.etaSec)} (~${d.avgSec}s/ប្រយោគ)`;
-    }
-  });
-
-  const syncWarn = prov => {
-    if (provSel.value !== prov) provSel.value = prov;
-    slowWarn.hidden = prov !== 'voxcpm';
-  };
-
-  provSel.onchange = async () => {
-    const next = provSel.value;
-    syncWarn(next);
-    setActiveTtsProvider(next);
-    try {
-      await fetch('/api/gemini-tts/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: next }),
-      });
-    } catch { /* ignore offline */ }
-  };
-
-  onTtsProviderChange(syncWarn);
-
-  fetch('/api/gemini-tts/config')
-    .then(r => (r.ok ? r.json() : null))
-    .then(cfg => {
-      if (cfg?.provider && ['auto', 'unlimited', 'gemini', 'voxcpm'].includes(cfg.provider)) {
-        setActiveTtsProvider(cfg.provider);
-      }
-    })
-    .catch(() => {});
+  const statusPill = document.createElement('div');
+  statusPill.id = 'voxSidebarStatus';
+  statusPill.style.cssText = 'padding:5px 8px;border-radius:8px;border:1px solid rgba(245,158,11,.45);background:rgba(15,23,42,.65);color:#fde68a;font-size:11px;line-height:1.4;cursor:pointer;';
+  statusPill.textContent = '☁ VoxCPM2-Khmer: កំពុងពិនិត្យ Cloud GPU...';
+  statusPill.title = 'ចុចដើម្បីបើកការកំណត់ Cloud GPU Pool & Voice Clone';
+  statusPill.onclick = () => openVoiceStudio?.();
 
   const row = document.createElement('label');
   row.className = 'vox-sidebar-row';
-  const lbl = document.createTextNode('សម្លេង AI (ឥតកំណត់)');
+  const lbl = document.createTextNode('ម៉ូដ Tune អាន');
   const wrap = document.createElement('div');
   wrap.className = 'vox-sidebar-ctrl';
 
-  const sel = document.createElement('select');
-  sel.id = 'gemHumanStyle';
-  sel.setAttribute('aria-label', 'រចនាបថសម្លេង Gemini AI Studio');
-  sel.innerHTML = `
-    <option value="natural">✨ Gemini ធម្មជាតិដូចមនុស្សពិត</option>
-    <option value="cinematic">🎬 Gemini និទានបែបកុន</option>
-    <option value="warm">💛 Gemini កក់ក្តៅជិតស្និទ្ធ</option>
+  const tuneSel = document.createElement('select');
+  tuneSel.id = 'voxTuneQuick';
+  tuneSel.setAttribute('aria-label', 'ម៉ូដ Tune អាន VoxCPM2-Khmer');
+  tuneSel.innerHTML = `
+    <option value="normal">🎙 ធម្មតា (Normal)</option>
+    <option value="news">📰 សារព័ត៌មាន (News)</option>
+    <option value="formal">🏛 សន្ទនាផ្លូវការ (Formal)</option>
+    <option value="podcast">🎧 ផតខេស (Podcast)</option>
+    <option value="storytelling">📖 និទានរឿង (Story)</option>
+    <option value="friendly">😊 រួសរាយ (Friendly)</option>
+    <option value="comedy">😂 កំប្លែង (Comedy)</option>
+    <option value="laugh">🤣 សើច (Laughing)</option>
+    <option value="excited">🤩 រំភើប (Excited)</option>
+    <option value="question">❓ សំណួរ (Question)</option>
+    <option value="surprised">😲 ភ្ញាក់ផ្អើល (Surprised)</option>
+    <option value="angry">😠 ខឹង (Angry)</option>
+    <option value="sad">😢 សោកសៅ (Sad)</option>
+    <option value="calm">🌿 ស្ងប់ស្ងាត់ (Calm)</option>
+    <option value="urgent">🚨 បន្ទាន់ (Urgent)</option>
+    <option value="whisper">🤫 ខ្សឹប (Whisper)</option>
   `;
-  sel.value = prefs.humanStyle;
-
-  const gear = document.createElement('button');
-  gear.type = 'button';
-  gear.className = 'vox-gear-btn';
-  gear.title = 'កំណត់សម្លេង AI (Google TTS, Edge TTS, VoxCPM-Khmer)';
-  gear.textContent = '⚙️';
-  gear.onclick = () => openVoiceStudio?.();
-
-  sel.onchange = () => {
-    setStoryVoicePrefs({ humanStyle: sel.value });
+  tuneSel.value = prefs.humanStyle;
+  tuneSel.onchange = () => {
+    setStoryVoicePrefs({ humanStyle: tuneSel.value });
     const story = studioHooks?.getStory?.();
     if (story && narr) narr.dispatchEvent(new Event('change'));
   };
 
-  const spdRow = document.createElement('label');
-  spdRow.className = 'vox-sidebar-row';
-  const spdLbl = document.createTextNode('ល្បឿនបង្កើតសម្លេង');
-  const spdSel = document.createElement('select');
-  spdSel.id = 'gemSpeedMode';
-  spdSel.setAttribute('aria-label', 'ល្បឿនបង្កើតសម្លេង Gemini AI Studio');
-  spdSel.innerHTML = `
-    <option value="fast">⚡ លឿនបំផុត (Flash-Lite · Batch 20 · 4×)</option>
-    <option value="balanced">✨ តុល្យភាព (Flash · Batch 10 · 3×)</option>
-    <option value="studio">🎧 អារម្មណ៍ខ្ពស់ (Flash · ១ប្រយោគ)</option>
-  `;
-  spdSel.value = prefs.speedMode;
-  spdSel.onchange = () => setStoryVoicePrefs({ speedMode: spdSel.value });
-  spdRow.append(spdLbl, spdSel);
+  const gear = document.createElement('button');
+  gear.type = 'button';
+  gear.className = 'vox-gear-btn';
+  gear.title = 'កំណត់ VoxCPM2-Khmer Cloud GPU Pool, Clone សម្លេង & Zero-Noise';
+  gear.textContent = '⚙️';
+  gear.onclick = () => openVoiceStudio?.();
 
-  onStoryVoicePrefsChange(next => {
-    if (sel.value !== next.humanStyle) sel.value = next.humanStyle;
-    if (spdSel.value !== next.speedMode) spdSel.value = next.speedMode;
+  wrap.append(tuneSel, gear);
+  row.append(lbl, wrap);
+
+  const mastRow = document.createElement('label');
+  mastRow.className = 'vox-sidebar-row';
+  const mastLbl = document.createTextNode('Zero-Noise / Mastering');
+  const mastSel = document.createElement('select');
+  mastSel.id = 'voxMastQuick';
+  mastSel.innerHTML = `
+    <option value="cinema">🎬 Cinema 48 kHz (ភាពយន្ត)</option>
+    <option value="studio_clean">🔇 Zero-Noise Studio (Max)</option>
+    <option value="clarity">✨ Khmer+EN Clarity + Denoise</option>
+    <option value="broadcast">📻 Broadcast + Denoise</option>
+    <option value="trim">Clean Silence Trim</option>
+  `;
+  mastSel.value = prefs.mastering;
+  mastSel.onchange = () => setStoryVoicePrefs({ mastering: mastSel.value });
+  mastRow.append(mastLbl, mastSel);
+
+  const progBox = document.createElement('div');
+  progBox.id = 'voxQueueBox';
+  progBox.hidden = true;
+  progBox.style.cssText = 'padding:6px 8px;border-radius:8px;border:1px solid #38bdf8;background:rgba(12,74,110,.45);color:#e0f2fe;font-size:11px;line-height:1.4;';
+  window.addEventListener('kas:voxcpm-progress', e => {
+    const d = e?.detail || {};
+    progBox.hidden = !d.active;
+    if (d.active) {
+      const pct = Math.min(100, Math.round(((d.done || 0) / Math.max(1, d.total || 1)) * 100));
+      progBox.textContent = `☁ VoxCPM2-Khmer: ${pct}% (${d.done}/${d.total} · ~${d.avgSec}s/ឃ្លា)`;
+    }
   });
 
-  wrap.append(sel, gear);
-  row.append(lbl, wrap);
-  const host = narr.closest('label');
-  host?.after(provRow);
-  provRow.after(slowWarn);
-  slowWarn.after(voxQueueBox);
-  voxQueueBox.after(row);
-  row.after(spdRow);
+  onStoryVoicePrefsChange(next => {
+    if (tuneSel.value !== next.humanStyle) tuneSel.value = next.humanStyle;
+    if (mastSel.value !== next.mastering) mastSel.value = next.mastering;
+  });
+
+  box.append(statusPill, row, mastRow, progBox);
+  narr.closest('label')?.after(box);
+
+  fetch('/api/voxcpm/status', { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(st => {
+      if (!st) return;
+      statusPill.textContent = st.online
+        ? `✅ ${st.activeEndpoint?.name || 'Cloud GPU Ready'}`
+        : `⚠ មិនទាន់ភ្ជាប់ Colab GPU — ចុច ⚙️ ដើម្បីដាក់ URL`;
+      statusPill.style.color = st.online ? '#86efac' : '#fde68a';
+      statusPill.style.borderColor = st.online ? 'rgba(16,185,129,.5)' : 'rgba(245,158,11,.5)';
+    })
+    .catch(() => {
+      statusPill.textContent = '⚠ ចុច ⚙️ ដើម្បីកំណត់ Cloud GPU Pool';
+    });
 }

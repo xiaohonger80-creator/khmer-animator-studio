@@ -39,7 +39,7 @@ jobs:
           tar --exclude='lib/__pycache__' -czf "release_web/khmer-animator-studio-web-v${VER}.tar.gz" \
             package.json package-lock.json server.js cluster-server.js worker-jobs.js \
             lib public python-app scripts Dockerfile update-web.bat update-web.sh \
-            start.bat start-cluster.bat start-python-app.bat start-app-window.bat README.md
+            start.bat start-cluster.bat start-python-app.bat README.md
       - uses: actions/upload-artifact@v4
         with:
           name: web-archive

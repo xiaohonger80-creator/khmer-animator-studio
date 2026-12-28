@@ -25,15 +25,31 @@ function getExportHeaders(extra = {}) {
   return { 'X-KAS-Profile': profile, ...extra };
 }
 
+function downloadBlob(blob, filename) {
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  a.href = url; a.download = filename;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
 async function putExport(name, blob, ext = '') {
   const qs = ext ? `?ext=${encodeURIComponent(ext)}` : '';
   const r = await fetch(`/api/export/${encodeURIComponent(name)}${qs}`, {
     method: 'PUT',
-    headers: getExportHeaders(),
+    headers: getExportHeaders(blob?.type ? { 'Content-Type': blob.type } : {}),
     body: blob,
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  if (ext && ['png', 'jpg', 'jpeg', 'webp'].includes(ext.toLowerCase())) {
+    const okRe = ext.toLowerCase() === 'jpg' || ext.toLowerCase() === 'jpeg' ? /\.jpe?g$/i : new RegExp(`\\.${ext}$`, 'i');
+    if (!okRe.test(j.name || '')) {
+      const safeName = `${name}.${ext.toLowerCase()}`;
+      downloadBlob(blob, safeName);
+      return { ...j, name: `${safeName} (Downloads)` };
+    }
+  }
   return j;
 }
 

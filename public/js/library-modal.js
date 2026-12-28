@@ -51,6 +51,10 @@ export function initLibraryModal(studioHooks) {
         <button type="button" id="libTabDrafts" class="kas-cg-pillar">💾 គម្រោង Draft</button>
         <button type="button" id="libSaveDraft" class="kas-primary-btn" style="margin-left:auto">💾 រក្សាទុករឿងនេះជា Draft</button>
       </div>
+      <div style="display:flex;gap:8px;padding:6px 0 4px;flex-wrap:wrap;align-items:center;">
+        <input type="search" id="libSearch" class="kas-cg-input" placeholder="🔍 ស្វែងរកតាមចំណងជើង ឬឈ្មោះ Page..." style="flex:1;min-width:180px;">
+        <input type="text" id="libDraftTag" class="kas-cg-input" placeholder="🏷️ Tag / Page (ស្រេចចិត្ត)" style="width:180px;">
+      </div>
       <div id="libPreview" class="kas-lib-preview" hidden></div>
       <p id="libMsg" class="kas-slm-msg"></p>
       <div id="libList" class="kas-slm-list"></div>
@@ -66,7 +70,18 @@ export function initLibraryModal(studioHooks) {
     $('libTabExp').onclick = () => switchTab('exports');
     $('libTabDrafts').onclick = () => switchTab('drafts');
     $('libSaveDraft').onclick = saveCurrentDraft;
+    $('libSearch').oninput = () => {
+      clearTimeout(modal.__searchTimer);
+      modal.__searchTimer = setTimeout(() => {
+        if (activeTab === 'exports') loadExports();
+        else loadDrafts();
+      }, 180);
+    };
     return modal;
+  }
+
+  function currentQuery() {
+    return String($('libSearch')?.value || '').trim();
   }
 
   function switchTab(t) {
@@ -83,7 +98,8 @@ export function initLibraryModal(studioHooks) {
     const list = $('libList');
     list.replaceChildren(el('p', { className: 'kas-slm-empty', textContent: 'កំពុងទាញប្រវត្តិ...' }));
     try {
-      const r = await fetch('/api/exports?limit=60');
+      const q = currentQuery();
+      const r = await fetch(`/api/exports?limit=60${q ? `&q=${encodeURIComponent(q)}` : ''}`);
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       const items = j.exports || [];
@@ -112,6 +128,18 @@ export function initLibraryModal(studioHooks) {
               },
             }),
             el('a', { href: `${url}?dl=1`, download: it.name, className: 'kas-mini-btn', textContent: '⬇️ Download' }),
+            el('button', {
+              type: 'button',
+              className: 'kas-mini-btn kas-danger-btn',
+              textContent: '🗑️',
+              title: 'លុប Export នេះ',
+              onclick: async () => {
+                if (!confirm(`លុប «${it.name}» ចេញពីបណ្ណាល័យ?`)) return;
+                const dr = await fetch(`/api/exports/${encodeURIComponent(it.id)}`, { method: 'DELETE' });
+                if (dr.ok) loadExports();
+                else $('libMsg').textContent = '❌ លុបមិនបានទេ';
+              },
+            }),
           ),
         );
         return row;
@@ -138,6 +166,7 @@ export function initLibraryModal(studioHooks) {
           story: s,
           explainer: exp || null,
           ratio: window.studio?.set?.ratio || '16:9',
+          tag: String($('libDraftTag')?.value || '').trim(),
         }),
       });
       const j = await r.json();
@@ -155,7 +184,8 @@ export function initLibraryModal(studioHooks) {
     const list = $('libList');
     list.replaceChildren(el('p', { className: 'kas-slm-empty', textContent: 'កំពុងទាញ Draft...' }));
     try {
-      const r = await fetch('/api/drafts');
+      const q = currentQuery();
+      const r = await fetch(`/api/drafts${q ? `?q=${encodeURIComponent(q)}` : ''}`);
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       const items = j.drafts || [];
@@ -165,7 +195,7 @@ export function initLibraryModal(studioHooks) {
       }
       list.replaceChildren(...items.map(d => el('div', { className: 'kas-lib-row' },
         el('div', { className: 'kas-lib-info' },
-          el('strong', { textContent: `${d.hasExplainer ? '⚡' : '📖'} ${d.title_km}` }),
+          el('strong', { textContent: `${d.hasExplainer ? '⚡' : '📖'} ${d.title_km}${d.tag ? `  [${d.tag}]` : ''}` }),
           el('small', { textContent: `${kmNum(d.sceneCount || 0)} ឈុត · ${d.ratio || '16:9'}${d.explainerMode ? ` · ${d.explainerMode}` : ''} · ${fmtDate(d.updatedAt)}` }),
         ),
         el('div', { className: 'kas-slm-acts' },

@@ -7,22 +7,24 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { clearJob, jobState, models, startJob } from './lib/local-ai.js';
-import { exportDir, folderState, freeFile, lastExportDir, pickFolder, profileFromReq, rememberLastExport, resetFolder } from './lib/folder.js';
+import { exportDir, folderState, freeFile, lastExportDir, pickFolder, profileFromReq, rememberLastExport, resetFolder, resolveExportFormat } from './lib/folder.js';
 import { handleAiAssets } from './lib/ai-draw.js';
-import { handleGeminiTts, speakGeminiTts, tryReadGeminiTtsCache, isVoxCpmProviderSelected } from './lib/gemini-tts.js';
-import { applySecurityHeaders, checkRateLimit, healthPayload, isHostAllowed, requestOriginAllowed, storyGate, tryServeCached, ttsGate, tuneHttpServer, voxcpmGate } from './lib/perf-scale.js';
+import { handleVoxCpmTts, pruneTtsCache, speakVoxCpm, tryReadVoxCpmCache } from './lib/voxcpm-tts.js';
+import { applySecurityHeaders, checkRateLimit, healthPayload, isHostAllowed, requestOriginAllowed, storyGate, tryServeCached, tuneHttpServer, voxcpmGate } from './lib/perf-scale.js';
 import { handleSeriesLocks } from './lib/series-lock-store.js';
-import { dbGetKv, getExportRecord, getLatestExportRecord, listExports, migrateLegacyJsonOnce, putExportRecord } from './lib/shared-db.js';
+import { backupDatabaseSnapshot, dbGetKv, deleteExportRecord, getExportRecord, getLatestExportRecord, listExports, migrateLegacyJsonOnce, pruneOldExports, putExportRecord } from './lib/shared-db.js';
 import { getObject, isRemoteObjectStoreEnabled, publicUrlFor } from './lib/object-store.js';
 import { completeJob, enqueueJob, failJob, handleJobsApi } from './lib/job-queue.js';
 import { checkRequestAuth, enforceApiAuth, handleAuth, isFolderPickerAllowed, isOpenExportsAllowed, isPublicMode } from './lib/auth.js';
-import { runWithRequestCtx } from './lib/request-ctx.js';
+import { runWithRequestCtx, sanitizeUserScopeId } from './lib/request-ctx.js';
 import { handleFreeAiStory } from './lib/free-ai-story.js';
 import { handleCustomGenres } from './lib/custom-genres.js';
 import { handleExplainer } from './lib/explainer-skills.js';
 import { handleStudioProApi } from './lib/studio-pro-api.js';
 import { handleUpdatesApi } from './lib/updater.js';
-import { handleDesktopAuthAndAdmin, shouldRedactDeveloperLinks } from './lib/desktop-auth.js';
+import { handleDesktopAuthAndAdmin, isDesktopMode, shouldRedactDeveloperLinks } from './lib/desktop-auth.js';
+import { handleDesktopToolsApi } from './lib/desktop-tools-api.js';
+import { syncOnlineClock, syncRevocationList } from './lib/licensing.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -46,7 +48,7 @@ async function body(req, limit = 2e6) {
 async function sendFile(req, res, file, extra = {}) {
   const s = await stat(file).catch(() => null);
   if (!s?.isFile()) return json(res, 404, { error: 'not found' });
-  const head = { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes', ...extra };
+  const head = { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'Accept-Ranges': 'bytes', ...extra };
   const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
   if (m) {
     const a = +m[1], b = m[2] ? Math.min(+m[2], s.size - 1) : s.size - 1;
@@ -77,6 +79,9 @@ const server = http.createServer(async (req, res) => {
       isolatePerUser: isPublicMode() && reqAuth.mode === 'session',
       userId: reqAuth.user || '',
     };
+    const ownerKey = (reqCtx.isolatePerUser && reqCtx.userId && reqCtx.userId !== 'local' && reqCtx.userId !== 'api-key')
+      ? sanitizeUserScopeId(reqCtx.userId)
+      : null;
 
     const handled = await runWithRequestCtx(reqCtx, async () => {
       if (await handleJobsApi(req, res, p, url)) return true;
@@ -86,7 +91,8 @@ const server = http.createServer(async (req, res) => {
       if (await handleStudioProApi(req, res, p, url)) return true;
       if (await handleSeriesLocks(req, res, p)) return true;
       if (await handleAiAssets(req, res, p)) return true;
-      if (await handleGeminiTts(req, res, p)) return true;
+      if (await handleVoxCpmTts(req, res, p)) return true;
+      if (await handleDesktopToolsApi(req, res, p, url, { redactDevLinks: shouldRedactDeveloperLinks(req) })) return true;
       return false;
     });
     if (handled) return;
@@ -97,7 +103,7 @@ const server = http.createServer(async (req, res) => {
         const payload = await body(req, 26_000_000);
         // Fast path: serve cached audio immediately in <3ms without touching the job queue!
         if (payload.useCache !== false && payload.use_cache !== false) {
-          const cached = await runWithRequestCtx(reqCtx, () => tryReadGeminiTtsCache(payload));
+          const cached = await runWithRequestCtx(reqCtx, () => tryReadVoxCpmCache(payload));
           if (cached) {
             res.writeHead(200, {
               'Content-Type': cached.contentType,
@@ -108,51 +114,50 @@ const server = http.createServer(async (req, res) => {
           }
         }
         // Cache miss: return 202 immediately so Chrome's HTTP/1.1 6-socket pool is NEVER blocked!
-        const useVoxGate = runWithRequestCtx(reqCtx, () => isVoxCpmProviderSelected(payload));
-        const job = enqueueJob('tts', payload, { maxAttempts: 1 });
+        const job = enqueueJob('tts_voxcpm', payload, { maxAttempts: 1, ownerKey });
         const hb = Number(dbGetKv('job_worker_heartbeat') || 0);
         if (Date.now() - hb > 15_000) {
           // Standalone `node server.js` fallback (no dedicated worker-jobs.js running): execute in background.
-          const gate = useVoxGate ? voxcpmGate : ttsGate;
           setImmediate(async () => {
             try {
-              const out = await gate.run(() => runWithRequestCtx(reqCtx, () => speakGeminiTts(payload)));
+              const out = await voxcpmGate.run(() => runWithRequestCtx(reqCtx, () => speakVoxCpm(payload)));
               completeJob(job.id, {
                 cacheKey: out.cacheKey || null,
                 engineUsed: out.engineUsed,
                 contentType: out.contentType,
                 ext: out.ext || 'wav',
                 size: out.buffer?.length || 0,
-                audioUrl: out.cacheKey ? `/api/gemini-tts/cached/${out.cacheKey}` : null,
-                ...(out.fallbackUsed ? { fallbackUsed: true, fallbackReason: out.fallbackReason || '' } : {}),
+                audioUrl: out.cacheKey ? `/api/voxcpm/cached/${out.cacheKey}` : null,
+                endpointName: out.endpointName || '',
+                lineTunes: out.lineTunes || [],
+                failoverFrom: out.failoverFrom || [],
               });
             } catch (err) {
-              failJob(job.id, err.message || 'TTS failed', false);
+              failJob(job.id, err.message || 'VoxCPM2-Khmer TTS failed', false);
             }
           });
         }
-        return json(res, 202, { ok: true, jobId: job.id, status: job.status, queue: useVoxGate ? 'voxcpm' : 'tts' });
+        return json(res, 202, { ok: true, jobId: job.id, status: job.status, queue: 'voxcpm' });
       } catch (e) {
-        console.error('[gemini-tts:async]', e.message || e);
-        return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់សេវាសម្លេង Gemini AI Studio មិនបាន' });
+        console.error('[voxcpm-tts:async]', e.message || e);
+        return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់ VoxCPM2-Khmer Cloud GPU មិនបាន' });
       }
     }
     if (req.method === 'POST' && p === '/api/tts') {
       if (!checkRateLimit(req, 'tts', { max: 90 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
       try {
         const payload = await body(req, 26_000_000);
-        const gate = runWithRequestCtx(reqCtx, () => isVoxCpmProviderSelected(payload)) ? voxcpmGate : ttsGate;
-        const out = await gate.run(() => runWithRequestCtx(reqCtx, () => speakGeminiTts(payload)));
+        const out = await voxcpmGate.run(() => runWithRequestCtx(reqCtx, () => speakVoxCpm(payload)));
         res.writeHead(200, {
           'Content-Type': out.contentType,
           'X-TTS-Engine': out.engineUsed,
-          'X-Voice-Anchored': '0',
-          ...(out.fallbackUsed ? { 'X-TTS-Fallback': '1' } : {}),
+          'X-Voice-Anchored': '1',
+          ...(out.endpointName ? { 'X-VoxCPM-Endpoint': encodeURIComponent(out.endpointName) } : {}),
           ...(out.cacheKey ? { 'X-TTS-Cache-Hash': out.cacheKey } : {}),
         });
         return res.end(out.buffer);
       }
-      catch (e) { console.error('[gemini-tts]', e.message || e); return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់សេវាសម្លេង Gemini AI Studio មិនបាន' }); }
+      catch (e) { console.error('[voxcpm-tts]', e.message || e); return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់ VoxCPM2-Khmer Cloud GPU មិនបាន' }); }
     }
     if (p === '/api/local-story') {
       if (req.method === 'GET') return json(res, 200, { job: jobState() });
@@ -170,27 +175,38 @@ const server = http.createServer(async (req, res) => {
       catch (e) { console.error('[story]', e.message); return json(res, e.statusCode || 502, { error: e.message }); }
     }
     if (req.method === 'GET' && p === '/api/exports') {
-      return json(res, 200, { exports: listExports(url.searchParams.get('limit') || 50) });
+      return json(res, 200, { exports: listExports(url.searchParams.get('limit') || 50, { ownerKey, q: url.searchParams.get('q') || '' }) });
+    }
+    if (req.method === 'DELETE' && p.startsWith('/api/exports/')) {
+      const eid = decodeURIComponent(p.slice('/api/exports/'.length));
+      const rec = getExportRecord(eid, { ownerKey });
+      if (!rec) return json(res, 404, { error: 'រកមិនឃើញឯកសារ Export នេះទេ' });
+      deleteExportRecord(eid, { ownerKey });
+      if (rec.filePath) await rm(rec.filePath, { force: true }).catch(() => {});
+      return json(res, 200, { ok: true, id: eid });
     }
     if (req.method === 'PUT' && p.startsWith('/api/export/')) {
       const profileId = profileFromReq(req, url);
       if (!(await folderState(profileId)).ok) return json(res, 409, { error: 'រក Folder ដាក់វីដេអូមិនឃើញ' });
-      const reqExt = url.searchParams.get('ext');
-      const ext = reqExt === 'jpg' ? '.jpg' : reqExt === 'srt' ? '.srt' : reqExt === 'txt' ? '.txt' : '.mp4';
-      const file = await freeFile(p.slice('/api/export/'.length), ext, profileId), tmp = file + '.part';
+      const rawName = p.slice('/api/export/'.length);
+      const fmt = resolveExportFormat(url.searchParams.get('ext'), req.headers['content-type'], rawName);
+      if (!fmt) return json(res, 400, { error: 'Unsupported export format' });
+      const { ext, mime } = fmt;
+      const file = await freeFile(rawName, ext, profileId), tmp = file + '.part';
       try { await pipeline(req, createWriteStream(tmp)); await rename(tmp, file); } catch (e) { await rm(tmp, { force: true }); throw e; }
       rememberLastExport(profileId, file);
       const st = await stat(file).catch(() => ({ size: 0 }));
       const rec = putExportRecord({
         name: path.basename(file),
         filePath: file,
-        mime: ext === '.jpg' ? 'image/jpeg' : (ext === '.srt' || ext === '.txt') ? 'text/plain; charset=utf-8' : 'video/mp4',
+        mime,
         size: st.size,
+        ownerKey: ownerKey || '',
       });
       if (isRemoteObjectStoreEnabled()) {
         try { enqueueJob('export_upload', { exportId: rec.id }); } catch { /* non-fatal */ }
       }
-      return json(res, 200, { id: rec.id, url: '/exports/' + rec.id, name: rec.name, file, profile: profileId, sharedDb: true });
+      return json(res, 200, { id: rec.id, url: '/exports/' + rec.id, name: rec.name, mime: rec.mime, file, profile: profileId, sharedDb: true });
     }
     if (req.method === 'POST' && p === '/api/open-exports') {
       if (!isOpenExportsAllowed()) return json(res, 403, { error: 'Disabled on public/production server' });
@@ -207,10 +223,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/export-folder') return json(res, 200, await folderState(profileFromReq(req, url)));
     if (req.method !== 'GET') return json(res, 405, { error: 'method' });
     if (p.startsWith('/exports/')) {
-      const rec = getExportRecord(p.slice(9));
+      const rec = getExportRecord(p.slice(9), { ownerKey });
       if (!rec) return json(res, 404, { error: 'not found' });
+      const dlExt = path.extname(rec.name).toLowerCase() || (rec.mime === 'image/png' ? '.png' : rec.mime === 'image/jpeg' ? '.jpg' : rec.mime === 'image/webp' ? '.webp' : '.mp4');
+      const dlBase = (/^image\//i.test(rec.mime || '') || /^\.(?:png|jpe?g|webp)$/.test(dlExt)) ? 'image' : dlExt === '.mp4' ? 'video' : 'export';
       const dl = url.searchParams.has('dl')
-        ? { 'Content-Disposition': `attachment; filename="video${path.extname(rec.name) || '.mp4'}"; filename*=UTF-8''${encodeURIComponent(rec.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}` }
+        ? { 'Content-Disposition': `attachment; filename="${dlBase}${dlExt}"; filename*=UTF-8''${encodeURIComponent(rec.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}` }
         : {};
       if (rec.filePath) {
         const st = await stat(rec.filePath).catch(() => null);
@@ -246,4 +264,30 @@ const server = http.createServer(async (req, res) => {
 });
 tuneHttpServer(server);
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is busy. The studio may already be open at http://localhost:${PORT}` : e); process.exit(1); });
-server.listen(PORT, HOST, () => console.log(`Khmer Animator AI Studio Pro: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
+server.listen(PORT, HOST, () => {
+  console.log(`Khmer Animator AI Studio Pro: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  // Smart background TTS cache cleanup (10s after boot & every 6h)
+  const runCachePrune = () => { pruneTtsCache({ maxBytes: 1024 * 1024 * 1024, maxAgeDays: 30 }).catch(() => {}); };
+  setTimeout(runCachePrune, 10_000).unref?.();
+  setInterval(runCachePrune, 6 * 60 * 60 * 1000).unref?.();
+  // Non-blocking anti-clock-rollback & optional remote revocation check (fails open when offline)
+  if (isDesktopMode()) {
+    const runSecuritySync = () => {
+      syncOnlineClock().catch(() => {});
+      syncRevocationList().catch(() => {});
+    };
+    setTimeout(runSecuritySync, 5_000).unref?.();
+    setInterval(runSecuritySync, 6 * 60 * 60 * 1000).unref?.();
+  }
+  // Daily SQLite WAL snapshot backup (keeps last 3 snapshots)
+  const runDbBackup = () => { try { backupDatabaseSnapshot({ maxKeep: 3 }); } catch { /* non-fatal */ } };
+  setTimeout(runDbBackup, 60_000).unref?.();
+  setInterval(runDbBackup, 24 * 60 * 60 * 1000).unref?.();
+  // Server-only export retention pruning (never silently deletes local personal exports)
+  if (isPublicMode() || process.env.STUDIO_EXPORT_MAX_AGE_DAYS) {
+    const maxAgeDays = Math.max(1, Number(process.env.STUDIO_EXPORT_MAX_AGE_DAYS) || 30);
+    const runExportPrune = () => { try { pruneOldExports({ maxAgeDays }); } catch { /* non-fatal */ } };
+    setTimeout(runExportPrune, 90_000).unref?.();
+    setInterval(runExportPrune, 12 * 60 * 60 * 1000).unref?.();
+  }
+});

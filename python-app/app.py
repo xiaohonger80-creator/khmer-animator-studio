@@ -74,6 +74,33 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def apply_rollback_if_requested(data_dir: Path) -> None:
+    """Atomically swap back to app-server-prev when user clicks Rollback in the UI."""
+    req_file = data_dir / "rollback-requested.json"
+    override_dir = data_dir / "app-server-override"
+    prev_dir = data_dir / "app-server-prev"
+    tmp_dir = data_dir / "app-server-swap-tmp"
+    if not req_file.is_file():
+        return
+    try:
+        if (prev_dir / "server.js").is_file() and (prev_dir / "public" / "index.html").is_file():
+            if tmp_dir.exists():
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            if override_dir.exists():
+                override_dir.rename(tmp_dir)
+            prev_dir.rename(override_dir)
+            if tmp_dir.exists():
+                tmp_dir.rename(prev_dir)
+    except Exception:
+        if not override_dir.exists() and tmp_dir.exists():
+            try:
+                tmp_dir.rename(override_dir)
+            except Exception:
+                pass
+    finally:
+        req_file.unlink(missing_ok=True)
+
+
 def apply_staged_update(data_dir: Path) -> None:
     """Atomically activate a downloaded in-place app-server update before backend starts."""
     ready_file = data_dir / "staged-ready.json"
@@ -115,7 +142,7 @@ def get_app_root() -> Path:
             try:
                 bundled_ver = read_app_version(bundled) if bundled else "0.0.0"
                 override_ver = read_app_version(override_dir)
-                if parse_semver(override_ver) >= parse_semver(bundled_ver):
+                if parse_semver(override_ver) > parse_semver(bundled_ver):
                     return override_dir.resolve()
             except Exception:
                 pass
@@ -227,12 +254,27 @@ def find_node_binary(app_root: Path) -> str | None:
     return None
 
 
+def find_ffmpeg_binary(app_root: Path) -> str | None:
+    exe_name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+    candidates = [
+        app_root.parent / "ffmpeg" / exe_name,
+        app_root.parent / exe_name,
+    ]
+    if is_frozen():
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates.extend([exe_dir / "ffmpeg" / exe_name, exe_dir / exe_name])
+    for bundled in candidates:
+        if bundled.is_file():
+            return str(bundled)
+    return shutil.which("ffmpeg")
+
+
 class SingleInstanceLock:
     def __init__(self, lock_path: Path) -> None:
         self.lock_path = lock_path
         self._fh: Any = None
 
-    def acquire(self) -> bool:
+    def _try_acquire_once(self) -> bool:
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
         fh = self.lock_path.open("a+b")
         try:
@@ -253,6 +295,18 @@ class SingleInstanceLock:
         except OSError:
             fh.close()
             return False
+
+    def acquire(self, wait_seconds: float = 0.0) -> bool:
+        if self._try_acquire_once():
+            return True
+        if wait_seconds <= 0:
+            return False
+        deadline = time.monotonic() + wait_seconds
+        while time.monotonic() < deadline:
+            time.sleep(0.2)
+            if self._try_acquire_once():
+                return True
+        return False
 
     def release(self) -> None:
         if self._fh is None:
@@ -343,19 +397,119 @@ def check_github_updates(current_version: str) -> dict[str, Any]:
     }
 
 
-def wait_for_health(url: str, timeout_s: float = 25.0) -> bool:
+def wait_for_health(url: str, timeout_s: float = 25.0, cancel_event: threading.Event | None = None) -> bool:
     deadline = time.monotonic() + timeout_s
     health_url = f"{url.rstrip('/')}/api/health"
-    with httpx.Client(timeout=1.5) as client:
+    with httpx.Client(timeout=1.2) as client:
         while time.monotonic() < deadline:
+            if cancel_event is not None and cancel_event.is_set():
+                return False
             try:
                 resp = client.get(health_url)
                 if 200 <= resp.status_code < 500:
                     return True
             except Exception:
                 pass
-            time.sleep(0.25)
+            if cancel_event is not None:
+                if cancel_event.wait(0.1):
+                    return False
+            else:
+                time.sleep(0.1)
     return False
+
+
+def _kill_pid_tree(pid: int, timeout_s: float = 4.0) -> None:
+    if pid <= 0:
+        return
+    try:
+        if sys.platform == "win32":
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+                timeout=timeout_s,
+                check=False,
+            )
+        else:
+            os.kill(pid, 15)
+    except Exception:
+        pass
+
+
+def _cleanup_orphan_backend(data_dir: Path) -> None:
+    """Terminate a stale backend node/cluster tree left behind by an abrupt previous crash."""
+    pid_file = data_dir / "backend.pid"
+    if not pid_file.is_file():
+        return
+    try:
+        raw = json.loads(pid_file.read_text(encoding="utf-8"))
+        old_pid = int(raw.get("pid") or 0)
+        if old_pid > 0 and psutil.pid_exists(old_pid):
+            try:
+                pname = psutil.Process(old_pid).name().lower()
+                if "node" in pname:
+                    _kill_pid_tree(old_pid, timeout_s=3.5)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    finally:
+        pid_file.unlink(missing_ok=True)
+
+
+def _load_window_state(data_dir: Path) -> dict[str, int]:
+    defaults = {"width": 1360, "height": 860}
+    state_file = data_dir / "window-state.json"
+    if not state_file.is_file():
+        return defaults
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        w = max(980, min(3840, int(data.get("width") or 1360)))
+        h = max(640, min(2160, int(data.get("height") or 860)))
+        out = {"width": w, "height": h}
+        x = data.get("x")
+        y = data.get("y")
+        if isinstance(x, int) and isinstance(y, int) and -100 <= x <= 3800 and -50 <= y <= 2000:
+            out["x"] = x
+            out["y"] = y
+        return out
+    except Exception:
+        return defaults
+
+
+def _save_window_bounds(data_dir: Path, bounds: dict[str, int | None]) -> None:
+    try:
+        w = int(bounds.get("width") or 0)
+        h = int(bounds.get("height") or 0)
+        if w < 600 or h < 400:
+            return
+        payload: dict[str, int] = {"width": w, "height": h}
+        x = bounds.get("x")
+        y = bounds.get("y")
+        if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+            ix, iy = int(x), int(y)
+            if -100 <= ix <= 3800 and -50 <= iy <= 2000:
+                payload["x"] = ix
+                payload["y"] = iy
+        state_file = data_dir / "window-state.json"
+        tmp_file = data_dir / "window-state.json.tmp"
+        tmp_file.write_text(json.dumps(payload), encoding="utf-8")
+        tmp_file.replace(state_file)
+    except Exception:
+        pass
+
+
+def _save_window_state(data_dir: Path, win: Any) -> None:
+    try:
+        _save_window_bounds(data_dir, {
+            "width": int(win.width),
+            "height": int(win.height),
+            "x": getattr(win, "x", None),
+            "y": getattr(win, "y", None),
+        })
+    except Exception:
+        pass
 
 
 def migrate_legacy_desktop_data(app_root: Path, data_dir: Path) -> Path:
@@ -405,11 +559,22 @@ class StudioServerManager:
         cache_dir.mkdir(parents=True, exist_ok=True)
         updates_dir.mkdir(parents=True, exist_ok=True)
 
+        ffmpeg_bin = find_ffmpeg_binary(self.app_root)
+        path_val = os.environ.get("PATH", "")
+        if ffmpeg_bin:
+            ffmpeg_dir = str(Path(ffmpeg_bin).resolve().parent)
+            if ffmpeg_dir.lower() not in path_val.lower():
+                path_val = f"{ffmpeg_dir}{os.pathsep}{path_val}"
+
+        import importlib.util
+        embedded_edge = "1" if importlib.util.find_spec("edge_tts") else "0"
         env = {
             **os.environ,
+            "PATH": path_val,
             "HOST": "127.0.0.1",
             "PORT": str(self.port),
             "KAS_RUNTIME_MODE": "python-desktop",
+            "KAS_EDGE_TTS_EMBEDDED": embedded_edge,
             "KAS_DATA_DIR": str(self.data_dir),
             "STUDIO_DB_PATH": str(db_path),
             "KAS_CACHE_DIR": str(cache_dir),
@@ -422,6 +587,7 @@ class StudioServerManager:
             "TTS_MEM_CACHE_MB": str(self.hw.tts_mem_cache_mb),
             "STATIC_CACHE_MB": str(self.hw.static_cache_mb),
             "PYTHONUTF8": "1",
+            **({"FFMPEG_BIN": ffmpeg_bin} if ffmpeg_bin else {}),
         }
         creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self.proc = subprocess.Popen(
@@ -432,31 +598,34 @@ class StudioServerManager:
             stderr=subprocess.DEVNULL,
             creationflags=creationflags,
         )
+        try:
+            (self.data_dir / "backend.pid").write_text(
+                json.dumps({"pid": self.proc.pid, "port": self.port, "startedAt": time.time()}),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
 
     def stop(self) -> None:
-        if self.proc is None:
-            return
         proc = self.proc
         self.proc = None
-        if proc.poll() is not None:
-            return
-        try:
-            if sys.platform == "win32" and proc.pid:
-                subprocess.run(
-                    ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=subprocess.CREATE_NO_WINDOW,
-                    check=False,
-                )
-            else:
-                proc.terminate()
-                proc.wait(timeout=5)
-        except Exception:
+        pid = proc.pid if (proc is not None and proc.poll() is None) else 0
+        if pid:
             try:
-                proc.kill()
+                if sys.platform == "win32":
+                    _kill_pid_tree(pid, timeout_s=4.0)
+                else:
+                    proc.terminate()  # type: ignore[union-attr]
+                    proc.wait(timeout=4)  # type: ignore[union-attr]
             except Exception:
-                pass
+                try:
+                    proc.kill()  # type: ignore[union-attr]
+                except Exception:
+                    pass
+        try:
+            (self.data_dir / "backend.pid").unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 def _find_chromium_app_browser() -> str | None:
@@ -519,7 +688,66 @@ def _show_native_error(title: str, message: str) -> None:
     print(f"{title}: {message}", file=sys.stderr)
 
 
-def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root: Path | None = None, on_window: Any = None, on_closed: Any = None, on_restart: Any = None) -> tuple[bool, str]:
+def _confirm_native_yes_no(title: str, message: str) -> bool:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            # MB_YESNO (0x04) | MB_ICONWARNING (0x30) | MB_DEFBUTTON2 (0x100)
+            res = ctypes.windll.user32.MessageBoxW(0, message, title, 0x134)
+            return int(res) == 6  # IDYES
+        except Exception:
+            return True
+    return True
+
+
+def _build_splash_html(version: str) -> str:
+    return f"""<!doctype html>
+<html lang="km">
+<head>
+<meta charset="utf-8">
+<style>
+  * {{ box-sizing: border-box; }}
+  html, body {{
+    margin: 0; height: 100%; overflow: hidden;
+    background: radial-gradient(circle at 50% 35%, #1d2846 0%, #0e1220 70%);
+    color: #eef3fb; font-family: "Kantumruy Pro", "Segoe UI", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }}
+  .card {{ text-align: center; padding: 36px 44px; border-radius: 20px; border: 1px solid rgba(246,200,76,.22); background: rgba(15,21,38,.78); box-shadow: 0 24px 64px rgba(0,0,0,.55); }}
+  .logo {{ width: 68px; height: 68px; margin: 0 auto 16px; border-radius: 16px; background: linear-gradient(135deg,#f6c84c,#d97706); display: flex; align-items: center; justify-content: center; font-size: 32px; box-shadow: 0 12px 32px rgba(246,200,76,.28); }}
+  h1 {{ margin: 0 0 6px; font-size: 22px; color: #ffe97a; letter-spacing: .3px; }}
+  .ver {{ font-size: 12px; color: #94a3b8; margin-bottom: 18px; }}
+  .bar {{ width: 220px; height: 5px; border-radius: 999px; background: #1f2942; margin: 0 auto 12px; overflow: hidden; position: relative; }}
+  .bar::after {{ content: ""; position: absolute; inset: 0 auto 0 0; width: 42%; border-radius: 999px; background: linear-gradient(90deg,#f59e0b,#fde68a); animation: slide 1.15s ease-in-out infinite; }}
+  @keyframes slide {{ 0% {{ transform: translateX(-100%); }} 100% {{ transform: translateX(300%); }} }}
+  .msg {{ font-size: 13px; color: #cbd5e1; }}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">🎬</div>
+    <h1>Khmer Animator AI Studio</h1>
+    <div class="ver">Desktop Edition · v{version}</div>
+    <div class="bar"></div>
+    <div class="msg" id="splashMsg">កំពុងរៀបចំប្រព័ន្ធស្ទូឌីយោ... សូមរង់ចាំបន្តិច</div>
+  </div>
+</body>
+</html>"""
+
+
+def _run_pywebview(
+    url: str | None,
+    title: str,
+    version: str,
+    data_dir: Path,
+    app_root: Path | None = None,
+    on_window: Any = None,
+    on_closed: Any = None,
+    on_restart: Any = None,
+    on_notify: Any = None,
+    boot_target_loader: Any = None,
+    win_ctl: dict[str, Any] | None = None,
+) -> tuple[bool, str]:
     try:
         import webview  # type: ignore[import-not-found]
     except Exception as exc:
@@ -539,6 +767,15 @@ def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root:
                 icon_file = str(cand)
                 break
 
+    win_ref: dict[str, Any] = {"win": None, "allow_close": False, "busy": False}
+    wstate = _load_window_state(data_dir)
+    win_bounds: dict[str, int | None] = {
+        "width": wstate["width"],
+        "height": wstate["height"],
+        "x": wstate.get("x"),
+        "y": wstate.get("y"),
+    }
+
     class KasPythonBridge:
         isPythonApp = True
 
@@ -548,16 +785,31 @@ def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root:
         def getAppMode(self) -> str:
             return "python-desktop"
 
+        def setBusyState(self, busy: bool) -> bool:
+            win_ref["busy"] = bool(busy)
+            return True
+
         def checkForUpdates(self) -> dict[str, Any]:
             return check_github_updates(version)
 
         def checkSetupHealth(self) -> dict[str, Any]:
+            root = get_app_root()
+            ff = find_ffmpeg_binary(root)
             return {
-                "node": bool(find_node_binary(get_app_root())),
-                "ffmpeg": bool(shutil.which("ffmpeg")),
+                "node": bool(find_node_binary(root)),
+                "ffmpeg": bool(ff),
+                "ffmpegBundled": bool(ff and str(root.parent).lower() in str(ff).lower()),
                 "python": bool(shutil.which("python") or is_frozen()),
                 "dataDir": str(data_dir),
             }
+
+        def notifyUser(self, note_title: str, note_body: str = "") -> bool:
+            if on_notify:
+                try:
+                    return bool(on_notify(str(note_title or "Khmer Animator AI Studio"), str(note_body or "")))
+                except Exception:
+                    return False
+            return False
 
         def openExternal(self, target_url: str) -> None:
             if (
@@ -568,6 +820,7 @@ def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root:
                 webbrowser.open(target_url)
 
         def restartApp(self) -> bool:
+            win_ref["allow_close"] = True
             if on_restart:
                 on_restart()
                 return True
@@ -576,21 +829,91 @@ def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root:
     try:
         storage_dir = data_dir / "webview-profile"
         storage_dir.mkdir(parents=True, exist_ok=True)
-        win = webview.create_window(
-            title,
-            url,
-            width=1360,
-            height=860,
-            min_size=(980, 640),
-            background_color="#0e1220",
-            js_api=KasPythonBridge(),
-            text_select=True,
-        )
+        create_kwargs: dict[str, Any] = {
+            "width": wstate["width"],
+            "height": wstate["height"],
+            "min_size": (980, 640),
+            "background_color": "#0e1220",
+            "js_api": KasPythonBridge(),
+            "text_select": True,
+        }
+        if "x" in wstate and "y" in wstate:
+            create_kwargs["x"] = wstate["x"]
+            create_kwargs["y"] = wstate["y"]
+        if url:
+            win = webview.create_window(title, url, **create_kwargs)
+        else:
+            win = webview.create_window(title, html=_build_splash_html(version), **create_kwargs)
+        win_ref["win"] = win
+        if win_ctl is not None:
+            win_ctl["force_close"] = lambda: win_ref.__setitem__("allow_close", True)
+
+        def _on_resized(width: int, height: int) -> None:
+            if isinstance(width, (int, float)) and isinstance(height, (int, float)):
+                if int(width) >= 600 and int(height) >= 400:
+                    win_bounds["width"] = int(width)
+                    win_bounds["height"] = int(height)
+
+        def _on_moved(x: int, y: int) -> None:
+            if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+                ix, iy = int(x), int(y)
+                if -100 <= ix <= 3800 and -50 <= iy <= 2000:
+                    win_bounds["x"] = ix
+                    win_bounds["y"] = iy
+
+        # IMPORTANT: Never call win.evaluate_js() or win.hide() inside events.closing!
+        # On pywebview edgechromium (WinForms), events.closing runs synchronously on the UI thread,
+        # and evaluate_js() blocks that same thread waiting for its WebView2 continuation -> deadlock ("Not Responding").
+        def _on_closing() -> bool:
+            if not win_ref["allow_close"] and win_ref["busy"]:
+                if not _confirm_native_yes_no(
+                    "Khmer Animator AI Studio",
+                    "កម្មវិធីកំពុង Export វីដេអូ ឬបង្កើតសម្លេង!\nតើអ្នកពិតជាចង់បិទកម្មវិធីឥឡូវនេះមែនទេ?",
+                ):
+                    return False  # False cancels close in pywebview
+            _save_window_bounds(data_dir, win_bounds)
+            return True
+
+        win.events.resized += _on_resized
+        win.events.moved += _on_moved
+        win.events.closing += _on_closing
         if on_window:
             on_window(win)
         if on_closed:
             win.events.closed += on_closed
+
+        def _on_start() -> None:
+            if not boot_target_loader:
+                return
+            try:
+                def _set_splash(msg: str) -> None:
+                    safe = msg.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ")
+                    try:
+                        win.evaluate_js(f"const el=document.getElementById('splashMsg'); if(el) el.textContent='{safe}';")
+                    except Exception:
+                        pass
+
+                _set_splash("កំពុងភ្ជាប់ផ្ទាំងស្ទូឌីយោ...")
+                target_url = boot_target_loader()
+                if target_url:
+                    win.load_url(target_url)
+            except Exception as exc:
+                if win_ctl is not None and callable(win_ctl.get("is_closing")) and win_ctl["is_closing"]():
+                    return
+                msg = str(exc).replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ")
+                try:
+                    win.evaluate_js(f"const el=document.getElementById('splashMsg'); if(el){{ el.style.color='#fca5a5'; el.textContent='⚠ មានបញ្ហាក្នុងការចាប់ផ្តើម៖ {msg}'; }}")
+                except Exception:
+                    pass
+                _show_native_error("Khmer Animator AI Studio", f"មិនអាចចាប់ផ្តើម Backend បានទេ៖\n\n{exc}")
+                win_ref["allow_close"] = True
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+
         webview.start(
+            _on_start if boot_target_loader else None,
             gui="edgechromium" if sys.platform == "win32" else None,
             debug=False,
             private_mode=False,
@@ -602,30 +925,52 @@ def _run_pywebview(url: str, title: str, version: str, data_dir: Path, app_root:
         return False, str(exc)
 
 
-def _start_optional_tray(server_mgr: StudioServerManager, version: str, on_quit: Any, on_show: Any) -> None:
+def _start_optional_tray(server_mgr: StudioServerManager, version: str, on_quit: Any, on_show: Any) -> Any:
     try:
         import pystray  # type: ignore[import-not-found]
         from PIL import Image
     except Exception:
-        return
+        return None
 
-    icon_path = server_mgr.app_root / "public" / "icon.png"
-    if icon_path.is_file():
-        img = Image.open(icon_path).resize((32, 32))
-    else:
+    img = None
+    for cand in (server_mgr.app_root.parent / "app.ico", server_mgr.app_root / "python-app" / "app.ico", server_mgr.app_root / "public" / "icon.png"):
+        if cand.is_file():
+            try:
+                img = Image.open(cand).resize((32, 32))
+                break
+            except Exception:
+                continue
+    if img is None:
         img = Image.new("RGBA", (32, 32), (255, 233, 122, 255))
+
+    tray_stopped = threading.Event()
+
+    def _safe_stop_tray(icon: Any) -> None:
+        if tray_stopped.is_set():
+            return
+        tray_stopped.set()
+        try:
+            icon.stop()
+        except Exception:
+            pass
 
     def _restart(_icon: Any, _item: Any) -> None:
         server_mgr.start()
         wait_for_health(server_mgr.url, timeout_s=20.0)
 
+    def _quit(icon: Any, _item: Any) -> None:
+        _safe_stop_tray(icon)
+        on_quit()
+
     menu = pystray.Menu(
         pystray.MenuItem("Open Khmer Animator Studio", lambda _i, _m: on_show()),
         pystray.MenuItem("Restart Backend", _restart),
-        pystray.MenuItem("Quit", lambda icon, _m: (icon.stop(), on_quit())),
+        pystray.MenuItem("Quit", _quit),
     )
     tray = pystray.Icon("KhmerAnimatorStudio", img, f"Khmer Animator AI Studio v{version}", menu)
+    tray._kas_safe_stop = lambda: _safe_stop_tray(tray)  # type: ignore[attr-defined]
     threading.Thread(target=tray.run, daemon=True).start()
+    return tray
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -637,10 +982,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smoke-test", action="store_true")
     parser.add_argument("--check-updates", action="store_true")
     parser.add_argument("--no-window", action="store_true")
+    parser.add_argument("--wait-lock", action="store_true", help="Wait briefly for previous instance lock on restart")
     args = parser.parse_args(argv)
 
     data_dir = get_data_dir()
     if not args.smoke_test and not args.check_updates:
+        apply_rollback_if_requested(data_dir)
         apply_staged_update(data_dir)
     app_root = Path(args.app_root).resolve() if args.app_root else get_app_root()
     version = read_app_version(app_root)
@@ -679,7 +1026,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     lock = SingleInstanceLock(data_dir / "desktop.lock")
-    if not lock.acquire():
+    lock_wait = 6.0 if args.wait_lock else 0.8
+    if not lock.acquire(wait_seconds=lock_wait):
         if not _focus_existing_window("Khmer Animator AI Studio"):
             _show_native_error(
                 "Khmer Animator AI Studio",
@@ -687,12 +1035,16 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
+    _cleanup_orphan_backend(data_dir)
     port = find_free_loopback_port(args.preferred_port)
     mgr = StudioServerManager(app_root, port, hw, version, data_dir=data_dir)
     stop_event = threading.Event()
     win_holder: dict[str, Any] = {"win": None}
+    win_ctl: dict[str, Any] = {"is_closing": stop_event.is_set}
+    relaunch_flag: dict[str, bool] = {"yes": False}
 
     if not find_node_binary(app_root):
+        lock.release()
         _show_native_error(
             "Khmer Animator AI Studio",
             "មិនទាន់បានដំឡើង Node.js 22+ លើម៉ាស៊ីននេះទេ!\nសូមដំឡើង Node.js ពី https://nodejs.org រួចបើកកម្មវិធីម្តងទៀត។",
@@ -709,33 +1061,83 @@ def main(argv: list[str] | None = None) -> int:
                 pass
         _focus_existing_window("Khmer Animator AI Studio")
 
-    def _request_restart() -> None:
-        relaunch_flag["yes"] = True
-        win = win_holder.get("win")
-        if win is not None:
+    def _destroy_window_cleanly(force: bool = True) -> None:
+        if force and callable(win_ctl.get("force_close")):
             try:
-                win.destroy()
+                win_ctl["force_close"]()
             except Exception:
                 pass
         stop_event.set()
+        win = win_holder.get("win")
+        if win is not None:
+            def _do_destroy() -> None:
+                try:
+                    win.destroy()
+                except Exception:
+                    pass
+            threading.Thread(target=_do_destroy, daemon=True).start()
 
-    relaunch_flag: dict[str, bool] = {"yes": False}
-    _start_optional_tray(mgr, version, stop_event.set, _show_window)
+    def _request_quit() -> None:
+        _destroy_window_cleanly(force=True)
+
+    def _request_restart() -> None:
+        relaunch_flag["yes"] = True
+        _destroy_window_cleanly(force=True)
+
+    tray_ref = _start_optional_tray(mgr, version, _request_quit, _show_window)
+
+    def _notify_user(note_title: str, note_body: str) -> bool:
+        if tray_ref is None:
+            return False
+        try:
+            tray_ref.notify(note_body or note_title, note_title)
+            return True
+        except Exception:
+            return False
 
     try:
-        mgr.start()
-        if not wait_for_health(mgr.url, timeout_s=25.0):
-            raise RuntimeError(f"Could not reach Khmer Animator backend at {mgr.url}")
-        target_url = mgr.url
-
         if args.no_window:
+            mgr.start()
+            if not wait_for_health(mgr.url, timeout_s=25.0):
+                raise RuntimeError(f"Could not reach Khmer Animator backend at {mgr.url}")
             while not stop_event.is_set():
                 stop_event.wait(0.5)
         else:
-            shell_path = app_root / "public" / "desktop-shell.html"
-            window_url = f"{target_url}/desktop-shell.html" if shell_path.is_file() else target_url
+            # Start backend in parallel while Edge WebView2 initializes (saves 1-2s on every launch!)
+            boot_err: dict[str, Exception | None] = {"exc": None}
+            boot_done = threading.Event()
+
+            def _parallel_boot() -> None:
+                try:
+                    mgr.start()
+                    if not wait_for_health(mgr.url, timeout_s=25.0, cancel_event=stop_event):
+                        if not stop_event.is_set():
+                            raise RuntimeError(f"Could not reach Khmer Animator backend at {mgr.url}")
+                except Exception as exc:
+                    if not stop_event.is_set():
+                        boot_err["exc"] = exc
+                finally:
+                    boot_done.set()
+
+            threading.Thread(target=_parallel_boot, daemon=True).start()
+
+            def _boot_backend_and_url() -> str:
+                deadline = time.monotonic() + 28.0
+                while not boot_done.is_set():
+                    if stop_event.is_set():
+                        return ""
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Backend startup timed out.")
+                    boot_done.wait(timeout=0.15)
+                if stop_event.is_set():
+                    return ""
+                if boot_err["exc"] is not None:
+                    raise boot_err["exc"]
+                shell_path = app_root / "public" / "desktop-shell.html"
+                return f"{mgr.url}/desktop-shell.html" if shell_path.is_file() else mgr.url
+
             ok, err_msg = _run_pywebview(
-                window_url,
+                None,
                 f"Khmer Animator AI Studio v{version}",
                 version,
                 data_dir,
@@ -743,6 +1145,9 @@ def main(argv: list[str] | None = None) -> int:
                 on_window=lambda w: win_holder.__setitem__("win", w),
                 on_closed=stop_event.set,
                 on_restart=_request_restart,
+                on_notify=_notify_user,
+                boot_target_loader=_boot_backend_and_url,
+                win_ctl=win_ctl,
             )
             if not ok:
                 _show_native_error(
@@ -754,12 +1159,27 @@ def main(argv: list[str] | None = None) -> int:
         pass
     finally:
         stop_event.set()
+        if tray_ref is not None:
+            try:
+                safe_stop = getattr(tray_ref, "_kas_safe_stop", None)
+                if callable(safe_stop):
+                    safe_stop()
+                else:
+                    tray_ref.stop()
+            except Exception:
+                pass
         mgr.stop()
         lock.release()
     if relaunch_flag["yes"]:
         try:
-            cmd = [sys.executable] if is_frozen() else [sys.executable, str(Path(__file__).resolve())]
-            subprocess.Popen(cmd, cwd=str(Path(sys.executable).resolve().parent if is_frozen() else app_root))
+            cmd = [sys.executable, "--wait-lock"] if is_frozen() else [sys.executable, str(Path(__file__).resolve()), "--wait-lock"]
+            flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+            subprocess.Popen(
+                cmd,
+                cwd=str(Path(sys.executable).resolve().parent if is_frozen() else app_root),
+                close_fds=True,
+                creationflags=flags,
+            )
         except Exception:
             pass
     return 0

@@ -13,7 +13,7 @@ AppPublisher=Khmer Animator Studio
 DefaultDirName={autopf}\KhmerAnimatorStudio
 DefaultGroupName=Khmer Animator AI Studio
 OutputDir=..\installer_out
-OutputBaseFilename=Khmer-animator-studio-setup
+OutputBaseFilename=Khmer-animator-studio
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\KhmerAnimatorStudio.exe
 Compression=lzma2
@@ -43,6 +43,9 @@ Name: "{autodesktop}\Khmer Animator AI Studio"; Filename: "{app}\KhmerAnimatorSt
 Filename: "{app}\KhmerAnimatorStudio.exe"; Description: "Launch Khmer Animator AI Studio"; Flags: nowait postinstall skipifsilent
 
 [Code]
+var
+  SilentInstallOk: Boolean;
+
 function HasWebView2Runtime(): Boolean;
 var
   Ver: String;
@@ -63,6 +66,7 @@ end;
 
 function InitializeSetup(): Boolean;
 begin
+  SilentInstallOk := False;
   CloseRunningStudio();
   Result := True;
 end;
@@ -75,13 +79,27 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if (CurStep = ssPostInstall) and (not HasWebView2Runtime()) then
+  if (CurStep = ssPostInstall) then
   begin
-    MsgBox(
-      'Microsoft Edge WebView2 Runtime is required to open the Khmer Animator AI Studio desktop window. Please install WebView2 Runtime from Microsoft before launching the app.',
-      mbInformation,
-      MB_OK
-    );
+    SilentInstallOk := True;
+    if (not WizardSilent()) and (not HasWebView2Runtime()) then
+    begin
+      MsgBox(
+        'Microsoft Edge WebView2 Runtime is required to open the Khmer Animator AI Studio desktop window. Please install WebView2 Runtime from Microsoft before launching the app.',
+        mbInformation,
+        MB_OK
+      );
+    end;
+  end;
+end;
+
+procedure DeinitializeSetup();
+var
+  ResultCode: Integer;
+begin
+  if WizardSilent() and SilentInstallOk then
+  begin
+    Exec(ExpandConstant('{app}\KhmerAnimatorStudio.exe'), '', '', SW_SHOW, ewNoWait, ResultCode);
   end;
 end;
 

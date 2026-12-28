@@ -66,11 +66,11 @@
     .tab-item {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       height: 32px;
-      min-width: 112px;
-      max-width: 220px;
-      padding: 0 8px 0 10px;
+      min-width: 120px;
+      max-width: 230px;
+      padding: 0 6px 0 8px;
       border: 1px solid transparent;
       border-bottom: none;
       border-radius: 8px 8px 0 0;
@@ -89,9 +89,29 @@
       background: var(--bg-tab-active);
       color: var(--text);
       border-color: var(--border);
-      box-shadow: inset 0 2px 0 var(--gold);
+      box-shadow: inset 0 2px 0 var(--tab-accent, var(--gold));
       font-weight: 600;
     }
+    .tab-item.is-drag-over {
+      border-color: var(--gold);
+      background: #223052;
+    }
+    .tab-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.28);
+      background: transparent;
+      flex-shrink: 0;
+      cursor: pointer;
+      padding: 0;
+    }
+    .tab-busy {
+      font-size: 11px;
+      flex-shrink: 0;
+      animation: pulse 1.1s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
     .tab-title {
       flex: 1;
       min-width: 0;
@@ -99,14 +119,14 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .tab-close {
+    .tab-act {
       width: 18px;
       height: 18px;
       border: none;
       border-radius: 4px;
       background: transparent;
       color: var(--muted);
-      font-size: 14px;
+      font-size: 12px;
       line-height: 1;
       cursor: pointer;
       display: inline-flex;
@@ -114,8 +134,15 @@
       justify-content: center;
       padding: 0;
       flex-shrink: 0;
+      opacity: 0.72;
     }
-    .tab-close:hover {
+    .tab-item:hover .tab-act { opacity: 1; }
+    .tab-act:hover {
+      background: rgba(148, 163, 184, 0.22);
+      color: var(--text);
+    }
+    .tab-act.close { font-size: 14px; }
+    .tab-act.close:hover {
       background: rgba(239, 68, 68, 0.25);
       color: #fca5a5;
     }
@@ -141,7 +168,7 @@
       border-color: var(--gold);
     }
     .tab-add:active { transform: scale(0.95); }
-    .tab-count {
+    .tab-pill {
       font-size: 11px;
       color: var(--muted);
       padding: 2px 7px;
@@ -149,7 +176,12 @@
       border-radius: 999px;
       flex-shrink: 0;
       white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
     }
+    .net-pill.is-online { color: #86efac; border-color: rgba(34,197,94,0.35); background: rgba(20,83,45,0.28); }
+    .net-pill.is-offline { color: #fca5a5; border-color: rgba(239,68,68,0.45); background: rgba(127,29,29,0.32); }
     .frames {
       position: relative;
       width: 100%;
@@ -165,10 +197,8 @@
       display: none;
       background: #0e1220;
     }
-    .tab-frame.is-active {
-      display: block;
-    }
-    @media (max-width: 640px) {
+    .tab-frame.is-active { display: block; }
+    @media (max-width: 720px) {
       .tab-count { display: none; }
     }
   </style>
@@ -180,29 +210,105 @@
     </div>
     <div id="tabStrip" class="tab-strip"></div>
     <button id="addTabBtn" class="tab-add" type="button" title="បន្ថែមផ្ទាំងថ្មី (Ctrl+T)" aria-label="Add new tab">+</button>
-    <span id="tabCount" class="tab-count">1 ផ្ទាំង</span>
+    <span id="netPill" class="tab-pill net-pill is-online" title="ស្ថានភាពអ៊ីនធឺណិត">● Online</span>
+    <span id="tabCount" class="tab-pill tab-count">1 ផ្ទាំង</span>
   </div>
   <div id="frames" class="frames"></div>
 
   <script>
     (() => {
       const MAX_TABS = 12;
+      const STORE_KEY = 'kas-shell-tabs-v1';
+      const COLORS = ['', '#f6c84c', '#38bdf8', '#fb7185', '#4ade80', '#c084fc'];
       const tabStrip = document.getElementById('tabStrip');
       const framesEl = document.getElementById('frames');
       const addTabBtn = document.getElementById('addTabBtn');
       const tabCountEl = document.getElementById('tabCount');
+      const netPillEl = document.getElementById('netPill');
 
       const tabs = [];
       let activeId = null;
       let nextSeq = 1;
+      let dragTabId = null;
 
-      function attachBridge(frame) {
+      // Exposed for desktop closing guard (also pushed proactively to Python so close never deadlocks)
+      let lastPushedBusy = null;
+      function pushBusyState() {
+        const anyBusy = tabs.some(t => {
+          try { return Boolean(t.loaded && t.frame.contentWindow?.__KAS_BUSY_EXPORT__); } catch { return false; }
+        });
+        if (anyBusy === lastPushedBusy) return;
+        const api = window.pywebview?.api;
+        if (api && typeof api.setBusyState === 'function') {
+          lastPushedBusy = anyBusy;
+          try { Promise.resolve(api.setBusyState(anyBusy)).catch(() => {}); } catch { /* ignore */ }
+        }
+      }
+      window.__KAS_ANY_BUSY__ = () => {
+        for (const t of tabs) {
+          try {
+            if (t.loaded && t.frame.contentWindow?.__KAS_BUSY_EXPORT__) return true;
+          } catch { /* ignore */ }
+        }
+        return false;
+      };
+      window.__KAS_PREPARE_CLOSE__ = () => { saveSession(); };
+
+      function updateNetStatus() {
+        const online = navigator.onLine !== false;
+        netPillEl.className = 'tab-pill net-pill ' + (online ? 'is-online' : 'is-offline');
+        netPillEl.textContent = online ? '● Online' : '● Offline';
+        netPillEl.title = online ? 'បានភ្ជាប់អ៊ីនធឺណិត' : 'គ្មានអ៊ីនធឺណិត (Offline Mode)';
+      }
+
+      function saveSession() {
+        try {
+          const activeIdx = Math.max(0, tabs.findIndex(t => t.id === activeId));
+          localStorage.setItem(STORE_KEY, JSON.stringify({
+            activeIdx,
+            tabs: tabs.map(t => ({ customTitle: t.customTitle || '', color: t.color || '' })),
+          }));
+        } catch { /* ignore */ }
+      }
+
+      function loadSession() {
+        try {
+          const raw = localStorage.getItem(STORE_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed?.tabs) || !parsed.tabs.length) return null;
+          return {
+            activeIdx: Math.max(0, Math.min(parsed.tabs.length - 1, Number(parsed.activeIdx) || 0)),
+            tabs: parsed.tabs.slice(0, MAX_TABS).map(t => ({
+              customTitle: String(t?.customTitle || '').slice(0, 40),
+              color: COLORS.includes(String(t?.color || '')) ? String(t?.color || '') : '',
+            })),
+          };
+        } catch {
+          return null;
+        }
+      }
+
+      function syncLeaderFlags() {
+        const leader = tabs.find(t => t.loaded) || tabs[0] || null;
+        tabs.forEach((t) => {
+          try {
+            if (t.loaded && t.frame.contentWindow) {
+              t.frame.contentWindow.__KAS_IS_UPDATE_LEADER__ = (t === leader);
+            }
+          } catch { /* ignore */ }
+        });
+      }
+
+      function attachBridge(frame, tab) {
         try {
           const cw = frame.contentWindow;
           if (!cw) return;
           if (window.pywebview && !cw.pywebview) {
             cw.pywebview = window.pywebview;
           }
+          const leader = tabs.find(t => t.loaded) || tabs[0] || null;
+          cw.__KAS_IS_UPDATE_LEADER__ = (tab === leader);
           if (!cw.__kasShellKeysBound) {
             cw.__kasShellKeysBound = true;
             cw.addEventListener('keydown', handleShortcuts, true);
@@ -254,13 +360,59 @@
         tabStrip.replaceChildren(...tabs.map(t => {
           const el = document.createElement('div');
           el.className = 'tab-item' + (t.id === activeId ? ' is-active' : '');
+          if (t.color) el.style.setProperty('--tab-accent', t.color);
           el.role = 'tab';
+          el.draggable = true;
           el.setAttribute('aria-selected', String(t.id === activeId));
-          el.title = `${t.title} (Double-click ដើម្បីប្តូរឈ្មោះ)`;
+          el.title = `${t.title} (Double-click ប្តូរឈ្មោះ · អូសដើម្បីរៀបលំដាប់)`;
+
+          el.addEventListener('dragstart', e => {
+            dragTabId = t.id;
+            try { e.dataTransfer.setData('text/plain', t.id); } catch { /* ignore */ }
+          });
+          el.addEventListener('dragover', e => {
+            if (!dragTabId || dragTabId === t.id) return;
+            e.preventDefault();
+            el.classList.add('is-drag-over');
+          });
+          el.addEventListener('dragleave', () => el.classList.remove('is-drag-over'));
+          el.addEventListener('drop', e => {
+            e.preventDefault();
+            el.classList.remove('is-drag-over');
+            if (!dragTabId || dragTabId === t.id) return;
+            const fromIdx = tabs.findIndex(x => x.id === dragTabId);
+            const toIdx = tabs.findIndex(x => x.id === t.id);
+            if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+              const [moved] = tabs.splice(fromIdx, 1);
+              tabs.splice(toIdx, 0, moved);
+              syncLeaderFlags();
+              saveSession();
+              renderTabs();
+            }
+            dragTabId = null;
+          });
+          el.addEventListener('dragend', () => {
+            dragTabId = null;
+            tabStrip.querySelectorAll('.is-drag-over').forEach(n => n.classList.remove('is-drag-over'));
+          });
+
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = 'tab-dot';
+          dot.title = 'ចុចដើម្បីប្តូរពណ៌សម្គាល់ផ្ទាំង';
+          if (t.color) { dot.style.background = t.color; dot.style.borderColor = t.color; }
+          dot.onclick = e => {
+            e.stopPropagation();
+            const nextIdx = (COLORS.indexOf(t.color || '') + 1) % COLORS.length;
+            t.color = COLORS[nextIdx];
+            saveSession();
+            renderTabs();
+          };
 
           const icon = document.createElement('span');
-          icon.textContent = '🎬';
-          icon.style.fontSize = '12px';
+          icon.className = t.busy ? 'tab-busy' : '';
+          icon.textContent = t.busy ? (t.exportPct != null ? `⏳${t.exportPct}%` : '⏳') : '🎬';
+          icon.style.fontSize = t.busy && t.exportPct != null ? '10.5px' : '12px';
 
           const title = document.createElement('span');
           title.className = 'tab-title';
@@ -268,11 +420,12 @@
 
           el.onclick = () => activateTab(t.id);
           el.ondblclick = e => {
-            if (e.target.classList?.contains('tab-close')) return;
+            if (e.target.classList?.contains('tab-act') || e.target.classList?.contains('tab-dot')) return;
             const nextName = prompt('ប្តូរឈ្មោះផ្ទាំង (ទុកទទេ = auto តាមចំណងជើងរឿង)៖', t.customTitle || t.title);
             if (nextName === null) return;
             t.customTitle = nextName.trim().slice(0, 40);
             t.title = t.customTitle || t.autoTitle || t.defaultTitle;
+            saveSession();
             renderTabs();
           };
           el.onauxclick = e => {
@@ -282,11 +435,24 @@
             }
           };
 
-          el.append(icon, title);
+          el.append(dot, icon, title);
+
+          const dup = document.createElement('button');
+          dup.type = 'button';
+          dup.className = 'tab-act';
+          dup.textContent = '⧉';
+          dup.title = 'ចម្លងផ្ទាំង (Duplicate tab)';
+          dup.setAttribute('aria-label', 'Duplicate tab');
+          dup.onclick = e => {
+            e.stopPropagation();
+            addTab({ customTitle: t.customTitle ? `${t.customTitle} (2)`.slice(0, 40) : '', color: t.color || '' });
+          };
+          el.append(dup);
+
           if (canClose) {
             const close = document.createElement('button');
             close.type = 'button';
-            close.className = 'tab-close';
+            close.className = 'tab-act close';
             close.textContent = '×';
             close.title = 'បិទផ្ទាំង (Ctrl+W)';
             close.setAttribute('aria-label', 'Close tab');
@@ -301,38 +467,64 @@
         updateCount();
       }
 
+      function hydrateTab(tab) {
+        if (!tab || tab.loaded) return;
+        tab.loaded = true;
+        tab.frame.src = tab.targetSrc;
+        syncLeaderFlags();
+      }
+
       function activateTab(id) {
         activeId = id;
         for (const t of tabs) {
           t.frame.classList.toggle('is-active', t.id === id);
         }
-        renderTabs();
         const cur = tabs.find(t => t.id === id);
+        if (cur) hydrateTab(cur);
+        saveSession();
+        renderTabs();
         if (cur) {
-          attachBridge(cur.frame);
+          attachBridge(cur.frame, cur);
           const tabEl = tabStrip.querySelector('.tab-item.is-active');
           tabEl?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         }
       }
 
-      function addTab() {
+      function addTab(opts = {}) {
         if (tabs.length >= MAX_TABS) {
           alert(`អាចបើកបានអតិបរមា ${MAX_TABS} ផ្ទាំងក្នុងពេលតែមួយ ដើម្បីរក្សាល្បឿនម៉ាស៊ីនឱ្យរលូន!`);
-          return;
+          return null;
         }
         const seq = nextSeq++;
         const id = `tab_${seq}_${Date.now()}`;
         const defaultTitle = `ផ្ទាំង ${seq}`;
+        const customTitle = String(opts.customTitle || '').slice(0, 40);
+        const color = COLORS.includes(String(opts.color || '')) ? String(opts.color || '') : '';
+        const targetSrc = `/?tab=${seq}`;
+        const lazy = Boolean(opts.lazy);
         const frame = document.createElement('iframe');
         frame.className = 'tab-frame';
-        frame.src = `/?tab=${seq}`;
+        if (!lazy) frame.src = targetSrc;
         frame.setAttribute('allow', 'clipboard-read; clipboard-write; autoplay');
-        frame.addEventListener('load', () => attachBridge(frame));
+        const tab = {
+          id,
+          defaultTitle,
+          autoTitle: '',
+          customTitle,
+          color,
+          busy: false,
+          exportPct: null,
+          targetSrc,
+          loaded: !lazy,
+          title: customTitle || defaultTitle,
+          frame,
+        };
+        frame.addEventListener('load', () => attachBridge(frame, tab));
         framesEl.append(frame);
-
-        const tab = { id, defaultTitle, autoTitle: '', customTitle: '', title: defaultTitle, frame };
         tabs.push(tab);
-        activateTab(id);
+        syncLeaderFlags();
+        if (!opts.silent) activateTab(id);
+        return tab;
       }
 
       function closeTab(id) {
@@ -341,41 +533,61 @@
         if (idx < 0) return;
         const t = tabs[idx];
         let hasStory = false;
+        let isBusy = false;
         try {
           hasStory = Boolean(t.frame.contentWindow?.studio?.story?.scenes?.length);
+          isBusy = Boolean(t.frame.contentWindow?.__KAS_BUSY_EXPORT__);
         } catch { /* ignore */ }
-        if (hasStory && !confirm(`បិទផ្ទាំង «${t.title}» ឬ?\nសូមប្រាកដថាអ្នកបានរក្សាទុកគម្រោងរួចហើយ។`)) {
+        if ((isBusy || hasStory) && !confirm(
+          isBusy
+            ? `ផ្ទាំង «${t.title}» កំពុង Export ឬបង្កើតសម្លេង! តើពិតជាចង់បិទមែនទេ?`
+            : `បិទផ្ទាំង «${t.title}» ឬ?\nសូមប្រាកដថាអ្នកបានរក្សាទុកគម្រោងរួចហើយ។`
+        )) {
           return;
         }
         t.frame.src = 'about:blank';
         t.frame.remove();
         tabs.splice(idx, 1);
+        syncLeaderFlags();
         if (activeId === id) {
           const next = tabs[Math.max(0, idx - 1)] || tabs[0];
           activateTab(next.id);
         } else {
+          saveSession();
           renderTabs();
         }
       }
 
-      // Sync live Khmer story titles & pywebview bridge into every open iframe tab
+      // Sync live Khmer story titles, busy state & pywebview bridge into loaded iframe tabs
       setInterval(() => {
         let changed = false;
         for (const t of tabs) {
-          attachBridge(t.frame);
-          if (t.customTitle) continue;
+          if (!t.loaded) continue;
+          attachBridge(t.frame, t);
           try {
-            const stTitle = String(t.frame.contentWindow?.studio?.story?.title?.km || '').trim();
-            const nextAuto = stTitle ? stTitle.slice(0, 32) : '';
-            if (nextAuto !== t.autoTitle) {
-              t.autoTitle = nextAuto;
-              t.title = nextAuto || t.defaultTitle;
+            const cw = t.frame.contentWindow;
+            const nextBusy = Boolean(cw?.__KAS_BUSY_EXPORT__);
+            const rawPct = cw?.__KAS_EXPORT_PCT__;
+            const nextPct = nextBusy && Number.isFinite(rawPct) ? Math.max(0, Math.min(100, Math.round(rawPct))) : null;
+            if (nextBusy !== t.busy || nextPct !== t.exportPct) {
+              t.busy = nextBusy;
+              t.exportPct = nextPct;
               changed = true;
+            }
+            if (!t.customTitle) {
+              const stTitle = String(cw?.studio?.story?.title?.km || '').trim();
+              const nextAuto = stTitle ? stTitle.slice(0, 32) : '';
+              if (nextAuto !== t.autoTitle) {
+                t.autoTitle = nextAuto;
+                t.title = nextAuto || t.defaultTitle;
+                changed = true;
+              }
             }
           } catch { /* ignore */ }
         }
         if (changed) renderTabs();
-      }, 1500);
+        pushBusyState();
+      }, 1200);
 
       // Logout in any tab locks & reloads the entire shell so no unlocked tabs remain
       window.addEventListener('message', e => {
@@ -385,14 +597,29 @@
         }
       });
 
+      window.addEventListener('beforeunload', saveSession);
+      window.addEventListener('pagehide', saveSession);
+      window.addEventListener('online', updateNetStatus);
+      window.addEventListener('offline', updateNetStatus);
       window.addEventListener('keydown', handleShortcuts, true);
       window.addEventListener('contextmenu', e => e.preventDefault());
-      addTabBtn.addEventListener('click', addTab);
+      addTabBtn.addEventListener('click', () => addTab());
       window.addEventListener('pywebviewready', () => {
-        for (const t of tabs) attachBridge(t.frame);
+        lastPushedBusy = null;
+        for (const t of tabs) if (t.loaded) attachBridge(t.frame, t);
+        pushBusyState();
       });
 
-      addTab();
+      updateNetStatus();
+      const restored = loadSession();
+      if (restored && restored.tabs.length > 0) {
+        // Lazy-load inactive restored tabs so startup is instant even with 12 saved tabs!
+        restored.tabs.forEach((desc, i) => addTab({ ...desc, lazy: i !== restored.activeIdx, silent: true }));
+        const activeTarget = tabs[restored.activeIdx] || tabs[0];
+        if (activeTarget) activateTab(activeTarget.id);
+      } else {
+        addTab();
+      }
     })();
   </script>
 </body>

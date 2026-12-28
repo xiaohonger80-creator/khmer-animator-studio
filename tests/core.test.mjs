@@ -6,10 +6,9 @@ import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { inferEmotionFromText, stripEmotionTagsAndExtractProsody } from '../lib/builtin-tts.js';
-import { normalizeKhmerForTts } from '../lib/khmer-tts-normalizer.js';
-import { computeGeminiCacheKey } from '../lib/gemini-tts.js';
-import { buildHfAuthHeaders, isAllowedHfUrl, parseGradioSse, prepareVoxCpmText, resolveVoxCpmVoiceDesc, sanitizeHfToken, VOXCPM_VOICE_DESCS } from '../lib/voxcpm-tts.js';
+import { inferEmotionFromText, storyEmotionToTuneId, TUNE_PRESETS } from '../lib/voxcpm-tunes.js';
+import { normalizeKhmer, parseTunedScriptLines, stripTuneTags } from '../lib/khmer-normalizer.js';
+import { computeVoxCpmCacheKey, savePoolConfig, publicPoolConfig } from '../lib/voxcpm-tts.js';
 import { compareSemver, formatPackageVersionPayload, formatReleasePayload, handleUpdatesApi, parseSha256Sums, readAppVersion, stageExtractedRepoToAppServer, verifyFileSha256 } from '../lib/updater.js';
 import { decryptSecret, encryptSecret, isEncryptedSecret, resetSecretKeyCacheForTests } from '../lib/secret-box.js';
 import { runWithRequestCtx, scopedKvKey } from '../lib/request-ctx.js';
@@ -23,96 +22,56 @@ test('inferEmotionFromText detects Khmer context & punctuation emotions', () => 
   assert.equal(inferEmotionFromText('ឈប់ភ្លាម!'), 'angry');
   assert.equal(inferEmotionFromText('ខ្ញុំហត់ណាស់...'), 'dizzy');
   assert.equal(inferEmotionFromText('សួស្តី។'), '');
+  assert.equal(TUNE_PRESETS.length, 16);
+  assert.equal(storyEmotionToTuneId('scared'), 'surprised');
 });
 
-test('stripEmotionTagsAndExtractProsody applies native Edge prosody & manual offsets', () => {
-  const scared = stripEmotionTagsAndExtractProsody('ជួយផង មានខ្មោច!', '', 'Aoede', null, false);
-  assert.equal(scared.voice, 'km-KH-SreymomNeural');
-  assert.equal(scared.emotion, 'scared');
-  assert.match(scared.pitchStr, /^\+\d+Hz$/);
-  assert.match(scared.rateStr, /^\+\d+%$/);
+test('khmer-normalizer handles ខ្ទង់រយ phones, currency, ៗ, trailing tags, and bare ។', () => {
+  assert.equal(normalizeKhmer('011 237 343'), 'សូនដប់មួយ ពីររយសាមសិបប្រាំពីរ បីរយសែសិបបី');
+  assert.equal(normalizeKhmer('០១១ ២៣៧ ៣៤៣'), 'សូនដប់មួយ ពីររយសាមសិបប្រាំពីរ បីរយសែសិបបី');
+  assert.equal(normalizeKhmer('+855 11 237 343'), 'សូនដប់មួយ ពីររយសាមសិបប្រាំពីរ បីរយសែសិបបី');
+  assert.equal(normalizeKhmer('097 123 4567'), 'សូនកៅសិបប្រាំពីរ មួយរយម្ភៃបី សែសិបប្រាំ ហុកសិបប្រាំពីរ');
+  assert.equal(normalizeKhmer('៛25,000'), 'ពីរម៉ឺនប្រាំពាន់រៀល');
+  assert.equal(normalizeKhmer('$15'), 'ដប់ប្រាំដុល្លារ');
+  assert.equal(normalizeKhmer('50%'), 'ហាសិបភាគរយ');
+  assert.equal(normalizeKhmer('2.5'), 'ពីរក្បៀសប្រាំ');
+  assert.equal(normalizeKhmer('នីមួយៗ'), 'នីមួយ នីមួយ');
+  assert.equal(normalizeKhmer('ChatGPT'), 'ឆាតជីភីធី');
 
-  const narrator = stripEmotionTagsAndExtractProsody('តើអ្នកដឹងទេ?', '', 'Charon', null, true);
-  assert.equal(narrator.voice, 'km-KH-PisethNeural');
-  assert.equal(narrator.pitchStr, '+5Hz');
+  const s1 = parseTunedScriptLines('ហូបបាយ[urgent]');
+  assert.equal(s1.length, 1);
+  assert.equal(s1[0].tuneId, 'urgent');
+  assert.equal(s1[0].spoken, 'ហូបបាយ!');
 
-  const tuned = stripEmotionTagsAndExtractProsody('សួស្តី។', '', 'Charon', null, false, { rateOffset: 10, pitchOffset: -5 });
-  assert.equal(tuned.rateStr, '+10%');
-  assert.equal(tuned.pitchStr, '-5Hz');
+  const s2 = parseTunedScriptLines('សួស្តី។ [surprised] អរគុណ[friendly] ។');
+  assert.ok(s2.every(x => x.spoken.trim() !== '។'));
+
+  const stripped = stripTuneTags('[news] សួស្តី។ [] [2026]');
+  assert.equal(stripped.count, 1);
+  assert.ok(stripped.text.includes('[2026]'));
+  assert.ok(!stripped.text.includes('[]'));
 });
 
-test('normalizeKhmerForTts expands Lek Too, abbreviations, and currency cleanly', () => {
-  const out = normalizeKhmerForTts('តម្លៃ $50 និង ។ល។');
-  assert.ok(out.includes('ដុល្លារ'));
-  assert.ok(out.includes('ផ្សេង'));
-
-  const rep = normalizeKhmerForTts('លឿនៗ');
-  assert.ok(!rep.includes('ៗ'));
-});
-
-test('computeGeminiCacheKey is deterministic and isolates rate/pitch offsets', () => {
-  const k1 = computeGeminiCacheKey({ text: 'សួស្តី', voice: 'Aoede', provider: 'unlimited' });
-  const k2 = computeGeminiCacheKey({ text: 'សួស្តី', voice: 'Aoede', provider: 'unlimited' });
-  const k3 = computeGeminiCacheKey({ text: 'សួស្តី', voice: 'Aoede', provider: 'unlimited', rateOffset: 8 });
+test('computeVoxCpmCacheKey is deterministic and isolates tune/voice/cloneMode', () => {
+  const k1 = computeVoxCpmCacheKey({ text: 'សួស្តី', voiceId: '__design__', tune: 'normal' });
+  const k2 = computeVoxCpmCacheKey({ text: 'សួស្តី', voiceId: '__design__', tune: 'normal' });
+  const k3 = computeVoxCpmCacheKey({ text: 'សួស្តី', voiceId: '__design__', tune: 'angry' });
   assert.equal(k1, k2);
   assert.notEqual(k1, k3);
-  const kVox = computeGeminiCacheKey({ text: 'សួស្តី', voice: 'Aoede', provider: 'voxcpm' });
-  const kGem = computeGeminiCacheKey({ text: 'សួស្តី', voice: 'Aoede', provider: 'gemini' });
-  assert.notEqual(kVox, k1);
-  assert.notEqual(kVox, kGem);
 });
 
-test('voxcpm-tts normalizes Khmer numerals/tokens, maps voices, parses SSE, and enforces HF host guard', () => {
-  const prep = prepareVoxCpmText('[excited] សាកល្បង ៣០ វិនាទី លឿនៗ .srt 1w 9:16');
-  assert.ok(!prep.includes('[excited]'));
-  assert.ok(!prep.includes('៣០'));
-  assert.ok(!prep.includes('ៗ'));
-  assert.ok(prep.includes('សាមសិប'));
-  assert.ok(prep.includes('SRT'));
-  assert.ok(prep.includes('1 week'));
-  assert.ok(prep.includes('ប្រាំបួន ដប់ប្រាំមួយ'));
-  assert.equal(prepareVoxCpmText('... ។ !'), '');
-
-  assert.equal(resolveVoxCpmVoiceDesc('Aoede', true), VOXCPM_VOICE_DESCS.adult_f);
-  assert.equal(resolveVoxCpmVoiceDesc('Charon', true), VOXCPM_VOICE_DESCS.adult_m);
-  assert.equal(resolveVoxCpmVoiceDesc('Leda', false), VOXCPM_VOICE_DESCS.young_f);
-  assert.equal(resolveVoxCpmVoiceDesc('Algenib', false), VOXCPM_VOICE_DESCS.elder_m);
-  assert.equal(resolveVoxCpmVoiceDesc('Puck', false), VOXCPM_VOICE_DESCS.young_m);
-
-  assert.equal(isAllowedHfUrl('https://muyleanging-voxpocket-tts-demo.hf.space/gradio_api/file=/tmp/a.wav'), true);
-  assert.equal(isAllowedHfUrl('https://evil.example.com/a.wav'), false);
-  assert.equal(isAllowedHfUrl('http://muyleanging-voxpocket-tts-demo.hf.space/a.wav'), false);
-
-  const okSse = parseGradioSse('event: heartbeat\ndata: null\n\nevent: complete\ndata: [{"url":"https://muyleanging-voxpocket-tts-demo.hf.space/gradio_api/file=/tmp/x.wav"},"Done"]\n\n');
-  assert.equal(okSse.ok, true);
-  assert.ok(okSse.audioUrl.endsWith('/tmp/x.wav'));
-  const errSse = parseGradioSse('event: error\ndata: "ZeroGPU quota exceeded"\n\n');
-  assert.equal(errSse.ok, false);
-  assert.ok(errSse.error.includes('ZeroGPU'));
-
-  // HF Token hygiene & host-scoped Authorization header guard
-  assert.equal(sanitizeHfToken('  hf_1234567890abcdef\r\n '), 'hf_1234567890abcdef');
-  assert.equal(sanitizeHfToken('short'), '');
-  assert.equal(sanitizeHfToken('hf_bad token with spaces'), '');
-  assert.deepEqual(
-    buildHfAuthHeaders('hf_1234567890abcdef', 'https://muyleanging-voxpocket-tts-demo.hf.space/gradio_api/call/design'),
-    { Authorization: 'Bearer hf_1234567890abcdef' }
-  );
-  assert.deepEqual(buildHfAuthHeaders('hf_1234567890abcdef', 'https://evil.example.com/steal'), {});
-});
-
-test('HF token saves privately via /api/gemini-tts/config, never leaks raw token, and can be cleared', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-hf-cfg-'));
+test('voxcpm pool config encrypts API tokens at rest via /api/voxcpm/config and never leaks raw token', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-vcm-cfg-'));
   const prevDb = process.env.STUDIO_DB_PATH;
   process.env.STUDIO_DB_PATH = path.join(tmpDir, 'cfg.db');
   try {
-    const { closeSharedDb } = await import('../lib/shared-db.js');
-    const { handleGeminiTts } = await import('../lib/gemini-tts.js');
+    const { closeSharedDb, dbGetKv } = await import('../lib/shared-db.js');
+    const { handleVoxCpmTts } = await import('../lib/voxcpm-tts.js');
     closeSharedDb();
 
     const srv = http.createServer(async (req, res) => {
       const url = new URL(req.url, 'http://127.0.0.1');
-      if (await handleGeminiTts(req, res, url.pathname)) return;
+      if (await handleVoxCpmTts(req, res, url.pathname)) return;
       res.writeHead(404); res.end();
     });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
@@ -133,29 +92,23 @@ test('HF token saves privately via /api/gemini-tts/config, never leaks raw token
     });
 
     try {
-      const bad = await reqJson('POST', '/api/gemini-tts/config', { hfToken: 'bad tok' });
-      assert.equal(bad.status, 400);
-
-      const secret = 'hf_testSecretToken_9876543210';
-      const save = await reqJson('POST', '/api/gemini-tts/config', { provider: 'voxcpm', hfToken: secret });
+      const secret = 'kvc_superSecretToken_9876543210';
+      const save = await reqJson('POST', '/api/voxcpm/config', {
+        endpoints: [{ id: 'ep_sumnim', name: 'Primary', modelId: 'sumnim/VoxCPM2-Khmer', serverUrl: 'https://test.trycloudflare.com', apiToken: secret, enabled: true, priority: 1 }],
+      });
       assert.equal(save.status, 200);
-      assert.equal(save.body.config.hasHfToken, true);
-      assert.equal(save.body.config.hfTokenSource, 'tts');
+      assert.equal(save.body.config.endpoints[0].hasToken, true);
       assert.equal(save.raw.includes(secret), false);
 
-      // Verify secret is encrypted at rest inside SQLite kv_store
-      const { dbGetKv } = await import('../lib/shared-db.js');
-      const storedCfg = dbGetKv('gemini_tts_config');
-      assert.equal(isEncryptedSecret(storedCfg.hfToken), true);
-      assert.equal(String(storedCfg.hfToken).includes(secret), false);
+      const stored = dbGetKv('voxcpm_pool_config_v1');
+      assert.equal(isEncryptedSecret(stored.endpoints[0].apiTokenEnc), true);
+      assert.equal(String(stored.endpoints[0].apiTokenEnc).includes(secret), false);
 
-      const get = await reqJson('GET', '/api/gemini-tts/config');
-      assert.equal(get.body.hasHfToken, true);
+      const get = await reqJson('GET', '/api/voxcpm/config');
+      assert.equal(get.body.endpoints[0].hasToken, true);
       assert.equal(get.raw.includes(secret), false);
-
-      const clr = await reqJson('POST', '/api/gemini-tts/config', { hfToken: '__CLEAR__' });
-      assert.equal(clr.status, 200);
-      assert.equal(clr.body.config.hasHfToken, false);
+      assert.ok(publicPoolConfig().tunes.length === 16);
+      assert.ok(savePoolConfig({ defaultMastering: 'studio_clean' }).defaultMastering === 'studio_clean');
     } finally {
       srv.close();
       closeSharedDb();
@@ -461,5 +414,599 @@ test('Python LicenseManager signs Ed25519 licenses verified by Node Video App wi
     if (prev.db === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prev.db;
     if (prev.pub === undefined) delete process.env.KAS_LICENSE_PUBLIC_KEY_PATH; else process.env.KAS_LICENSE_PUBLIC_KEY_PATH = prev.pub;
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('isLicenseRevoked blocks revoked license IDs via env CSV and revoked-lids.json', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-rev-test-'));
+  const prevData = process.env.KAS_DATA_DIR;
+  const prevEnv = process.env.KAS_REVOKED_LIDS;
+  process.env.KAS_DATA_DIR = tmpDir;
+  try {
+    const { isLicenseRevoked } = await import('../lib/licensing.js');
+    const idRaw = 'lic_revoked_abc';
+    const idSha = 'lic_revoked_sha';
+    const shaHex = createHash('sha256').update(idSha).digest('hex');
+
+    process.env.KAS_REVOKED_LIDS = `${idRaw}, other_id`;
+    assert.equal(isLicenseRevoked(idRaw), true);
+    assert.equal(isLicenseRevoked('lic_good_123'), false);
+
+    delete process.env.KAS_REVOKED_LIDS;
+    fs.writeFileSync(path.join(tmpDir, 'revoked-lids.json'), JSON.stringify({ revoked: [`sha256:${shaHex}`] }));
+    assert.equal(isLicenseRevoked(idSha), true);
+    assert.equal(isLicenseRevoked('lic_good_456'), false);
+  } finally {
+    if (prevData === undefined) delete process.env.KAS_DATA_DIR; else process.env.KAS_DATA_DIR = prevData;
+    if (prevEnv === undefined) delete process.env.KAS_REVOKED_LIDS; else process.env.KAS_REVOKED_LIDS = prevEnv;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('pruneTtsCache deletes stale .part, expired clips, and evicts oldest over maxBytes', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-prune-test-'));
+  try {
+    const { pruneTtsCache } = await import('../lib/voxcpm-tts.js');
+    const oldPart = path.join(tmpDir, 'stale.wav.part');
+    const expired = path.join(tmpDir, 'expired.wav');
+    const oldBig = path.join(tmpDir, 'oldbig.wav');
+    const freshBig = path.join(tmpDir, 'freshbig.wav');
+
+    fs.writeFileSync(oldPart, Buffer.alloc(1024));
+    fs.writeFileSync(expired, Buffer.alloc(1024));
+    fs.writeFileSync(oldBig, Buffer.alloc(600 * 1024));
+    fs.writeFileSync(freshBig, Buffer.alloc(600 * 1024));
+
+    const nowSec = Date.now() / 1000;
+    fs.utimesSync(oldPart, nowSec - 7200, nowSec - 7200);
+    fs.utimesSync(expired, nowSec - 40 * 86400, nowSec - 40 * 86400);
+    fs.utimesSync(oldBig, nowSec - 10 * 86400, nowSec - 10 * 86400);
+    fs.utimesSync(freshBig, nowSec - 60, nowSec - 60);
+
+    const res = await pruneTtsCache({ maxBytes: 1024 * 1024, maxAgeDays: 30, targetRatio: 0.85, dirs: [tmpDir] });
+    assert.equal(res.ok, true);
+    assert.equal(fs.existsSync(oldPart), false);
+    assert.equal(fs.existsSync(expired), false);
+    assert.equal(fs.existsSync(oldBig), false);
+    assert.equal(fs.existsSync(freshBig), true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('desktop-tools-api exposes disk-free, zero-secret diagnostics, backup export/import, and safe announcements', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-tools-test-'));
+  const prevDb = process.env.STUDIO_DB_PATH;
+  const prevData = process.env.KAS_DATA_DIR;
+  const prevAnn = process.env.KAS_ANNOUNCEMENTS_URL;
+  process.env.STUDIO_DB_PATH = path.join(tmpDir, 'tools.db');
+  process.env.KAS_DATA_DIR = tmpDir;
+  delete process.env.KAS_ANNOUNCEMENTS_URL;
+  resetSecretKeyCacheForTests();
+  try {
+    const { closeSharedDb, dbSetKv } = await import('../lib/shared-db.js');
+    const { handleDesktopToolsApi } = await import('../lib/desktop-tools-api.js');
+    closeSharedDb();
+
+    const secretGem = 'AIzaSySUPER_SECRET_GEMINI_KEY_123456';
+    const secretHf = 'hf_SUPER_SECRET_TOKEN_987654';
+    dbSetKv('gemini_tts_config', { provider: 'voxcpm', apiKey: encryptSecret(secretGem), hfToken: encryptSecret(secretHf) });
+    dbSetKv('brand_presets_v1', [
+      { id: 'compost', name: 'Admin', builtin: true },
+      { id: 'my_brand', name: 'My Channel', builtin: false },
+    ]);
+    dbSetKv('studio_drafts_v1', [{ id: 'd1', title_km: 'រឿងតេស្ត', sceneCount: 3, updatedAt: Date.now() }]);
+    dbSetKv('tts_custom_dict', { AI: 'អេអាយ' });
+
+    const srv = http.createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (await handleDesktopToolsApi(req, res, url.pathname, url, { redactDevLinks: true })) return;
+      res.writeHead(404); res.end();
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    const reqJson = (method, p, body = null) => new Promise((resolve, reject) => {
+      const payload = body ? JSON.stringify(body) : null;
+      const req = http.request({
+        hostname: '127.0.0.1', port, path: p, method,
+        headers: payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {},
+      }, res => {
+        let raw = '';
+        res.on('data', d => { raw += d; });
+        res.on('end', () => resolve({ status: res.statusCode, raw, body: raw ? JSON.parse(raw) : {} }));
+      });
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+
+    try {
+      const disk = await reqJson('GET', '/api/system/disk-free');
+      assert.equal(disk.status, 200);
+      assert.equal(typeof disk.body.lowSpace, 'boolean');
+
+      const diag = await reqJson('GET', '/api/system/diagnostics');
+      assert.equal(diag.status, 200);
+      assert.equal(diag.body.ttsProvider, 'voxcpm2-khmer-cloud');
+      assert.equal(diag.raw.includes(secretGem), false);
+      assert.equal(diag.raw.includes(secretHf), false);
+      assert.equal(diag.raw.includes('github.com'), false);
+
+      const bk = await reqJson('GET', '/api/backup/export');
+      assert.equal(bk.status, 200);
+      assert.equal(bk.raw.includes(secretGem), false);
+      assert.equal(bk.raw.includes(secretHf), false);
+      assert.equal(bk.body.brandPresets.some(p => p.id === 'compost'), false);
+      assert.equal(bk.body.brandPresets.some(p => p.id === 'my_brand'), true);
+      assert.equal(bk.body.customDict.AI, 'អេអាយ');
+
+      const imp = await reqJson('POST', '/api/backup/import', {
+        brandPresets: [{ id: 'restored_1', name: 'Restored', builtin: false }],
+        drafts: [{ id: 'd2', title_km: 'រឿង Restore', updatedAt: Date.now() }],
+        customDict: { PDF: 'ភីឌីអេហ្វ' },
+      });
+      assert.equal(imp.status, 200);
+      assert.equal(imp.body.presetsAdded, 1);
+      assert.equal(imp.body.draftsAdded, 1);
+      assert.equal(imp.body.dictAdded, 1);
+
+      const ann = await reqJson('GET', '/api/announcements');
+      assert.equal(ann.status, 200);
+      assert.deepEqual(ann.body, { ok: true, items: [] });
+
+      // Verify legacy edge-tts/python fields are removed in VoxCPM2-only diagnostics
+      const diagClean = await reqJson('GET', '/api/system/diagnostics');
+      assert.equal(diagClean.body.ttsProvider, 'voxcpm2-khmer-cloud');
+      assert.equal(diagClean.body.edgeTts, undefined);
+      assert.equal(diagClean.body.python, undefined);
+
+      // Rollback status + request marker
+      assert.equal((await reqJson('GET', '/api/system/rollback-status')).body.available, false);
+      const prevDir = path.join(tmpDir, 'app-server-prev');
+      fs.mkdirSync(prevDir, { recursive: true });
+      fs.writeFileSync(path.join(prevDir, 'server.js'), '// prev');
+      fs.writeFileSync(path.join(prevDir, 'package.json'), JSON.stringify({ version: '1.0.4' }));
+      const rbSt = await reqJson('GET', '/api/system/rollback-status');
+      assert.equal(rbSt.body.available, true);
+      assert.equal(rbSt.body.prevVersion, '1.0.4');
+      const rbPost = await reqJson('POST', '/api/system/rollback');
+      assert.equal(rbPost.status, 200);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'rollback-requested.json')), true);
+
+      // On-demand DB snapshot backup
+      const snap = await reqJson('POST', '/api/db/backup');
+      assert.equal(snap.status, 200);
+      assert.equal(snap.body.ok, true);
+      assert.equal(fs.existsSync(path.join(tmpDir, 'backups', snap.body.fileName)), true);
+    } finally {
+      delete process.env.KAS_EDGE_TTS_EMBEDDED;
+      srv.close();
+      closeSharedDb();
+    }
+  } finally {
+    resetSecretKeyCacheForTests();
+    if (prevDb === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prevDb;
+    if (prevData === undefined) delete process.env.KAS_DATA_DIR; else process.env.KAS_DATA_DIR = prevData;
+    if (prevAnn === undefined) delete process.env.KAS_ANNOUNCEMENTS_URL; else process.env.KAS_ANNOUNCEMENTS_URL = prevAnn;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('active desktop session is immediately invalidated when its license_id is revoked', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-rev-sess-'));
+  const prev = {
+    mode: process.env.KAS_RUNTIME_MODE,
+    db: process.env.STUDIO_DB_PATH,
+    pub: process.env.KAS_LICENSE_PUBLIC_KEY_PATH,
+    rev: process.env.KAS_REVOKED_LIDS,
+  };
+  try {
+    const keysDir = path.join(tmpDir, 'keys');
+    const privPath = path.join(keysDir, 'license-private.pem');
+    const pubPath = path.join(keysDir, 'license-public.pem');
+    process.env.KAS_RUNTIME_MODE = 'python-desktop';
+    process.env.STUDIO_DB_PATH = path.join(tmpDir, 'desk.db');
+    process.env.KAS_LICENSE_PUBLIC_KEY_PATH = pubPath;
+    delete process.env.KAS_REVOKED_LIDS;
+    const { closeSharedDb } = await import('../lib/shared-db.js');
+    const { getMachineId } = await import('../lib/licensing.js');
+    const { handleDesktopAuthAndAdmin } = await import('../lib/desktop-auth.js');
+    closeSharedDb();
+
+    const mid = getMachineId();
+    const issued = JSON.parse(execFileSync('python', [
+      '-B',
+      '-c',
+      `import sys, json; sys.path.insert(0, "license-manager"); import app; app.init_keypair(True); print(json.dumps(app.generate_license(${JSON.stringify(mid)}, "Sokha Test", "lifetime", persist=False)))`,
+    ], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        KAS_ADMIN_KEYS_DIR: keysDir,
+        KAS_LICENSE_PRIVATE_KEY_PATH: privPath,
+        KAS_LICENSE_PUBLIC_KEY_PATH: pubPath,
+      },
+    }));
+
+    const srv = http.createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (await handleDesktopAuthAndAdmin(req, res, url.pathname)) return;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    const reqJson = (method, p, body = null, cookie = '') => new Promise((resolve, reject) => {
+      const payload = body ? JSON.stringify(body) : null;
+      const req = http.request({
+        hostname: '127.0.0.1', port, path: p, method,
+        headers: {
+          ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+          ...(cookie ? { Cookie: cookie } : {}),
+        },
+      }, res => {
+        let raw = '';
+        res.on('data', d => { raw += d; });
+        res.on('end', () => resolve({ status: res.statusCode, body: raw ? JSON.parse(raw) : {}, cookie: (res.headers['set-cookie']?.[0] || '').split(';')[0] }));
+      });
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+
+    try {
+      const login = await reqJson('POST', '/api/desktop-auth/license-login', { name: 'Sokha Test', licenseKey: issued.token });
+      assert.equal(login.status, 200);
+      assert.equal((await reqJson('GET', '/api/exports', null, login.cookie)).status, 200);
+
+      // Now revoke the active session's license ID -> must drop to 401 immediately!
+      process.env.KAS_REVOKED_LIDS = login.body.user.license.lid;
+      assert.equal((await reqJson('GET', '/api/exports', null, login.cookie)).status, 401);
+    } finally {
+      srv.close();
+      closeSharedDb();
+    }
+  } finally {
+    if (prev.mode === undefined) delete process.env.KAS_RUNTIME_MODE; else process.env.KAS_RUNTIME_MODE = prev.mode;
+    if (prev.db === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prev.db;
+    if (prev.pub === undefined) delete process.env.KAS_LICENSE_PUBLIC_KEY_PATH; else process.env.KAS_LICENSE_PUBLIC_KEY_PATH = prev.pub;
+    if (prev.rev === undefined) delete process.env.KAS_REVOKED_LIDS; else process.env.KAS_REVOKED_LIDS = prev.rev;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('auth multi-user accounts, login throttle, and per-user exports/series-locks isolation work', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-multi-test-'));
+  const prev = { db: process.env.STUDIO_DB_PATH, u: process.env.STUDIO_AUTH_USER, p: process.env.STUDIO_AUTH_PASS, s: process.env.STUDIO_SESSION_SECRET };
+  process.env.STUDIO_DB_PATH = path.join(tmpDir, 'multi.db');
+  process.env.STUDIO_AUTH_USER = 'boss';
+  process.env.STUDIO_AUTH_PASS = 'superpass123';
+  process.env.STUDIO_SESSION_SECRET = 'explicit_secret_for_tests_only_123456';
+  try {
+    const dbMod = await import('../lib/shared-db.js');
+    const authMod = await import('../lib/auth.js');
+    const jqMod = await import('../lib/job-queue.js');
+    dbMod.closeSharedDb();
+
+    // Per-user exports + series_locks + pruneOldExports
+    dbMod.putExportRecord({ id: 'e_alice', name: 'alice.mp4', size: 100, ownerKey: 'alice' });
+    dbMod.putExportRecord({ id: 'e_bob', name: 'bob.mp4', size: 200, ownerKey: 'bob' });
+    assert.equal(dbMod.listExports(10, { ownerKey: 'alice' }).length, 1);
+    assert.equal(dbMod.getExportRecord('e_bob', { ownerKey: 'alice' }), null);
+    assert.equal(dbMod.deleteExportRecord('e_bob', { ownerKey: 'alice' }), false);
+    assert.equal(dbMod.deleteExportRecord('e_alice', { ownerKey: 'alice' }), true);
+
+    dbMod.dbUpsertSeriesLock({ id: 's1', titleKm: 'A', cast: {}, ownerKey: 'alice' });
+    assert.equal(dbMod.dbGetSeriesLock('s1', { ownerKey: 'bob' }), null);
+    assert.equal(dbMod.dbGetSeriesLock('s1', { ownerKey: 'alice' }).titleKm, 'A');
+
+    // Job queue lane isolation: slow tts_voxcpm never blocks fast tts claim
+    const jVox = jqMod.enqueueJob('tts_voxcpm', { text: 'slow' }, { ownerKey: 'alice' });
+    const jFast = jqMod.enqueueJob('tts', { text: 'fast' }, { ownerKey: 'bob' });
+    assert.equal(jqMod.claimNextJob(1, { excludeTypes: ['tts_voxcpm'] }).id, jFast.id);
+    assert.equal(jqMod.claimNextJob(1, { onlyTypes: ['tts_voxcpm'] }).id, jVox.id);
+
+    // Multi-user auth + brute-force 429 throttle
+    const srv = http.createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (await authMod.handleAuth(req, res, url.pathname)) return;
+      res.writeHead(404); res.end();
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    const reqJson = (method, p, body = null, cookie = '', ip = '10.0.0.1') => new Promise((resolve, reject) => {
+      const payload = body ? JSON.stringify(body) : null;
+      const req = http.request({
+        hostname: '127.0.0.1', port, path: p, method,
+        headers: {
+          'X-Forwarded-For': ip,
+          ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+          ...(cookie ? { Cookie: cookie } : {}),
+        },
+      }, res => {
+        let raw = '';
+        res.on('data', d => { raw += d; });
+        res.on('end', () => resolve({ status: res.statusCode, body: raw ? JSON.parse(raw) : {}, cookie: (res.headers['set-cookie']?.[0] || '').split(';')[0] }));
+      });
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+    try {
+      const adminLogin = await reqJson('POST', '/api/auth/login', { username: 'boss', password: 'superpass123' }, '', '10.0.0.2');
+      assert.equal(adminLogin.status, 200);
+      assert.equal(adminLogin.body.role, 'admin');
+
+      const created = await reqJson('POST', '/api/auth/users', { username: 'creator1', password: 'password123', role: 'user' }, adminLogin.cookie, '10.0.0.2');
+      assert.equal(created.status, 200);
+
+      const userLogin = await reqJson('POST', '/api/auth/login', { username: 'creator1', password: 'password123' }, '', '10.0.0.3');
+      assert.equal(userLogin.status, 200);
+      assert.equal(userLogin.body.role, 'user');
+      assert.equal((await reqJson('GET', '/api/auth/users', null, userLogin.cookie, '10.0.0.3')).status, 403);
+
+      // 10 bad passwords trigger 429 throttle for that IP
+      for (let i = 0; i < 10; i++) {
+        assert.equal((await reqJson('POST', '/api/auth/login', { username: 'boss', password: 'wrong' }, '', '10.0.0.99')).status, 401);
+      }
+      assert.equal((await reqJson('POST', '/api/auth/login', { username: 'boss', password: 'wrong' }, '', '10.0.0.99')).status, 429);
+    } finally {
+      srv.close();
+      dbMod.closeSharedDb();
+    }
+  } finally {
+    if (prev.db === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prev.db;
+    if (prev.u === undefined) delete process.env.STUDIO_AUTH_USER; else process.env.STUDIO_AUTH_USER = prev.u;
+    if (prev.p === undefined) delete process.env.STUDIO_AUTH_PASS; else process.env.STUDIO_AUTH_PASS = prev.p;
+    if (prev.s === undefined) delete process.env.STUDIO_SESSION_SECRET; else process.env.STUDIO_SESSION_SECRET = prev.s;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('stageExtractedRepoToAppServer rejects incompatible new npm dependencies', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-stage-test-'));
+  try {
+    const { stageExtractedRepoToAppServer } = await import('../lib/updater.js');
+    const curRoot = path.join(tmpDir, 'cur');
+    const extDir = path.join(tmpDir, 'ext');
+    const stagedDir = path.join(tmpDir, 'staged');
+    fs.mkdirSync(path.join(extDir, 'public'), { recursive: true });
+    fs.mkdirSync(curRoot, { recursive: true });
+    fs.writeFileSync(path.join(curRoot, 'package.json'), JSON.stringify({ version: '1.0.5', dependencies: { 'mp4-muxer': '^5.2.2' } }));
+    fs.writeFileSync(path.join(extDir, 'package.json'), JSON.stringify({ version: '1.0.6', dependencies: { 'mp4-muxer': '^5.2.2', 'new-pkg': '^1.0.0' } }));
+    fs.writeFileSync(path.join(extDir, 'server.js'), '// srv');
+    fs.writeFileSync(path.join(extDir, 'public', 'index.html'), '<h1>ok</h1>');
+    assert.throws(
+      () => stageExtractedRepoToAppServer(extDir, stagedDir, curRoot),
+      /requires full installer update/i
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('resolveExportFormat and freeFile keep Cover PNG and Thumbnail JPG as image files with intact suffixes', async () => {
+  const { resolveExportFormat, freeFile } = await import('../lib/folder.js');
+
+  assert.deepEqual(resolveExportFormat('png', 'application/octet-stream', 'cover'), { ext: '.png', mime: 'image/png' });
+  assert.deepEqual(resolveExportFormat('.PNG', '', 'cover'), { ext: '.png', mime: 'image/png' });
+  assert.deepEqual(resolveExportFormat('jpg', '', 'thumb'), { ext: '.jpg', mime: 'image/jpeg' });
+  assert.deepEqual(resolveExportFormat('jpeg', '', 'thumb'), { ext: '.jpg', mime: 'image/jpeg' });
+  assert.deepEqual(resolveExportFormat('webp', '', 'cover'), { ext: '.webp', mime: 'image/webp' });
+  assert.deepEqual(resolveExportFormat('srt', '', 'subs'), { ext: '.srt', mime: 'text/plain; charset=utf-8' });
+  assert.deepEqual(resolveExportFormat('txt', '', 'kit'), { ext: '.txt', mime: 'text/plain; charset=utf-8' });
+  assert.deepEqual(resolveExportFormat('', 'image/png', 'cover'), { ext: '.png', mime: 'image/png' });
+  assert.deepEqual(resolveExportFormat('', 'image/jpeg', 'thumb'), { ext: '.jpg', mime: 'image/jpeg' });
+  assert.deepEqual(resolveExportFormat('', 'text/plain; charset=utf-8', 'story.km.srt'), { ext: '.srt', mime: 'text/plain; charset=utf-8' });
+  assert.deepEqual(resolveExportFormat('', '', 'cover.png'), { ext: '.png', mime: 'image/png' });
+  assert.deepEqual(resolveExportFormat('', '', 'video'), { ext: '.mp4', mime: 'video/mp4' });
+  assert.equal(resolveExportFormat('exe', '', 'bad'), null);
+
+  // Extension stripping avoids double extensions (.png.png, .srt.srt)
+  const pngFile = await freeFile('test-cover.png', '.png', 'unit_test_profile');
+  assert.ok(pngFile.endsWith('test-cover.png') && !pngFile.endsWith('.png.png'), `Unexpected: ${pngFile}`);
+
+  // Long Khmer titles preserve Cover 9x16 and Cover 16x9 suffixes instead of colliding on "Cov"
+  const longTitle = 'របងភ្លើងមើលមិនឃើញ៖ សុវត្ថិភាព Wi-Fi ផ្ទះ ការបែងចែក Guest Network និងការប្រុងប្រយ័ត្នទូទៅ 9x16 2026-12-26';
+  const c9 = path.basename(await freeFile(`${longTitle} Cover 9x16`, '.png', 'unit_test_profile'));
+  const c16 = path.basename(await freeFile(`${longTitle} Cover 16x9`, '.png', 'unit_test_profile'));
+  assert.ok(c9.endsWith('Cover 9x16.png'), `Missing Cover 9x16 suffix: ${c9}`);
+  assert.ok(c16.endsWith('Cover 16x9.png'), `Missing Cover 16x9 suffix: ${c16}`);
+  assert.ok(c9.length <= 104 && c16.length <= 104, `Filename too long: ${c9.length}, ${c16.length}`);
+  assert.notEqual(c9, c16);
+});
+
+test('VoxCPM2 cross-beat role locking, 20-emotion prompts, persona separation, and latest Khmer normalizer work', async () => {
+  const { normalizeKhmer } = await import('../lib/khmer-normalizer.js');
+  const { resolveStoryEmotionPrompt, STORY_EMOTION_PROMPTS } = await import('../lib/voxcpm-tunes.js');
+  const { classifyRolePersona, geminiVoiceSpecFor, setStoryVoicePrefs } = await import('../public/js/gemini-tts-studio.js');
+  const vox = await import('../lib/voxcpm-tts.js');
+  const dbMod = await import('../lib/shared-db.js');
+
+  // 1. Latest Khmer normalizer repairs, phonetics, boundary spacing, and repetition exceptions
+  const n1 = normalizeKhmer('ជួយអ្នកភ្លាមៗ៖ ExportជាMP4 ក្នុងStudio។');
+  assert.ok(n1.includes('ភ្លាម ភ្លាម'), `Expected ភ្លាម ភ្លាម, got: ${n1}`);
+  assert.ok(!n1.includes('៖'), `Expected ៖ converted to breath pause, got: ${n1}`);
+  assert.ok(n1.includes('អ៊ិចស្ពត') && n1.includes('អឹមភីហ្វ័រ') && n1.includes('ស្ទូឌីយោ'), `Expected Khmer phonetics, got: ${n1}`);
+
+  // Compound vowel repair (េ + ា -> ោ)
+  assert.ok(normalizeKhmer('កេ\u17B6').includes('កោ'), 'Expected compound vowel repair');
+
+  // 2. All 20 emotions map to distinct Cloud GPU acting directions
+  const emoKeys = Object.keys(STORY_EMOTION_PROMPTS).filter(k => k !== 'natural');
+  assert.ok(emoKeys.length >= 20);
+  assert.notEqual(resolveStoryEmotionPrompt('scared'), resolveStoryEmotionPrompt('surprised'));
+  assert.notEqual(resolveStoryEmotionPrompt('cry'), resolveStoryEmotionPrompt('sad'));
+  assert.notEqual(resolveStoryEmotionPrompt('love'), resolveStoryEmotionPrompt('relieved'));
+  assert.ok(/scared|frightened/i.test(resolveStoryEmotionPrompt('scared')));
+  assert.ok(/crying|tearful/i.test(resolveStoryEmotionPrompt('cry')));
+  assert.ok(/affectionate|loving/i.test(resolveStoryEmotionPrompt('love')));
+
+  // 3. Role personas distinguish child/elder/male/female/narrator & narrator profile never bleeds into cast
+  const story = {
+    id: 'st_lock_1',
+    cast: {
+      h: { gender: 'm', look: 'kid' },
+      f: { gender: 'f', look: 'girl' },
+      e: { gender: 'm', look: 'grandpa' },
+      x: { gender: 'f', look: 'grandma' },
+    },
+  };
+  assert.equal(classifyRolePersona(story, 'n', 'f').id, 'narrator_f');
+  assert.equal(classifyRolePersona(story, 'n', 'm').id, 'narrator_m');
+  assert.equal(classifyRolePersona(story, 'h', 'f').id, 'child_m');
+  assert.equal(classifyRolePersona(story, 'f', 'f').id, 'young_f');
+  assert.equal(classifyRolePersona(story, 'e', 'f').id, 'elder_m');
+  assert.equal(classifyRolePersona(story, 'x', 'f').id, 'elder_f');
+
+  setStoryVoicePrefs({ roleRefs: { n: 'my_narr_prof', h: '', f: '', e: '', x: '' }, singleVoiceAllRoles: false });
+  const nSpec = geminiVoiceSpecFor(story, 'n', 'km', 'm', 'angry');
+  const hSpec = geminiVoiceSpecFor(story, 'h', 'km', 'm', 'scared');
+  assert.equal(nSpec.voiceId, 'my_narr_prof');
+  assert.equal(nSpec.stylePrompt, ''); // narrator ignores per-beat random emotion
+  assert.equal(hSpec.voiceId, '__design__'); // hero never inherits narrator profile when singleVoiceAllRoles=false
+  assert.ok(hSpec.anchorKey.includes('child_m'));
+  assert.ok(/scared|frightened/i.test(hSpec.emotionStyle));
+
+  // 4. Cache key isolates anchorKey, personaPrompt, steps, cfgValue, emotionStyle
+  const kBase = vox.computeVoxCpmCacheKey({ text: 'សួស្តី', anchorKey: 'a1', personaPrompt: 'boy', steps: 12, cfgValue: 2.0 });
+  const kStep = vox.computeVoxCpmCacheKey({ text: 'សួស្តី', anchorKey: 'a1', personaPrompt: 'boy', steps: 20, cfgValue: 2.0 });
+  const kRole = vox.computeVoxCpmCacheKey({ text: 'សួស្តី', anchorKey: 'a2', personaPrompt: 'elder', steps: 12, cfgValue: 2.0 });
+  const kEmo = vox.computeVoxCpmCacheKey({ text: 'សួស្តី', anchorKey: 'a1', personaPrompt: 'boy', emotionStyle: 'angry shouting', steps: 12, cfgValue: 2.0 });
+  assert.notEqual(kBase, kStep);
+  assert.notEqual(kBase, kRole);
+  assert.notEqual(kBase, kEmo);
+
+  // 5. WAV integrity validation rejects silent / truncated / muffled clips
+  assert.equal(vox.validateGeneratedWavStats({ dur: 0.1, rms: 0.001, isMuffled: false }, 'សួស្តី').ok, false);
+  assert.equal(vox.validateGeneratedWavStats({ dur: 0.3, rms: 0.1, isMuffled: false }, 'សួស្តីបងប្អូនទាំងអស់គ្នាថ្ងៃនេះ').ok, false);
+  assert.equal(vox.validateGeneratedWavStats({ dur: 2.0, rms: 0.1, isMuffled: true }, 'សួស្តី').ok, false);
+  assert.equal(vox.validateGeneratedWavStats({ dur: 2.0, rms: 0.1, isMuffled: false }, 'សួស្តីបងប្អូន').ok, true);
+
+  // 6. Live mock Cloud GPU server proves Beat 1 creates role anchor (design) and Beat 2 locks onto it (reference)!
+  const sr = 48000;
+  const makeToneWav = (freq = 320, durSec = 1.6) => {
+    const n = Math.floor(sr * durSec);
+    const buf = Buffer.alloc(44 + n * 2);
+    buf.write('RIFF', 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write('WAVE', 8);
+    buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+    buf.writeUInt32LE(sr, 24); buf.writeUInt32LE(sr * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+    buf.write('data', 36); buf.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) {
+      // Combine fundamental + bright harmonic so diffRatio passes non-muffled check!
+      const s = 0.25 * Math.sin(2 * Math.PI * freq * i / sr) + 0.12 * Math.sin(2 * Math.PI * 2400 * i / sr);
+      buf.writeInt16LE(Math.round(s * 32767), 44 + i * 2);
+    }
+    return buf;
+  };
+  const calls = [];
+  const mockWav = makeToneWav();
+  const mockSrv = http.createServer(async (req, res) => {
+    if (req.url === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, loaded: true, model_id: 'sumnim/VoxCPM2-Khmer' }));
+      return;
+    }
+    if (req.url === '/generate') {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const raw = Buffer.concat(chunks).toString('latin1');
+      const getField = name => {
+        const m = new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`).exec(raw);
+        return m ? m[1] : '';
+      };
+      calls.push({
+        cloneMode: getField('clone_mode'),
+        style: getField('style'),
+        hasRefAudio: raw.includes('name="ref_audio"'),
+        steps: getField('steps'),
+      });
+      res.writeHead(200, { 'Content-Type': 'audio/wav' });
+      res.end(mockWav);
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => mockSrv.listen(0, '127.0.0.1', r));
+  const mockPort = mockSrv.address().port;
+  const tmpDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-voxlock-'));
+  const prevDb = process.env.STUDIO_DB_PATH;
+  process.env.STUDIO_DB_PATH = path.join(tmpDbDir, 'lock.db');
+  dbMod.closeSharedDb();
+  try {
+    vox.savePoolConfig({
+      endpoints: [{ id: 'ep_mock', name: 'Mock GPU', modelId: 'sumnim/VoxCPM2-Khmer', serverUrl: `http://127.0.0.1:${mockPort}`, enabled: true, priority: 1 }],
+      activeEndpointId: 'ep_mock',
+      cleanRefNoise: false,
+    });
+    await vox.clearRoleAnchors();
+    const ak = `kas_test_lock_${Date.now()}`;
+    await vox.speakVoxCpm({
+      text: 'សួស្តីបងប្អូនទាំងអស់គ្នា',
+      voiceId: '__design__',
+      cloneMode: 'design',
+      anchorKey: ak,
+      personaPrompt: 'clear warm calm adult Cambodian female narrator',
+      isNarrator: true,
+      emotionStyle: 'angry shouting', // must be ignored for narrator!
+      mastering: 'none',
+      useCache: false,
+      steps: 16,
+    });
+    await vox.speakVoxCpm({
+      text: 'ថ្ងៃនេះយើងមានរឿងថ្មីមួយ',
+      voiceId: '__design__',
+      cloneMode: 'design',
+      anchorKey: ak,
+      personaPrompt: 'clear warm calm adult Cambodian female narrator',
+      isNarrator: true,
+      emotionStyle: 'scared frightened', // must be ignored for narrator!
+      mastering: 'none',
+      useCache: false,
+      steps: 16,
+    });
+    assert.equal(calls.length, 2, `Expected 2 GPU calls, got ${calls.length}`);
+    assert.equal(calls[0].cloneMode, 'design');
+    assert.equal(calls[0].hasRefAudio, false);
+    assert.ok(calls[0].style.includes('female narrator') && !calls[0].style.includes('angry'), `Unexpected narrator beat1 style: ${calls[0].style}`);
+    assert.equal(calls[0].steps, '16');
+    assert.equal(calls[1].cloneMode, 'reference');
+    assert.equal(calls[1].hasRefAudio, true);
+    assert.equal(calls[1].style, ''); // locked narrator stays even & ignores random emotion!
+
+    // Character beat with same role anchor reuses locked ref_audio AND sends rich scared emotion prompt
+    const charAk = `kas_test_char_${Date.now()}`;
+    await vox.speakVoxCpm({
+      text: 'ជំរាបសួរលោកតា',
+      voiceId: '__design__',
+      cloneMode: 'design',
+      anchorKey: charAk,
+      personaPrompt: 'young boy child bright clear cheerful playful voice',
+      isNarrator: false,
+      mastering: 'none',
+      useCache: false,
+    });
+    await vox.speakVoxCpm({
+      text: 'ជួយខ្ញុំផង ខ្ញុំភ័យណាស់',
+      voiceId: '__design__',
+      cloneMode: 'design',
+      anchorKey: charAk,
+      personaPrompt: 'young boy child bright clear cheerful playful voice',
+      emotionStyle: resolveStoryEmotionPrompt('scared'),
+      isNarrator: false,
+      mastering: 'none',
+      useCache: false,
+    });
+    assert.equal(calls[2].cloneMode, 'design');
+    assert.ok(calls[2].style.includes('young boy child'));
+    assert.equal(calls[3].cloneMode, 'reference');
+    assert.equal(calls[3].hasRefAudio, true);
+    assert.ok(/scared|frightened/i.test(calls[3].style), `Expected scared emotion on GPU call, got: ${calls[3].style}`);
+  } finally {
+    await vox.clearRoleAnchors();
+    mockSrv.close();
+    dbMod.closeSharedDb();
+    if (prevDb === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prevDb;
+    fs.rmSync(tmpDbDir, { recursive: true, force: true });
   }
 });

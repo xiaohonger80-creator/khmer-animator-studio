@@ -310,6 +310,14 @@ export function initUpdateCheckerUi() {
     })
     .catch(() => {});
 
-  setTimeout(() => { runCheck(false, false).catch(() => {}); }, 2500);
-  setInterval(() => { runCheck(true, false).catch(() => {}); }, AUTO_RECHECK_MS);
+  const isSecondaryTab = () => {
+    try {
+      return window.parent && window.parent !== window && window.__KAS_IS_UPDATE_LEADER__ === false;
+    } catch {
+      return false;
+    }
+  };
+
+  setTimeout(() => { if (!isSecondaryTab()) runCheck(false, false).catch(() => {}); }, 2500);
+  setInterval(() => { if (!isSecondaryTab()) runCheck(true, false).catch(() => {}); }, AUTO_RECHECK_MS);
 }

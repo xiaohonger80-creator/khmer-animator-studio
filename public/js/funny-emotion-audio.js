@@ -370,29 +370,29 @@ export function emotionDuckFactor(emoKey) {
 }
 
 export function applyVoiceEmotionDsp(pcm, emoKey, look) {
-  // Subtle natural human broadcast dynamics (zero synthetic tremolo or harsh distortion!)
+  // Subtle natural cinema balance so Cloud GPU's natively-acted -16 LUFS voices stay crystal clear & audible
   if (!pcm || !pcm.length || !funnySettings.emotionVoice || !emoKey || !EMOTION_MAP[emoKey]) return pcm;
   const GAIN = {
-    whisper: 0.72,
-    cry: 0.87,
-    sigh: 0.88,
-    sad: 0.89,
-    pleading: 0.91,
-    love: 0.92,
-    dizzy: 0.90,
-    scared: 0.96,
-    relieved: 0.97,
-    confused: 0.98,
+    whisper: 0.85,
+    cry: 0.94,
+    sigh: 0.94,
+    sad: 0.95,
+    pleading: 0.96,
+    love: 0.96,
+    dizzy: 0.95,
+    scared: 0.98,
+    relieved: 0.98,
+    confused: 0.99,
     curious: 0.99,
-    happy: 1.04,
-    proud: 1.05,
-    laugh: 1.05,
-    excited: 1.07,
-    urgent: 1.07,
-    surprised: 1.06,
-    angry: 1.08,
-    smug: 1.02,
-    comedy: 1.03,
+    happy: 1.02,
+    proud: 1.03,
+    laugh: 1.03,
+    excited: 1.04,
+    urgent: 1.04,
+    surprised: 1.04,
+    angry: 1.04,
+    smug: 1.01,
+    comedy: 1.02,
   };
   const g = GAIN[emoKey] ?? 1.0;
   if (abs(g - 1) < 0.005) return pcm;

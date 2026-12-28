@@ -24,6 +24,20 @@ async function pickAudio() {
 }
 
 export async function exportMp4({ tl, audio, ratio, subs, onProgress, cancelled }) {
+  // Fast non-blocking disk space pre-check (fails open if endpoint unreachable)
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1500);
+    const resp = await fetch('/api/system/disk-free', { cache: 'no-store', signal: ctrl.signal });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const disk = await resp.json();
+      if (disk?.ok && disk.lowSpace && !confirm(`⚠ ទំហំ Disk ទំនេរតិច (${disk.freeGB} GB)! តើអ្នកពិតជាចង់បន្ត Export MP4 ដែរឬទេ?`)) {
+        return null;
+      }
+    }
+  } catch { /* fail open */ }
+
   const [width, height] = FULL[ratio], v = await pickVideo(width, height), a = await pickAudio();
   if (!v || !a) throw new Error('កម្មវិធីអ៊ីនធឺណិតនេះមិនអាច Export MP4 បានទេ។ សូមបើក Studio ក្នុង Chrome ឬ Edge ជំនាន់ថ្មី។');
   const canvas = document.createElement('canvas'), stage = new Stage(canvas); stage.setSize(ratio, width);
@@ -32,6 +46,7 @@ export async function exportMp4({ tl, audio, ratio, subs, onProgress, cancelled 
   const muxer = new Muxer({ target, fastStart: 'in-memory', video: { codec: 'avc', width, height, frameRate: FPS }, audio: { codec: a.name, numberOfChannels: 2, sampleRate: RATE } });
   let failed = null; const error = e => { failed ||= e; };
   const ve = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error }), ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error });
+  if (typeof window !== 'undefined') { window.__KAS_BUSY_EXPORT__ = true; window.__KAS_EXPORT_PCT__ = 0; }
   try {
     ve.configure(v); ae.configure(a.cfg);
     const total = Math.floor(tl.dur * FPS), L = audio.getChannelData(0), R = audio.getChannelData(1), len = Math.min(L.length, Math.round(total / FPS * RATE)), chunk = RATE;
@@ -48,12 +63,23 @@ export async function exportMp4({ tl, audio, ratio, subs, onProgress, cancelled 
       const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
       ve.encode(frame, { keyFrame: i % 60 === 0 }); frame.close();
       while (ve.encodeQueueSize > 6 && !failed && !cancelled()) await tick();
-      if (i % 6 === 0) { onProgress(i / total); await tick(); }
+      if (i % 6 === 0) {
+        const pct = i / total;
+        if (typeof window !== 'undefined') window.__KAS_EXPORT_PCT__ = Math.round(pct * 100);
+        onProgress(pct);
+        await tick();
+      }
     }
     await ve.flush(); await ae.flush(); if (failed) throw failed;
     muxer.finalize();
-    return new Blob([target.buffer], { type: 'video/mp4' });
+    const outBlob = new Blob([target.buffer], { type: 'video/mp4' });
+    try {
+      const api = window?.pywebview?.api || window?.parent?.pywebview?.api;
+      api?.notifyUser?.('Export វីដេអូរួចរាល់! 🎉', `ទំហំ ${ratio} · ${(outBlob.size / 1e6).toFixed(1)} MB`);
+    } catch { /* ignore */ }
+    return outBlob;
   } finally {
+    if (typeof window !== 'undefined') { window.__KAS_BUSY_EXPORT__ = false; window.__KAS_EXPORT_PCT__ = null; }
     if (ve.state !== 'closed') ve.close(); if (ae.state !== 'closed') ae.close();
   }
 }

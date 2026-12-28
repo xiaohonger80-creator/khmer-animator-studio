@@ -37,6 +37,7 @@ import { initCreatorSuitePack } from './creator-suite-pack.js';
 import { initReliabilityPack } from './reliability-pack.js';
 import { initUpdateCheckerUi } from './update-checker-ui.js';
 import { initDesktopAuthUi } from './desktop-auth-ui.js';
+import { initDesktopEnhancements } from './desktop-enhancements.js';
 
 // Immediately register sets, boat physics, furniture seating & char-lock hooks at module load
 // so saved projects referencing new interiors (`classroom`, `bedroom`, `apartment`, `library`,
@@ -91,6 +92,7 @@ export function initStudioPlus(studioHooks) {
   initReliabilityPack();
   initUpdateCheckerUi();
   initDesktopAuthUi();
+  initDesktopEnhancements(studioHooks);
   if (typeof location !== 'undefined' && /(?:\?|&)autodemo=1(?:&|$)/.test(location.search)) {
     import('./ui-guide-autodemo.js').catch(() => {});
   }

@@ -430,7 +430,7 @@ async function saveThumbs(list) {
     for (const s of list) {
       if (list.length > 1) { $('thumbMsg').textContent = `កំពុងរក្សាទុក ${kmNum(names.length + 1)}/${kmNum(list.length)}`; await new Promise(r => setTimeout(r, 20)); }
       const o = cover(s), c = document.createElement('canvas'); if (!o.pick) continue; drawThumb(c, th.tl, coverOpts(o)); const blob = await toJpeg(c), name = thumbName(o);
-      try { const r = await fetch('/api/export/' + encodeURIComponent(name) + '?ext=jpg', { method: 'PUT', headers: exportHeaders(), body: blob }), j = await r.json(); if (!r.ok) throw new Error(j.error); names.push(j.name); } catch { lost++; download(blob, name + '.jpg'); names.push(name); }
+      try { const r = await fetch('/api/export/' + encodeURIComponent(name) + '?ext=jpg', { method: 'PUT', headers: exportHeaders({ 'Content-Type': blob.type || 'image/jpeg' }), body: blob }), j = await r.json(); if (!r.ok || !/\.jpe?g$/i.test(j.name || '')) throw new Error(j.error || 'unexpected extension'); names.push(j.name); } catch { lost++; download(blob, name + '.jpg'); names.push(name + '.jpg'); }
     }
     const dir = lost ? 'Downloads' : (await folderCall()).dir; $('thumbMsg').textContent = list.length > 1 ? `រក្សាទុក ${kmNum(names.length)} រូបរួចហើយ ក្នុង ${dir}` : `រក្សាទុករួចហើយ៖ ${dir}\\${names[0]}`;
   } catch (e) { console.error(e); $('thumbMsg').textContent = 'រក្សាទុកមិនបាន៖ ' + e.message; } finally { off(false); }

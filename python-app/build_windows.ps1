@@ -24,9 +24,12 @@ foreach ($f in @("package.json", "server.js", "cluster-server.js", "worker-jobs.
 }
 Copy-Item "$Root\lib" "$AppServer\lib" -Recurse -Force
 Get-ChildItem -Path "$AppServer\lib" -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-# Strict safety guard: never ship Ed25519 private signing keys inside user builds!
+# Strict safety guard: never ship Ed25519 private signing keys or private voice clips inside user builds!
 Get-ChildItem -Path "$AppServer" -Recurse -File -Include "*private*.pem" -ErrorAction SilentlyContinue | ForEach-Object {
     throw "SECURITY ABORT: Private key file found inside build output: $($_.FullName)"
+}
+if (Test-Path "$AppServer\voices") {
+    Remove-Item -Recurse -Force "$AppServer\voices"
 }
 Copy-Item "$Root\public" "$AppServer\public" -Recurse -Force
 if (Test-Path "$SpecDir\BUYER_README_KM.txt") {
@@ -43,6 +46,19 @@ if ($NodeCmd -and (Test-Path $NodeCmd.Source)) {
     New-Item -ItemType Directory -Force -Path $NodeDir | Out-Null
     Copy-Item $NodeCmd.Source (Join-Path $NodeDir "node.exe") -Force
     Write-Host "Bundled node.exe from $($NodeCmd.Source)"
+}
+
+# Bundle portable FFmpeg runtime when available (opt out via KAS_SKIP_FFMPEG=1)
+if ($env:KAS_SKIP_FFMPEG -ne "1") {
+    $FfmpegCmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($FfmpegCmd -and (Test-Path $FfmpegCmd.Source)) {
+        $FfmpegDir = "$Root\dist-python\KhmerAnimatorStudio\ffmpeg"
+        New-Item -ItemType Directory -Force -Path $FfmpegDir | Out-Null
+        Copy-Item $FfmpegCmd.Source (Join-Path $FfmpegDir "ffmpeg.exe") -Force
+        Write-Host "Bundled ffmpeg.exe from $($FfmpegCmd.Source)"
+    } else {
+        Write-Host "ffmpeg.exe not found on PATH; skipping bundle."
+    }
 }
 
 $RuntimeMods = Join-Path $AppServer "node_modules"
