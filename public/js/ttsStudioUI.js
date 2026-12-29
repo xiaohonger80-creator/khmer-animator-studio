@@ -1,6 +1,9 @@
 // VoxCPM2-Khmer Online Cloud GPU Pool, Instant Voice Clone, 16-Tune Emotion Studio & `[` Auto-Suggest UI
 import { VoxCpmTTSService } from './ttsService.js';
 import {
+  getActiveTtsProvider,
+  setActiveTtsProvider,
+  onTtsProviderChange,
   getStoryVoicePrefs,
   setStoryVoicePrefs,
   onStoryVoicePrefsChange,
@@ -36,6 +39,30 @@ function showMsg(kind, msg) {
   box.style.color = kind === 'err' ? '#fca5a5' : kind === 'ok' ? '#86efac' : '#ffe27a';
 }
 
+function syncProviderUi() {
+  const cur = getActiveTtsProvider();
+  const isEdgeOnly = cur === 'edge';
+  const isHybrid = cur === 'hybrid';
+  const btn = $('ttsStudioBtn');
+  if (btn) btn.textContent = isHybrid ? '🎭 Hybrid TTS' : isEdgeOnly ? '🎙 Edge TTS' : '☁ VoxCPM2-Khmer';
+  const provSel = $('kasModalTtsProvider');
+  if (provSel && provSel.value !== cur) provSel.value = cur;
+  const edgeCard = $('kasEdgeCard');
+  if (edgeCard) edgeCard.hidden = cur === 'voxcpm';
+  const edgeInfo = $('kasEdgeInfoText');
+  if (edgeInfo) {
+    edgeInfo.innerHTML = isHybrid
+      ? '🎭 <strong>Hybrid Mode (Default):</strong> អ្នកនិទាន (Narrator) ប្រើ <strong>VoxCPM-Khmer Free</strong> (មិនបាច់ API/Token!) ឬ Colab GPU បើអ្នកភ្ជាប់ + តួអង្គទាំងអស់ប្រើ <strong>Edge TTS</strong> (លឿន &amp; ឥតគិតថ្លៃ)។'
+      : '✅ <strong>Edge TTS</strong> ភ្ជាប់ស្រាប់ទាំង Web និង Desktop App — មិនបាច់ Colab URL ឬ Token ទេ! សំឡេងខ្មែរ <strong>ស្រីមុំ</strong> &amp; <strong>ពិសិដ្ឋ</strong> + បំបែកវ័យ/ភេទ ៣០ តួអង្គស្វ័យប្រវត្តិ។';
+  }
+  const h3 = $('vcmModalTitle');
+  if (h3) h3.textContent = isHybrid
+    ? '🎭 Hybrid TTS: អ្នកនិទាន VoxCPM2-Khmer + តួ Edge TTS'
+    : isEdgeOnly
+      ? '🎙 ប្រព័ន្ធសម្លេង Microsoft Edge TTS (លឿន & ឥតគិតថ្លៃ)'
+      : '☁ ប្រព័ន្ធសម្លេង VoxCPM2-Khmer (Online Cloud GPU Pool · 48 kHz)';
+}
+
 function updateBadge() {
   const pill = $('vcmHealthPill');
   const side = $('voxSidebarStatus');
@@ -46,7 +73,7 @@ function updateBadge() {
     pill.textContent = st?.online ? `✅ ${txt}` : `⚠️ ${txt}`;
     pill.style.color = st?.online ? '#86efac' : '#fde68a';
   }
-  if (side && st) {
+  if (side && getActiveTtsProvider() === 'voxcpm' && st) {
     side.textContent = st.online ? `✅ ${st.activeEndpoint?.name || 'Cloud GPU Ready'}` : '⚠ មិនទាន់ភ្ជាប់ Colab GPU — ចុច ⚙️';
     side.style.color = st.online ? '#86efac' : '#fde68a';
   }
@@ -72,7 +99,7 @@ function renderPoolRows(results = []) {
 
     const bot = el('div', { style: 'display:grid;grid-template-columns:1.4fr 1fr auto auto;gap:6px;align-items:center;' });
     const urlIn = el('input', { type: 'text', className: 'kas-cg-input', value: ep.serverUrl || '', placeholder: 'https://xxxx.trycloudflare.com', oninput: () => { ep.serverUrl = urlIn.value.trim(); } });
-    const tokIn = el('input', { type: 'password', className: 'kas-cg-input', value: '', placeholder: ep.hasToken ? '•••••••• (saved)' : 'API Token (kvc_...)', oninput: () => { ep.apiToken = tokIn.value.trim(); } });
+    const tokIn = el('input', { type: 'password', className: 'kas-cg-input', value: '', placeholder: ep.hasToken ? '•••••••• (saved · optional)' : 'API Token (មិនចាំបាច់ទេ / Optional)', oninput: () => { ep.apiToken = tokIn.value.trim(); } });
     const probe = resMap.get(ep.id);
     const stText = probe ? (probe.connected ? `🟢 ${probe.latencyMs}ms` : `🔴 ${probe.lastError || 'err'}`) : (ep.status || 'no_url');
     const stBadge = el('span', { style: 'font-size:11px;white-space:nowrap;color:#cbd5e1;', textContent: stText });
@@ -220,15 +247,36 @@ function ensureModal() {
   modal.style.maxWidth = '780px';
   modal.innerHTML = `
     <div class="kas-slm-head">
-      <h3>☁ ប្រព័ន្ធសម្លេង VoxCPM2-Khmer (Online Cloud GPU Pool · 48 kHz)</h3>
+      <h3 id="vcmModalTitle">🎭 Hybrid TTS: អ្នកនិទាន VoxCPM2-Khmer + តួ Edge TTS</h3>
       <button type="button" id="vcmCloseBtn" class="plain">បិទ</button>
     </div>
     <div class="kas-cfx-body">
+      <div class="kas-qc-card" style="border-color:#10b98188;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <strong>⚙️ ម៉ាស៊ីនសំឡេងសកម្ម (Active TTS Engine)</strong>
+          <select id="kasModalTtsProvider" class="kas-cg-input" style="max-width:360px;">
+            <option value="hybrid">🎭 Hybrid (Default · អ្នកនិទាន VoxCPM2 + តួ Edge TTS)</option>
+            <option value="edge">🎙 Microsoft Edge TTS ទាំងអស់ (លឿន &amp; ឥតគិតថ្លៃ)</option>
+            <option value="voxcpm">☁ VoxCPM2-Khmer ទាំងអស់ (Cloud GPU · សំឡេងភាពយន្ត)</option>
+          </select>
+        </div>
+        <div id="kasEdgeCard" style="margin-top:8px;padding-top:8px;border-top:1px solid #334155;font-size:12px;color:#cbd5e1;display:grid;gap:6px;">
+          <div id="kasEdgeInfoText">🎭 <strong>Hybrid Mode (Default):</strong> អ្នកនិទាន (Narrator) ប្រើ <strong>VoxCPM2-Khmer</strong> សំឡេងភាពយន្ត Lock ថេរ + តួអង្គទាំងអស់ប្រើ <strong>Edge TTS</strong> (លឿន &amp; ឥតគិតថ្លៃ)។</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="kasEdgeTestVoice" class="kas-cg-input" style="max-width:210px;">
+              <option value="Aoede">👩 ស្រីមុំ (Sreymom)</option>
+              <option value="Charon">👨 ពិសិដ្ឋ (Piseth)</option>
+            </select>
+            <button type="button" id="kasEdgeTestBtn" class="kas-primary-btn">▶ សាកសំឡេង Edge TTS</button>
+            <span id="kasEdgeTestMsg" style="font-size:12px;color:#86efac;"></span>
+          </div>
+        </div>
+      </div>
       <p id="vcmHealthPill" style="margin:0;font-size:12px;font-weight:700"></p>
 
       <div class="kas-qc-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
-          <strong>☁ Cloud GPU Pool &amp; Auto-Switch Failover</strong>
+          <strong>☁ Cloud GPU Pool (Optional · មិនដាក់ URL/Token ក៏ប្រើ Free HF VoxPocket v6 បាន!)</strong>
           <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="vcmAutoFailover" checked> ⚡ Auto-Switch ពេល API Error</label>
         </div>
         <div id="vcmPoolRows" style="display:grid;gap:7px;"></div>
@@ -448,6 +496,51 @@ function ensureModal() {
     if (event === 'error' && message) showMsg('err', `⚠ ${message}`);
   });
 
+  const provSel = $('kasModalTtsProvider');
+  if (provSel) {
+    provSel.value = getActiveTtsProvider();
+    provSel.onchange = () => {
+      setActiveTtsProvider(provSel.value);
+      syncProviderUi();
+    };
+  }
+  const edgeTestBtn = $('kasEdgeTestBtn');
+  if (edgeTestBtn) {
+    edgeTestBtn.onclick = async () => {
+      const msg = $('kasEdgeTestMsg');
+      edgeTestBtn.disabled = true;
+      msg.style.color = '#fde68a';
+      msg.textContent = '⏳ កំពុងបង្កើតសម្លេង Edge TTS...';
+      try {
+        const r = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: 'edge',
+            text: 'សួស្តី! នេះជាការសាកល្បងសម្លេង Microsoft Edge TTS ជាម៉ាស៊ីនលំនាំដើម។',
+            voice: $('kasEdgeTestVoice')?.value || 'Aoede',
+            isNarrator: true,
+          }),
+        });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.onended = () => URL.revokeObjectURL(url);
+        await audio.play();
+        const eng = r.headers.get('X-TTS-Engine') || 'edge-tts';
+        msg.style.color = '#86efac';
+        msg.textContent = `✅ រួចរាល់ (${eng})`;
+      } catch (e) {
+        msg.style.color = '#fca5a5';
+        msg.textContent = `⚠ ${e.message}`;
+      } finally {
+        edgeTestBtn.disabled = false;
+      }
+    };
+  }
+  onTtsProviderChange(syncProviderUi);
+  syncProviderUi();
   onStoryVoicePrefsChange(() => populateSelects());
   return modal;
 }
@@ -458,6 +551,7 @@ export async function openTtsStudio() {
     $('vcmTestText').value = '[news] សួស្តី! នេះជាការសាកល្បងសម្លេង VoxCPM2-Khmer ផ្ទាល់។\n[question] តើអ្នកសុខសប្បាយទេ?\n[laugh] ហាហា សប្បាយចិត្តណាស់!';
   }
   if (!modal.open) modal.showModal();
+  syncProviderUi();
   await service.checkStatus();
   poolDraft = (service.config?.endpoints || []).map(e => ({ ...e, apiToken: '' }));
   renderPoolRows();
@@ -468,14 +562,16 @@ export async function openTtsStudio() {
 export function initTtsStudio(studioHooks) {
   const topActions = document.querySelector('.top-actions');
   if (topActions && !$('ttsStudioBtn')) {
+    const cur = getActiveTtsProvider();
     const btn = el('button', {
-      id: 'ttsStudioBtn', type: 'button', textContent: '☁ VoxCPM2-Khmer',
+      id: 'ttsStudioBtn', type: 'button', textContent: cur === 'voxcpm' ? '☁ VoxCPM2-Khmer' : cur === 'edge' ? '🎙 Edge TTS' : '🎭 Hybrid TTS',
       onclick: () => openTtsStudio(),
     });
     const fskBtn = $('funnySkillBtn');
     if (fskBtn) fskBtn.after(btn);
     else topActions.prepend(btn);
   }
+  onTtsProviderChange(syncProviderUi);
   initGeminiTtsSidebar(studioHooks, () => openTtsStudio());
   if (typeof window !== 'undefined' && window.studio) {
     window.studio.ttsStudio = { open: openTtsStudio, get service() { return service; } };

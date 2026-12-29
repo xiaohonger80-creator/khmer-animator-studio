@@ -13,6 +13,7 @@ import {
 } from './lib/job-queue.js';
 import { dbSetKv, getExportRecord, putExportRecord } from './lib/shared-db.js';
 import { isRemoteObjectStoreEnabled, putObject } from './lib/object-store.js';
+import { isVoxCpmRequest, speakEdgeTts } from './lib/edge-tts-service.js';
 import { speakVoxCpm } from './lib/voxcpm-tts.js';
 
 const POLL_MS = Math.max(50, Number(process.env.JOB_POLL_MS) || 80);
@@ -27,18 +28,39 @@ export async function processSingleJob(job) {
   if (!job) return;
   try {
     if (job.type === 'tts' || job.type === 'tts_voxcpm') {
-      updateJobProgress(job.id, 0.25, 'Synthesizing Khmer voice (VoxCPM2-Khmer)');
-      const out = await speakVoxCpm(job.payload || {});
+      const payload = job.payload || {};
+      const useVox = job.type === 'tts_voxcpm' || isVoxCpmRequest(payload);
+      let actualProvider = useVox ? 'voxcpm' : 'edge';
+      let out;
+      updateJobProgress(job.id, 0.25, useVox ? 'Synthesizing Khmer voice (VoxCPM2-Khmer)' : 'Synthesizing Khmer voice (Edge TTS)');
+      if (useVox) {
+        try {
+          out = await speakVoxCpm(payload);
+        } catch (voxErr) {
+          if (!payload.hybridFallback) throw voxErr;
+          console.warn(`[job-worker ${process.pid}] Hybrid VoxCPM2 narrator offline, falling back to Edge TTS:`, voxErr.message || voxErr);
+          const fbOut = await speakEdgeTts({ ...payload, provider: 'edge', voice: payload.edgeFallbackVoice || 'Aoede', hybridFallback: false });
+          out = { ...fbOut, cacheKey: null, cacheable: false, fallbackUsed: true };
+          actualProvider = 'edge';
+        }
+      } else {
+        out = await speakEdgeTts(payload);
+      }
+      const usedVox = actualProvider === 'voxcpm';
       completeJob(job.id, {
         cacheKey: out.cacheKey || null,
         engineUsed: out.engineUsed,
         contentType: out.contentType,
-        ext: out.ext || 'wav',
+        ext: out.ext || (usedVox ? 'wav' : 'mp3'),
         size: out.buffer?.length || 0,
-        audioUrl: out.cacheKey ? `/api/voxcpm/cached/${out.cacheKey}` : null,
-        endpointName: out.endpointName || '',
-        lineTunes: out.lineTunes || [],
-        failoverFrom: out.failoverFrom || [],
+        audioUrl: out.cacheKey ? `${usedVox ? '/api/voxcpm/cached' : '/api/edge-tts/cached'}/${out.cacheKey}` : null,
+        provider: actualProvider,
+        ...(out.fallbackUsed ? { fallbackUsed: true } : {}),
+        ...(usedVox ? {
+          endpointName: out.endpointName || '',
+          lineTunes: out.lineTunes || [],
+          failoverFrom: out.failoverFrom || [],
+        } : {}),
       });
       return;
     }
@@ -51,14 +73,32 @@ export async function processSingleJob(job) {
         if (!latest || latest.status === 'cancelled') return;
         updateJobProgress(job.id, i / Math.max(1, items.length), `Synthesizing ${i + 1}/${items.length}`);
         try {
-          const out = await speakVoxCpm(items[i]);
+          const item = items[i] || {};
+          const useVox = isVoxCpmRequest(item);
+          let actualProvider = useVox ? 'voxcpm' : 'edge';
+          let out;
+          if (useVox) {
+            try {
+              out = await speakVoxCpm(item);
+            } catch (voxErr) {
+              if (!item.hybridFallback) throw voxErr;
+              const fbOut = await speakEdgeTts({ ...item, provider: 'edge', voice: item.edgeFallbackVoice || 'Aoede', hybridFallback: false });
+              out = { ...fbOut, cacheKey: null, cacheable: false, fallbackUsed: true };
+              actualProvider = 'edge';
+            }
+          } else {
+            out = await speakEdgeTts(item);
+          }
+          const usedVox = actualProvider === 'voxcpm';
           results.push({
             index: i,
             ok: true,
             cacheKey: out.cacheKey || null,
             engineUsed: out.engineUsed,
             size: out.buffer?.length || 0,
-            audioUrl: out.cacheKey ? `/api/voxcpm/cached/${out.cacheKey}` : null,
+            audioUrl: out.cacheKey ? `${usedVox ? '/api/voxcpm/cached' : '/api/edge-tts/cached'}/${out.cacheKey}` : null,
+            provider: actualProvider,
+            ...(out.fallbackUsed ? { fallbackUsed: true } : {}),
           });
         } catch (e) {
           results.push({ index: i, ok: false, error: e.message || String(e) });

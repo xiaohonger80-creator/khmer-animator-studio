@@ -1,40 +1,58 @@
-// VoxCPM2-Khmer Cloud GPU Story Voice Settings & Role Mapping (Web + Python Desktop App).
-// 100% VoxCPM2-Khmer — Zero Gemini TTS / Edge TTS / Hugging Face ZeroGPU Demo.
+// Unified Story Voice Settings: Microsoft Edge TTS (DEFAULT · Fast & Free) + Optional VoxCPM2-Khmer Cloud GPU Pool.
+// Works identically on both Web App and Python Desktop App.
+import { analyzeKhmerName } from './khmer-identity.js';
 import { WORLD_CHARS_MAP } from './world-pack-data.js';
 
 const LS_KEY = 'kas-voxcpm-story-v1';
+const LS_PROVIDER_KEY = 'kas-tts-provider-v1';
 
 export const SPEED_PROFILES = {
-  fast:     { steps: 10, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 2, model: 'sumnim/VoxCPM2-Khmer' },
-  balanced: { steps: 12, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 2, model: 'sumnim/VoxCPM2-Khmer' },
-  studio:   { steps: 20, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 1, maxParallelLocal: 1, model: 'sumnim/VoxCPM2-Khmer' },
+  fast:     { steps: 10, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 8, model: 'sumnim/VoxCPM2-Khmer' },
+  balanced: { steps: 12, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 8, model: 'sumnim/VoxCPM2-Khmer' },
+  studio:   { steps: 20, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 1, maxParallelLocal: 6, model: 'sumnim/VoxCPM2-Khmer' },
 };
 
 const DEFAULT_PREFS = {
-  humanStyle: 'normal',       // Tune preset id for narrator/default
+  humanStyle: 'normal',       // Tune preset id for narrator/default (VoxCPM2)
   speedMode: 'balanced',      // 'fast' | 'balanced' | 'studio'
   cloneMode: 'reference',     // 'reference' | 'ultimate' | 'design'
   mastering: 'cinema',        // 'cinema' | 'studio_clean' | 'clarity' | 'broadcast' | 'trim'
-  emotionStyleMode: 'strict', // 'strict' (100% locked character voice) | 'gentle' (safe tone cues) | 'expressive' (full style tags)
+  emotionStyleMode: 'strict', // 'strict' (100% locked character voice) | 'gentle' | 'expressive'
   useStyleTag: true,
   cleanRefNoise: true,
   consistentCast: true,
   singleVoiceAllRoles: false, // keep Narrator/Child/Elder/Male/Female distinct & locked by default!
-  roleRefs: { n: '', h: '', f: '', e: '', x: '' }, // optional voice profile ID per role
+  roleRefs: { n: '', h: '', f: '', e: '', x: '' }, // optional voice profile ID per role (VoxCPM2)
 };
 
 const listeners = new Set();
 const providerListeners = new Set();
-let activeProvider = 'voxcpm';
 
-export function getActiveTtsProvider() {
-  return 'voxcpm';
+function loadProvider() {
+  try {
+    const saved = String(localStorage.getItem(LS_PROVIDER_KEY) || '').trim().toLowerCase();
+    return ['hybrid', 'edge', 'voxcpm'].includes(saved) ? saved : 'hybrid';
+  } catch {
+    return 'hybrid';
+  }
 }
 
-export function setActiveTtsProvider() {
-  activeProvider = 'voxcpm';
+let activeProvider = loadProvider();
+
+export function getActiveTtsProvider() {
+  return ['hybrid', 'edge', 'voxcpm'].includes(activeProvider) ? activeProvider : 'hybrid';
+}
+
+export function setActiveTtsProvider(provider) {
+  const raw = String(provider || '').trim().toLowerCase();
+  const next = ['hybrid', 'edge', 'voxcpm'].includes(raw) ? raw : 'hybrid';
+  activeProvider = next;
+  try { localStorage.setItem(LS_PROVIDER_KEY, next); } catch { /* ignore */ }
   for (const fn of providerListeners) {
-    try { fn('voxcpm'); } catch (e) { console.error('[voxcpm-studio]', e); }
+    try { fn(next); } catch (e) { console.error('[tts-studio]', e); }
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('kas:tts-provider-changed', { detail: { provider: next } }));
   }
   return activeProvider;
 }
@@ -86,7 +104,7 @@ export function setStoryVoicePrefs(patch = {}) {
   };
   try { localStorage.setItem(LS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
   for (const fn of listeners) {
-    try { fn(getStoryVoicePrefs()); } catch (e) { console.error('[voxcpm-studio]', e); }
+    try { fn(getStoryVoicePrefs()); } catch (e) { console.error('[tts-studio]', e); }
   }
   return getStoryVoicePrefs();
 }
@@ -117,6 +135,29 @@ export const GEMINI_EMOTION_TAGS = {
   smug: 'comedy',
   dizzy: 'sad',
   comedy: 'comedy',
+};
+
+const EDGE_EMOTION_TAGS = {
+  happy: 'happy, cheerful, warm',
+  excited: 'excited, energetic',
+  laugh: 'laughing warmly',
+  cry: 'crying softly, tearful',
+  sad: 'sadly, heavy-hearted, soft',
+  sigh: 'sighing softly, weary',
+  scared: 'scared, trembling',
+  surprised: 'surprised, amazed',
+  angry: 'angry, stern',
+  urgent: 'urgent, hurried',
+  love: 'tenderly, affectionate',
+  pleading: 'pleading, earnest, tender',
+  relieved: 'relieved, exhaling warmly',
+  proud: 'proud, confident, smiling',
+  whisper: 'whispering softly',
+  curious: 'curious, gently questioning',
+  confused: 'confused, hesitant',
+  smug: 'smug, playful',
+  dizzy: 'exhausted, breathless',
+  comedy: 'playfully, lighthearted',
 };
 
 export function geminiEmotionTag(emo, humanStyle = 'normal') {
@@ -154,9 +195,79 @@ const YOUNG_M_LOOKS = new Set(['boy']);
 const YOUNG_F_LOOKS = new Set(['girl', 'girl2', 'sportyf']);
 const SMALL_ANIMALS = new Set(['rabbit', 'mouse', 'squirrel', 'bird', 'parrot', 'chicken', 'duck', 'cat', 'frog', 'turtle']);
 
-// Only crystal-clear natural Cambodian human studio voices are assigned to speaking characters.
-// Unclear stylized prompts (booming demon/giant, robotic, breathy ghost/angel) are intentionally excluded
-// because VoxCPM2-Khmer produces muffled or unstable Khmer speech with them.
+// Accurate age/gender/role mapping from Studio 2D & World Pack characters -> Edge TTS formant-preserved profiles
+const LOOK_TO_EDGE_VOICE = {
+  boy: 'Achird',
+  kid: 'Puck',
+  girl: 'Leda',
+  kidf: 'Leda',
+  girl2: 'Zephyr',
+  sporty: 'Fenrir',
+  sportyf: 'Laomedeia',
+  farmer: 'Umbriel',
+  father: 'Orus',
+  mother: 'Sulafat',
+  grandpa: 'Algenib',
+  grandpa2: 'Enceladus',
+  grandma: 'Vindemiatrix',
+  grandma2: 'Gacrux',
+  man: 'Puck',
+  man2: 'Sadachbia',
+  woman: 'Kore',
+  woman2: 'Autonoe',
+  monk: 'Schedar',
+  doctor: 'Iapetus',
+  doctorf: 'Erinome',
+  police: 'Orus',
+  king: 'Alnilam',
+  office: 'Algieba',
+  officef: 'Despina',
+  chef: 'Sadachbia',
+  worker: 'Umbriel',
+  delivery: 'Puck',
+  singer: 'Aoede',
+  teacher: 'Erinome',
+  prince: 'Algieba',
+  princess: 'Callirrhoe',
+  angel: 'Charon',
+  angelf: 'Achernar',
+  yak: 'Alnilam',
+  yakf: 'Pulcherrima',
+  rabbit: 'Leda',
+  monkey: 'Puck',
+  tiger: 'Alnilam',
+  lion: 'Alnilam',
+  elephant: 'Enceladus',
+  bear: 'Algenib',
+  panda: 'Umbriel',
+  wolf: 'Algenib',
+  fox: 'Algieba',
+  dog: 'Achird',
+  cat: 'Callirrhoe',
+  mouse: 'Leda',
+  squirrel: 'Zephyr',
+  bird: 'Aoede',
+  parrot: 'Laomedeia',
+  owl: 'Sadaltager',
+  chicken: 'Sadachbia',
+  duck: 'Puck',
+  frog: 'Umbriel',
+  crocodile: 'Algenib',
+  turtle: 'Enceladus',
+  ghost: 'Enceladus',
+  robot: 'Iapetus',
+  robot_mech: 'Alnilam',
+  robot_nano: 'Leda',
+  robot_cyber: 'Algieba',
+};
+
+const FEMALE_EDGE_VOICES = new Set([
+  'Aoede', 'Kore', 'Leda', 'Zephyr', 'Vindemiatrix', 'Gacrux',
+  'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Laomedeia',
+  'Achernar', 'Sulafat', 'Pulcherrima',
+]);
+
+// Only crystal-clear natural Cambodian human studio voices are assigned to speaking characters on VoxCPM2-Khmer.
 const CLEAR_STUDIO_PERSONAS = {
   narrator_m: { id: 'narrator_m', prompt: 'clear warm calm adult Cambodian male narrator storyteller voice, studio microphone' },
   narrator_f: { id: 'narrator_f', prompt: 'clear warm calm adult Cambodian female narrator storyteller voice, studio microphone' },
@@ -195,12 +306,80 @@ export function classifyRolePersona(story, who, narrator = 'f') {
   return isFem ? CLEAR_STUDIO_PERSONAS.adult_f : CLEAR_STUDIO_PERSONAS.adult_m;
 }
 
-export function geminiVoiceSpecFor(story, who, lang = 'km', narrator = 'f', emo = null) {
+function edgeVoiceForCast(story, who, narrator = 'f') {
+  if (who === 'n') return narrator === 'f' ? 'Aoede' : 'Charon';
+  const c = story?.cast?.[who];
+  const look = String(c?.look || '').toLowerCase();
+  const wSpec = WORLD_CHARS_MAP[look];
+  if (wSpec) {
+    const f = wSpec.gender === 'f';
+    if (wSpec.age === 'child') return f ? 'Leda' : 'Achird';
+    if (wSpec.age === 'elder') return f ? 'Vindemiatrix' : 'Algenib';
+    if (wSpec.age === 'young') return f ? 'Zephyr' : 'Puck';
+    return f ? 'Kore' : 'Orus';
+  }
+  const autoP = c?.autoProfile || c?.autoSpec;
+  const rawName = typeof c?.name === 'string' ? c.name : `${c?.name?.km || ''} ${c?.name?.en || ''}`.trim();
+  const nameInfo = rawName ? analyzeKhmerName(rawName) : null;
+  const nameAge = (nameInfo?.isElderM || nameInfo?.isElderF) ? 'elder'
+    : nameInfo?.isChild ? 'child'
+    : nameInfo?.isYoung ? 'young'
+    : nameInfo?.isAdult ? 'adult' : '';
+  const effGender = autoP?.gender || c?.gender || nameInfo?.gender || (nameInfo?.isElderF ? 'f' : nameInfo?.isElderM ? 'm' : '');
+  const effAge = autoP?.ageTier || nameAge;
+  const isParentTitle = ['ម៉ាក់', 'ម៉ែ', 'ម្តាយ', 'ម្ដាយ', 'អ្នកម្តាយ', 'អ្នកម្ដាយ', 'អ្នកម៉ាក់', 'ប៉ា', 'ពុក', 'ឪពុក', 'លោកប៉ា', 'លោកឪពុក'].includes(nameInfo?.title);
+  const effOcc = autoP?.occupation || (nameInfo?.isCelebrity ? 'singer' : isParentTitle ? 'parent' : 'casual');
+
+  let voice = 'Aoede';
+  if (effGender && effAge) {
+    if (effOcc === 'yak') voice = effGender === 'f' ? 'Pulcherrima' : 'Alnilam';
+    else if (effOcc === 'monk') voice = 'Schedar';
+    else if (effOcc === 'singer') voice = effGender === 'f' ? 'Aoede' : 'Sadachbia';
+    else if (effAge === 'child') voice = effGender === 'f' ? 'Leda' : 'Achird';
+    else if (effAge === 'elder') voice = effGender === 'f' ? 'Vindemiatrix' : 'Algenib';
+    else if (effAge === 'young') voice = effGender === 'f' ? (effOcc === 'delivery' || effOcc === 'sporty' ? 'Laomedeia' : 'Zephyr') : (effOcc === 'sporty' ? 'Fenrir' : 'Puck');
+    else voice = effGender === 'f' ? (effOcc === 'parent' ? 'Sulafat' : effOcc === 'doctor' || effOcc === 'teacher' ? 'Erinome' : effOcc === 'office' ? 'Despina' : 'Kore') : (effOcc === 'parent' ? 'Orus' : effOcc === 'doctor' ? 'Iapetus' : effOcc === 'office' ? 'Algieba' : 'Orus');
+  } else {
+    voice = LOOK_TO_EDGE_VOICE[look] || (effGender === 'f' ? 'Kore' : 'Puck');
+    if (effGender === 'f' && !FEMALE_EDGE_VOICES.has(voice)) voice = 'Laomedeia';
+    else if (effGender === 'm' && FEMALE_EDGE_VOICES.has(voice) && !['rabbit', 'mouse', 'squirrel', 'bird', 'parrot', 'cat'].includes(look)) voice = 'Puck';
+  }
+  return voice;
+}
+
+export function geminiVoiceSpecFor(story, who, lang = 'km', narrator = 'f', emo = null, providerOverride = null) {
+  const mode = ['hybrid', 'edge', 'voxcpm'].includes(providerOverride)
+    ? providerOverride
+    : getActiveTtsProvider();
+  const isNarrator = who === 'n';
+  const useVox = mode === 'voxcpm' || (mode === 'hybrid' && isNarrator);
+  const edgeFallbackVoice = isNarrator ? (narrator === 'f' ? 'Aoede' : 'Charon') : edgeVoiceForCast(story, who, narrator);
+
+  if (!useVox) {
+    const voice = edgeFallbackVoice;
+    const stylePrompt = isNarrator ? 'warm storytelling' : (emo && EDGE_EMOTION_TAGS[emo] ? EDGE_EMOTION_TAGS[emo] : '');
+    return {
+      provider: 'edge',
+      voice,
+      voiceId: voice,
+      isNarrator,
+      voicePrompt: '',
+      personaPrompt: '',
+      stylePrompt,
+      emotionStyle: stylePrompt,
+      languageCode: lang === 'en' ? 'en-US' : 'km-KH',
+      model: 'edge-tts',
+      anchorKey: '',
+      referenceVoiceId: '',
+      cfgValue: 2.0,
+      inferenceTimesteps: 1,
+    };
+  }
+
+  // VoxCPM2-Khmer Cloud GPU Pool (used for Narrator in Hybrid mode, or all roles in VoxCPM2 mode!)
   const p = getStoryVoicePrefs();
   const profile = SPEED_PROFILES[p.speedMode] || SPEED_PROFILES.balanced;
-  const isNarrator = who === 'n';
   const persona = classifyRolePersona(story, who, narrator);
-  // Only fall back to narrator's custom profile when user explicitly enables singleVoiceAllRoles!
   const roleVoice = p.singleVoiceAllRoles
     ? (String(p.roleRefs?.n || '__design__').trim() || '__design__')
     : (String(p.roleRefs?.[who] || '__design__').trim() || '__design__');
@@ -211,6 +390,9 @@ export function geminiVoiceSpecFor(story, who, lang = 'km', narrator = 'f', emo 
   const tune = isNarrator ? (p.humanStyle || 'normal') : (emo && GEMINI_EMOTION_TAGS[emo] ? GEMINI_EMOTION_TAGS[emo] : 'normal');
   const emotionStyle = isNarrator ? '' : (emo && GEMINI_EMOTION_PROMPTS[emo] ? GEMINI_EMOTION_PROMPTS[emo] : '');
   return {
+    provider: 'voxcpm',
+    hybridFallback: mode === 'hybrid' && isNarrator,
+    edgeFallbackVoice,
     voice: roleVoice,
     voiceId: roleVoice,
     cloneMode: roleVoice === '__design__' ? 'design' : p.cloneMode,
@@ -235,25 +417,57 @@ export function geminiVoiceSpecFor(story, who, lang = 'km', narrator = 'f', emo 
 
 export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
   const narr = document.getElementById('narrator');
-  if (!narr || document.getElementById('voxTuneQuick')) return;
+  if (!narr || document.getElementById('kasTtsProviderQuick')) return;
 
   const box = document.createElement('div');
   box.id = 'voxSidebarPanel';
   box.style.cssText = 'margin:6px 0 8px;display:flex;flex-direction:column;gap:6px;';
 
+  // Visible 1-click TTS engine switcher right under Narrator select
+  const provRow = document.createElement('label');
+  provRow.className = 'vox-sidebar-row';
+  const provLbl = document.createTextNode('ម៉ាស៊ីនសំឡេង');
+  const provWrap = document.createElement('div');
+  provWrap.className = 'vox-sidebar-ctrl';
+
+  const provSel = document.createElement('select');
+  provSel.id = 'kasTtsProviderQuick';
+  provSel.setAttribute('aria-label', 'ជ្រើសរើសម៉ាស៊ីនសំឡេង');
+  provSel.innerHTML = `
+    <option value="hybrid">🎭 Hybrid (Default · និទាន VoxCPM2 + តួ Edge)</option>
+    <option value="edge">🎙 Edge TTS ទាំងអស់ (លឿន &amp; ឥតគិតថ្លៃ)</option>
+    <option value="voxcpm">☁ VoxCPM2-Khmer ទាំងអស់ (Cloud GPU)</option>
+  `;
+  provSel.value = getActiveTtsProvider();
+  provSel.onchange = () => {
+    setActiveTtsProvider(provSel.value);
+    const story = studioHooks?.getStory?.();
+    if (story && narr) narr.dispatchEvent(new Event('change'));
+  };
+
+  const gear = document.createElement('button');
+  gear.type = 'button';
+  gear.className = 'vox-gear-btn';
+  gear.title = 'បើកការកំណត់សំឡេង (Edge TTS & VoxCPM2-Khmer Cloud GPU)';
+  gear.textContent = '⚙️';
+  gear.onclick = () => openVoiceStudio?.();
+  provWrap.append(provSel, gear);
+  provRow.append(provLbl, provWrap);
+
   const statusPill = document.createElement('div');
   statusPill.id = 'voxSidebarStatus';
-  statusPill.style.cssText = 'padding:5px 8px;border-radius:8px;border:1px solid rgba(245,158,11,.45);background:rgba(15,23,42,.65);color:#fde68a;font-size:11px;line-height:1.4;cursor:pointer;';
-  statusPill.textContent = '☁ VoxCPM2-Khmer: កំពុងពិនិត្យ Cloud GPU...';
-  statusPill.title = 'ចុចដើម្បីបើកការកំណត់ Cloud GPU Pool & Voice Clone';
+  statusPill.style.cssText = 'padding:5px 8px;border-radius:8px;border:1px solid rgba(16,185,129,.45);background:rgba(15,23,42,.65);color:#86efac;font-size:11px;line-height:1.4;cursor:pointer;';
+  statusPill.textContent = '✅ Edge TTS រួចរាល់ (km-KH · លឿន & ឥតគិតថ្លៃ)';
+  statusPill.title = 'ចុចដើម្បីបើកការកំណត់ Edge TTS / VoxCPM2-Khmer';
   statusPill.onclick = () => openVoiceStudio?.();
+
+  const voxOpts = document.createElement('div');
+  voxOpts.id = 'voxSidebarOpts';
+  voxOpts.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
 
   const row = document.createElement('label');
   row.className = 'vox-sidebar-row';
   const lbl = document.createTextNode('ម៉ូដ Tune អាន');
-  const wrap = document.createElement('div');
-  wrap.className = 'vox-sidebar-ctrl';
-
   const tuneSel = document.createElement('select');
   tuneSel.id = 'voxTuneQuick';
   tuneSel.setAttribute('aria-label', 'ម៉ូដ Tune អាន VoxCPM2-Khmer');
@@ -281,16 +495,7 @@ export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
     const story = studioHooks?.getStory?.();
     if (story && narr) narr.dispatchEvent(new Event('change'));
   };
-
-  const gear = document.createElement('button');
-  gear.type = 'button';
-  gear.className = 'vox-gear-btn';
-  gear.title = 'កំណត់ VoxCPM2-Khmer Cloud GPU Pool, Clone សម្លេង & Zero-Noise';
-  gear.textContent = '⚙️';
-  gear.onclick = () => openVoiceStudio?.();
-
-  wrap.append(tuneSel, gear);
-  row.append(lbl, wrap);
+  row.append(lbl, tuneSel);
 
   const mastRow = document.createElement('label');
   mastRow.className = 'vox-sidebar-row';
@@ -307,39 +512,118 @@ export function initGeminiTtsSidebar(studioHooks, openVoiceStudio) {
   mastSel.value = prefs.mastering;
   mastSel.onchange = () => setStoryVoicePrefs({ mastering: mastSel.value });
   mastRow.append(mastLbl, mastSel);
+  voxOpts.append(row, mastRow);
 
   const progBox = document.createElement('div');
   progBox.id = 'voxQueueBox';
   progBox.hidden = true;
-  progBox.style.cssText = 'padding:6px 8px;border-radius:8px;border:1px solid #38bdf8;background:rgba(12,74,110,.45);color:#e0f2fe;font-size:11px;line-height:1.4;';
+  progBox.style.cssText = 'padding:6px 8px;border-radius:8px;border:1px solid #38bdf8;background:rgba(12,74,110,.45);color:#e0f2fe;font-size:11px;line-height:1.4;display:flex;flex-direction:column;gap:5px;';
+  const progTxt = document.createElement('div');
+  progTxt.id = 'voxQueueText';
+  const switchBtn = document.createElement('button');
+  switchBtn.type = 'button';
+  switchBtn.textContent = '⚡ ប្តូរអ្នកនិទានទៅ Edge TTS';
+  switchBtn.style.cssText = 'padding:4px 8px;border-radius:6px;border:1px solid #34d399;background:#064e3b;color:#d1fae5;font-size:11px;font-weight:700;cursor:pointer;';
+  switchBtn.onclick = () => {
+    window.dispatchEvent(new CustomEvent('kas:voxcpm-switch-edge'));
+    switchBtn.textContent = '✅ កំពុងប្តូរទៅ Edge TTS...';
+    switchBtn.disabled = true;
+  };
+  progBox.append(progTxt, switchBtn);
+
   window.addEventListener('kas:voxcpm-progress', e => {
     const d = e?.detail || {};
     progBox.hidden = !d.active;
     if (d.active) {
       const pct = Math.min(100, Math.round(((d.done || 0) / Math.max(1, d.total || 1)) * 100));
-      progBox.textContent = `☁ VoxCPM2-Khmer: ${pct}% (${d.done}/${d.total} · ~${d.avgSec}s/ឃ្លា)`;
+      const etaMin = d.etaSec >= 60 ? `~${Math.ceil(d.etaSec / 60)} នាទីទៀត` : `~${d.etaSec || 0}s ទៀត`;
+      const label = d.label || 'VoxCPM2-Khmer';
+      progTxt.textContent = `☁ ${label}: ${pct}% (${d.done}/${d.total} · ${etaMin})`;
+      switchBtn.textContent = '⚡ ប្តូរអ្នកនិទានទៅ Edge TTS';
+      switchBtn.disabled = false;
     }
   });
 
+  const refreshSidebarStatus = () => {
+    const cur = getActiveTtsProvider();
+    if (provSel.value !== cur) provSel.value = cur;
+    voxOpts.hidden = cur === 'edge';
+    if (cur === 'edge') {
+      statusPill.textContent = '⏳ Edge TTS: កំពុងពិនិត្យ...';
+      fetch('/api/edge-tts/status', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(st => {
+          if (getActiveTtsProvider() !== 'edge') return;
+          if (!st || st.edgeReady) {
+            statusPill.textContent = '✅ Edge TTS ទាំងអស់ (km-KH · លឿន & ឥតគិតថ្លៃ)';
+            statusPill.style.color = '#86efac';
+            statusPill.style.borderColor = 'rgba(16,185,129,.5)';
+          } else {
+            statusPill.textContent = '⚠ edge-tts មិនឃើញ (ប្រើ fallback បណ្តោះអាសន្ន)';
+            statusPill.style.color = '#fde68a';
+            statusPill.style.borderColor = 'rgba(245,158,11,.5)';
+          }
+        })
+        .catch(() => {
+          if (getActiveTtsProvider() !== 'edge') return;
+          statusPill.textContent = '✅ Edge TTS ទាំងអស់ (មិនចាំ Colab URL)';
+          statusPill.style.color = '#86efac';
+          statusPill.style.borderColor = 'rgba(16,185,129,.5)';
+        });
+    } else if (cur === 'hybrid') {
+      statusPill.textContent = '🎭 Hybrid: កំពុងពិនិត្យ VoxCPM-Khmer Free & Edge TTS...';
+      statusPill.style.color = '#fde68a';
+      statusPill.style.borderColor = 'rgba(245,158,11,.45)';
+      fetch('/api/voxcpm/status', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(st => {
+          if (getActiveTtsProvider() !== 'hybrid') return;
+          if (st?.online) {
+            statusPill.textContent = st.mode === 'hf-free'
+              ? '✅ Hybrid: និទាន VoxCPM Free (No Token) · តួ Edge'
+              : '✅ Hybrid: និទាន VoxCPM2 GPU · តួ Edge TTS';
+            statusPill.style.color = '#86efac';
+            statusPill.style.borderColor = 'rgba(16,185,129,.5)';
+          } else {
+            statusPill.textContent = '🎭 Hybrid: តួ Edge TTS · និទាន auto-fallback Edge';
+            statusPill.style.color = '#fde68a';
+            statusPill.style.borderColor = 'rgba(245,158,11,.5)';
+          }
+        })
+        .catch(() => {
+          if (getActiveTtsProvider() !== 'hybrid') return;
+          statusPill.textContent = '🎭 Hybrid: តួ Edge TTS · និទាន auto-fallback Edge';
+          statusPill.style.color = '#fde68a';
+          statusPill.style.borderColor = 'rgba(245,158,11,.5)';
+        });
+    } else {
+      statusPill.textContent = '☁ VoxCPM-Khmer: កំពុងពិនិត្យ (Free HF / Colab)...';
+      statusPill.style.color = '#fde68a';
+      statusPill.style.borderColor = 'rgba(245,158,11,.45)';
+      fetch('/api/voxcpm/status', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(st => {
+          if (getActiveTtsProvider() !== 'voxcpm' || !st) return;
+          statusPill.textContent = st.online
+            ? `✅ ${st.activeEndpoint?.name || 'VoxCPM-Khmer Ready'}`
+            : '⚠ VoxCPM-Khmer Free កំពុងរវល់ — ចុច ⚙️ ឬប្រើ Edge TTS';
+          statusPill.style.color = st.online ? '#86efac' : '#fde68a';
+          statusPill.style.borderColor = st.online ? 'rgba(16,185,129,.5)' : 'rgba(245,158,11,.5)';
+        })
+        .catch(() => {
+          if (getActiveTtsProvider() !== 'voxcpm') return;
+          statusPill.textContent = '⚠ VoxCPM-Khmer កំពុងរវល់ — ចុច ⚙️ ឬប្រើ Edge TTS';
+        });
+    }
+  };
+
+  onTtsProviderChange(refreshSidebarStatus);
   onStoryVoicePrefsChange(next => {
     if (tuneSel.value !== next.humanStyle) tuneSel.value = next.humanStyle;
     if (mastSel.value !== next.mastering) mastSel.value = next.mastering;
   });
 
-  box.append(statusPill, row, mastRow, progBox);
+  box.append(provRow, statusPill, voxOpts, progBox);
   narr.closest('label')?.after(box);
-
-  fetch('/api/voxcpm/status', { cache: 'no-store' })
-    .then(r => (r.ok ? r.json() : null))
-    .then(st => {
-      if (!st) return;
-      statusPill.textContent = st.online
-        ? `✅ ${st.activeEndpoint?.name || 'Cloud GPU Ready'}`
-        : `⚠ មិនទាន់ភ្ជាប់ Colab GPU — ចុច ⚙️ ដើម្បីដាក់ URL`;
-      statusPill.style.color = st.online ? '#86efac' : '#fde68a';
-      statusPill.style.borderColor = st.online ? 'rgba(16,185,129,.5)' : 'rgba(245,158,11,.5)';
-    })
-    .catch(() => {
-      statusPill.textContent = '⚠ ចុច ⚙️ ដើម្បីកំណត់ Cloud GPU Pool';
-    });
+  refreshSidebarStatus();
 }

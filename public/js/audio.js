@@ -2,15 +2,15 @@
 import { rng } from './story.js';
 import { INDOOR } from './places.js';
 import { detectBeatEmotion, applyVoiceEmotionDsp, emotionDuckFactor, injectEmotionAudio, funnySettings } from './funny-emotion-audio.js';
-import { getStoryVoicePrefs, geminiVoiceSpecFor } from './gemini-tts-studio.js';
+import { getStoryVoicePrefs, geminiVoiceSpecFor, getActiveTtsProvider } from './gemini-tts-studio.js';
 
 export const RATE = 48000;
 const { sin, PI, exp, max, min, abs, floor, sqrt, pow } = Math;
 const TAU = PI * 2;
 
 // ---------- Google Gemini AI Studio Realistic Human Voices ----------
-export function voiceFor(story, who, lang, narrator, emo = null) {
-  return geminiVoiceSpecFor(story, who, lang, narrator, funnySettings.emotionVoice ? emo : null);
+export function voiceFor(story, who, lang, narrator, emo = null, providerOverride = null) {
+  return geminiVoiceSpecFor(story, who, lang, narrator, funnySettings.emotionVoice ? emo : null, providerOverride);
 }
 
 // Studio broadcast voice polish: when server already mastered at 48 kHz (VoxCPM2), skip double-EQ!
@@ -295,27 +295,31 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
   const key = clipCacheKey(req, emoTag, look, provider);
   if (!forceFresh && clipCache.has(key)) return clipCache.get(key);
 
-  const steps = stepsOverride ?? (req.inferenceTimesteps || 12);
+  const effProvider = provider === 'voxcpm' || provider === 'edge' ? provider : (req.provider === 'voxcpm' ? 'voxcpm' : 'edge');
+  const isVox = effProvider === 'voxcpm';
+  const steps = stepsOverride ?? (req.inferenceTimesteps || (isVox ? 12 : 1));
   const res = await fetchVoxAudio({
     text: req.text,
     voice: req.voice,
     voiceId: req.voiceId || req.voice,
-    cloneMode: req.cloneMode || 'reference',
-    tune: req.tune || 'normal',
-    mastering: req.mastering || 'cinema',
-    emotionStyleMode: req.emotionStyleMode || 'strict',
-    useStyleTag: req.useStyleTag !== false,
-    cleanRefNoise: req.cleanRefNoise !== false,
+    cloneMode: isVox ? (req.cloneMode || 'reference') : undefined,
+    tune: isVox ? (req.tune || 'normal') : undefined,
+    mastering: isVox ? (req.mastering || 'cinema') : undefined,
+    emotionStyleMode: isVox ? (req.emotionStyleMode || 'strict') : undefined,
+    useStyleTag: isVox ? (req.useStyleTag !== false) : undefined,
+    cleanRefNoise: isVox ? (req.cleanRefNoise !== false) : undefined,
     isNarrator,
-    provider: 'voxcpm',
-    anchorKey: req.anchorKey || '',
-    personaPrompt: req.personaPrompt || req.voicePrompt || '',
+    provider: effProvider,
+    hybridFallback: isVox ? Boolean(req.hybridFallback) : false,
+    edgeFallbackVoice: isVox ? (req.edgeFallbackVoice || '') : '',
+    anchorKey: isVox ? (req.anchorKey || '') : '',
+    personaPrompt: isVox ? (req.personaPrompt || req.voicePrompt || '') : '',
     emotionStyle: isNarrator ? '' : (req.emotionStyle || req.stylePrompt || ''),
     stylePrompt: isNarrator ? '' : (req.emotionStyle || req.stylePrompt || ''),
     steps,
     cfgValue: Number(req.cfgValue) || 2.0,
     languageCode: req.languageCode || 'km-KH',
-    model: req.model || 'sumnim/VoxCPM2-Khmer',
+    model: isVox ? (req.model || 'sumnim/VoxCPM2-Khmer') : 'edge-tts',
     rateOffset: Number(req.rateOffset) || 0,
     pitchOffset: Number(req.pitchOffset) || 0,
     useCache: !forceFresh,
@@ -324,8 +328,8 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
   let engineUsed = String(res.engineUsed || '');
   let fallbackUsed = Boolean(res.fallbackUsed);
   let check = verifyClipCompleteness(a, req.text, RATE);
-  // Automatic integrity retry on stronger Flash model ONLY when using Gemini (never switch engines on Built-In/VoxCPM!)
-  if (!check.ok && !forceFresh && provider !== 'unlimited' && provider !== 'voxcpm' && /^gemini-tts/i.test(engineUsed)) {
+  // Automatic integrity retry on stronger Flash model ONLY when using Gemini (never switch engines on Edge/VoxCPM!)
+  if (!check.ok && !forceFresh && effProvider !== 'edge' && effProvider !== 'voxcpm' && /^gemini-tts/i.test(engineUsed)) {
     const retryRes = await fetchVoxAudio({
       text: req.text,
       voice: req.voice,
@@ -538,25 +542,57 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('kas:tts-provider-changed', invalidateTtsTransportCache);
 }
 async function detectTransportInfo(speedProfile) {
+  const active = getActiveTtsProvider();
   const now = Date.now();
-  if (now - transportProbe.ts < 6_000) return { ...transportProbe, concurrency: 2, isVoxCpm: true, isBuiltin: false, provider: 'voxcpm' };
+  if (now - transportProbe.ts < 6_000 && transportProbe.provider === active) return transportProbe;
+  if (active === 'hybrid') {
+    let voxOnline = false;
+    let voxConc = 2;
+    let edgeConc = max(4, min(10, Number(speedProfile?.maxParallelLocal) || 8));
+    await Promise.all([
+      fetch('/api/voxcpm/status', { signal: AbortSignal.timeout(3500) })
+        .then(r => (r.ok ? r.json() : null))
+        .then(st => { if (st?.online) { voxOnline = true; voxConc = Number(st.recommendedConcurrency) || 2; } })
+        .catch(() => {}),
+      fetch('/api/edge-tts/status', { signal: AbortSignal.timeout(3500) })
+        .then(r => (r.ok ? r.json() : null))
+        .then(st => { if (st?.recommendedConcurrency) edgeConc = Number(st.recommendedConcurrency) || edgeConc; })
+        .catch(() => {}),
+    ]);
+    transportProbe = { ts: now, concurrency: edgeConc, voxConcurrency: voxConc, voxOnline, isBuiltin: !voxOnline, isVoxCpm: false, isHybrid: true, provider: 'hybrid', keyCount: 0 };
+    return transportProbe;
+  }
+  if (active === 'voxcpm') {
+    try {
+      const r = await fetch('/api/voxcpm/status', { signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        const st = await r.json();
+        transportProbe = { ts: now, concurrency: Number(st.recommendedConcurrency) || 2, voxOnline: Boolean(st.online), isBuiltin: false, isVoxCpm: true, isHybrid: false, provider: 'voxcpm', keyCount: 0 };
+        return transportProbe;
+      }
+    } catch { /* fallback */ }
+    return { concurrency: 2, voxOnline: false, isBuiltin: false, isVoxCpm: true, isHybrid: false, provider: 'voxcpm', keyCount: 0 };
+  }
   try {
-    const r = await fetch('/api/voxcpm/status', { signal: AbortSignal.timeout(4000) });
+    const r = await fetch('/api/edge-tts/status', { signal: AbortSignal.timeout(4000) });
     if (r.ok) {
       const st = await r.json();
-      transportProbe = { ts: now, concurrency: Number(st.recommendedConcurrency) || 2, isBuiltin: false, isVoxCpm: true, provider: 'voxcpm', keyCount: 0 };
+      transportProbe = { ts: now, concurrency: Number(st.recommendedConcurrency) || 8, voxOnline: false, isBuiltin: true, isVoxCpm: false, isHybrid: false, provider: 'edge', keyCount: 0 };
       return transportProbe;
     }
   } catch { /* fallback */ }
-  return { concurrency: 2, isBuiltin: false, isVoxCpm: true, provider: 'voxcpm', keyCount: 0 };
+  return { concurrency: max(4, min(10, Number(speedProfile?.maxParallelLocal) || 8)), voxOnline: false, isBuiltin: true, isVoxCpm: false, isHybrid: false, provider: 'edge', keyCount: 0 };
 }
 
 export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
   const clips = new Map();
   const prefs = getStoryVoicePrefs();
-  const profile = prefs.speedProfile || { steps: 5, batchMaxBeats: 20, batchMaxChars: 1400, groupByEmotion: false, maxParallelCloud: 4, maxParallelLocal: 4 };
+  const profile = prefs.speedProfile || { steps: 5, batchMaxBeats: 20, batchMaxChars: 1400, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 8 };
 
   const transport = await detectTransportInfo(profile);
+  const mode = getActiveTtsProvider(); // 'hybrid' | 'edge' | 'voxcpm'
+  // In Hybrid mode, if Colab GPU is currently offline, route Narrator cleanly to Edge TTS right away (zero doomed timeouts!).
+  const effectiveMode = (mode === 'hybrid' && !transport.voxOnline) ? 'edge' : mode;
   const allJobs = [];
   for (const s of story.scenes) {
     for (const b of s.beats) {
@@ -566,17 +602,19 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
       const emo = isNarrator ? null : detectBeatEmotion(b, s);
       const emoTag = !isNarrator && funnySettings.emotionVoice ? (emo || '') : '';
       const look = story.cast[b.who]?.look || null;
-      const spec = voiceFor(story, b.who, say, narrator, emo);
+      const spec = voiceFor(story, b.who, say, narrator, emo, effectiveMode);
       const tune = readBeatTune(b.id);
       const req = { text: b[say], ...spec, isNarrator, rateOffset: tune.rateOffset, pitchOffset: tune.pitchOffset };
       allJobs.push({ b, s, say, emo, emoTag, look, isNarrator, req });
     }
   }
 
-  // Pure VoxCPM2-Khmer Cloud GPU Pool for 100% of beats (1 beat = 1 clean voice-locked WAV)
-  let isVoxCpm = true;
-  let builtinActive = false;
-  let storyProvider = 'voxcpm';
+  let isHybrid = effectiveMode === 'hybrid';
+  let hasVoxJobs = allJobs.some(j => j.req.provider === 'voxcpm');
+  let isVoxCpm = effectiveMode === 'voxcpm' || (isHybrid && hasVoxJobs);
+  let builtinActive = !isVoxCpm;
+  let storyProvider = effectiveMode;
+  const voxLabel = isHybrid ? 'អ្នកនិទាន VoxCPM2' : 'VoxCPM2-Khmer';
 
   const emitVoxProgress = (active, curDone, totalN, startedAtMs, completedCold) => {
     if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
@@ -584,21 +622,22 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
     const avgSec = completedCold > 0 ? (elapsedSec / completedCold) : 12;
     const remaining = Math.max(0, totalN - curDone);
     window.dispatchEvent(new CustomEvent('kas:voxcpm-progress', {
-      detail: { active, done: curDone, total: totalN, avgSec: Number(avgSec.toFixed(1)), etaSec: Math.round(remaining * avgSec) },
+      detail: { active, done: curDone, total: totalN, avgSec: Number(avgSec.toFixed(1)), etaSec: Math.round(remaining * avgSec), label: voxLabel },
     }));
   };
   let voxStartedAt = Date.now();
   let voxColdDone = 0;
+  let voxTotalCount = allJobs.filter(j => j.req.provider === 'voxcpm').length;
   let voxSwitchedToEdge = false;
 
   for (const job of allJobs) {
-    job.cacheKey = clipCacheKey(job.req, job.emoTag, job.look, storyProvider);
+    job.cacheKey = clipCacheKey(job.req, job.emoTag, job.look, job.req.provider || 'edge');
   }
 
   const total = allJobs.length;
   let done = 0;
   const uncached = [];
-  // 0ms instant hit for in-memory cached beats (strictly matching locked storyProvider!)
+  // 0ms instant hit for in-memory cached beats (strictly matching per-job provider!)
   for (const job of allJobs) {
     if (clipCache.has(job.cacheKey)) {
       clips.set(job.b.id, clipCache.get(job.cacheKey));
@@ -609,15 +648,41 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
   }
   if (!uncached.length || cancelled()) return { clips, failed: [] };
 
-  // Single-roundtrip server disk/RAM cache pre-check using the exact locked storyProvider!
+  // Parallel server disk/RAM cache pre-check split cleanly by per-job provider (Edge + VoxCPM2)!
   const serverHits = new Set();
-  if (uncached.length > 1) {
-    try {
-      const r = await fetch('/api/voxcpm/cache-batch', {
+  const edgeUncached = uncached.map((j, idx) => ({ j, idx })).filter(x => x.j.req.provider !== 'voxcpm');
+  const voxUncached = uncached.map((j, idx) => ({ j, idx })).filter(x => x.j.req.provider === 'voxcpm');
+  const precheckTasks = [];
+  if (edgeUncached.length > 0) {
+    precheckTasks.push(
+      fetch('/api/edge-tts/cache-batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items: uncached.map(j => ({
+          items: edgeUncached.map(({ j }) => ({
+            text: j.req.text,
+            voice: j.req.voice,
+            isNarrator: j.isNarrator,
+            stylePrompt: j.isNarrator ? '' : (j.req.stylePrompt || ''),
+            rateOffset: Number(j.req.rateOffset) || 0,
+            pitchOffset: Number(j.req.pitchOffset) || 0,
+            languageCode: j.req.languageCode || 'km-KH',
+          })),
+        }),
+        signal: AbortSignal.timeout(3000),
+      })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => { for (const h of data?.hits || []) if (edgeUncached[h]) serverHits.add(edgeUncached[h].idx); })
+        .catch(() => {})
+    );
+  }
+  if (voxUncached.length > 0) {
+    precheckTasks.push(
+      fetch('/api/voxcpm/cache-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: voxUncached.map(({ j }) => ({
             text: j.req.text,
             voiceId: j.req.voiceId || j.req.voice,
             anchorKey: j.req.anchorKey || '',
@@ -636,23 +701,23 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
           })),
         }),
         signal: AbortSignal.timeout(3000),
-      });
-      if (r.ok) {
-        const data = await r.json();
-        for (const i of data?.hits || []) serverHits.add(i);
-      }
-    } catch { /* fallback to normal flow */ }
+      })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => { for (const h of data?.hits || []) if (voxUncached[h]) serverHits.add(voxUncached[h].idx); })
+        .catch(() => {})
+    );
   }
+  if (precheckTasks.length) await Promise.all(precheckTasks);
 
   const coldJobs = [];
   const warmJobs = [];
   uncached.forEach((j, idx) => (serverHits.has(idx) ? warmJobs : coldJobs).push(j));
 
-  const concurrency = max(1, min(2, transport.concurrency || 2));
-  // Built-In Unlimited TTS & VoxCPM-Khmer ALWAYS run 1 beat = 1 pure audio file (ZERO word drops, ZERO cross-scene bleed!).
-  // Gemini AI Studio batches strictly within the SAME scene (max 5 beats / 380 chars) with tight acoustic verification.
-  const effectiveMaxBeats = (builtinActive || isVoxCpm) ? 1 : max(1, min(5, Number(profile.batchMaxBeats) || 5));
-  const effectiveMaxChars = (builtinActive || isVoxCpm) ? 9999 : max(120, min(380, Number(profile.batchMaxChars) || 380));
+  const edgeConcurrency = max(2, min(10, transport.concurrency || 8));
+  const voxConcurrency = max(1, min(2, transport.voxConcurrency || 2));
+  // Edge TTS & VoxCPM2-Khmer ALWAYS run 1 beat = 1 pure audio file (ZERO word drops, ZERO cross-scene bleed!).
+  const effectiveMaxBeats = 1;
+  const effectiveMaxChars = 9999;
   const halfFallback = [];
   const individualFallback = [];
   const failed = [];
@@ -666,7 +731,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
       while (wi < warmJobs.length && !cancelled()) {
         const it = warmJobs[wi++];
         try {
-          clips.set(it.b.id, await loadClip(it.req, it.emo, it.look, { cancelled, provider: storyProvider }));
+          clips.set(it.b.id, await loadClip(it.req, it.emo, it.look, { cancelled, provider: it.req.provider || 'edge' }));
           onProgress(++done / total, done, total);
         } catch {
           coldJobs.push(it);
@@ -676,6 +741,11 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
     await Promise.all(Array.from({ length: min(12, warmJobs.length) }, warmWorker));
   }
   if (!coldJobs.length || cancelled()) return { clips, failed: [] };
+
+  voxTotalCount = coldJobs.filter(j => j.req.provider === 'voxcpm').length;
+  hasVoxJobs = voxTotalCount > 0;
+  isVoxCpm = effectiveMode === 'voxcpm' || (isHybrid && hasVoxJobs);
+  builtinActive = !isVoxCpm;
 
   // Group cold beats strictly within the SAME SCENE + speaker + language + voice identity.
   // Never batch lines across different scenes — eliminates cross-scene stolen words 100%!
@@ -757,7 +827,32 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
   }
 
   const switchToConsistentUnlimited = () => {
-    // Removed Edge TTS / Gemini TTS fallback — studio runs strictly on VoxCPM2-Khmer Cloud GPU Pool.
+    if (storyProvider === 'edge' && builtinActive) return;
+    storyProvider = 'edge';
+    isVoxCpm = false;
+    builtinActive = true;
+    invalidateTtsTransportCache();
+    // Re-spec every remaining job for Edge TTS and unlock any pending VoxCPM role-anchor waits immediately!
+    const rewriteJob = job => {
+      if (!job || clips.has(job.b.id)) return;
+      const spec = voiceFor(story, job.b.who, job.say, narrator, job.emo, 'edge');
+      const tune = readBeatTune(job.b.id);
+      job.req = { text: job.b[job.say], ...spec, isNarrator: job.isNarrator, rateOffset: tune.rateOffset, pitchOffset: tune.pitchOffset };
+      job.cacheKey = clipCacheKey(job.req, job.emoTag, job.look, 'edge');
+    };
+    for (const batch of readyBatches) {
+      batch._unlockAnchor = '';
+      for (const job of batch) rewriteJob(job);
+    }
+    for (const batches of anchorGroups.values()) {
+      for (const batch of batches) {
+        batch._unlockAnchor = '';
+        for (const job of batch) rewriteJob(job);
+        readyBatches.push(batch);
+      }
+    }
+    anchorGroups.clear();
+    wake();
   };
 
   const onSwitchToEdge = () => {
@@ -768,23 +863,21 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
   if (isVoxCpm && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('kas:voxcpm-switch-edge', onSwitchToEdge, { once: true });
     voxStartedAt = Date.now();
-    emitVoxProgress(true, done, total, voxStartedAt, 0);
+    emitVoxProgress(true, 0, voxTotalCount, voxStartedAt, 0);
   }
 
   const runBatch = async batch => {
     if (cancelled() || quotaExhausted) return;
     if (batch.length === 1) {
       const it = batch[0];
+      const itemProvider = it.req.provider === 'voxcpm' ? 'voxcpm' : 'edge';
       try {
-        const clip = await loadClip(it.req, it.emo, it.look, { cancelled, provider: storyProvider });
-        if (storyProvider === 'auto' && /^builtin-/i.test(String(clip?.engineUsed || ''))) {
-          switchToConsistentUnlimited();
-        }
+        const clip = await loadClip(it.req, it.emo, it.look, { cancelled, provider: itemProvider });
         clips.set(it.b.id, clip);
         onProgress(min(1, ++done / total), min(done, total), total);
-        if (isVoxCpm && !voxSwitchedToEdge) {
+        if (itemProvider === 'voxcpm' && !voxSwitchedToEdge) {
           voxColdDone++;
-          emitVoxProgress(true, min(done, total), total, voxStartedAt, voxColdDone);
+          emitVoxProgress(true, min(voxColdDone, voxTotalCount), max(1, voxTotalCount), voxStartedAt, voxColdDone);
         }
       } catch (e) {
         if (e?.message === 'cancelled') return;
@@ -867,44 +960,59 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
     }
   };
 
-  // Dynamic per-character streaming pool: as soon as Character A's anchor finishes,
-  // Character A's remaining batches unlock immediately without waiting for Character B!
+  // Dual-lane streaming pool: Edge TTS character beats finish immediately in parallel (8x)
+  // while VoxCPM2-Khmer narrator beats lock & synthesize on their own lane (2x)!
   const waiters = [];
   const wake = () => { while (waiters.length) waiters.shift()(); };
   let activeCount = 0;
 
-  const streamPool = async workers => {
-    const worker = async () => {
-      while (!cancelled()) {
-        const item = readyBatches.shift();
-        if (!item) {
-          if (activeCount === 0 && anchorGroups.size === 0) break;
-          await new Promise(r => waiters.push(r));
-          continue;
-        }
-        activeCount++;
-        try {
-          await runBatch(item);
-        } finally {
-          if (item._unlockAnchor && anchorGroups.has(item._unlockAnchor)) {
-            const unlocked = anchorGroups.get(item._unlockAnchor);
-            anchorGroups.delete(item._unlockAnchor);
-            readyBatches.push(...unlocked);
-          }
-          activeCount--;
-          wake();
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: max(1, workers) }, worker));
+  const pickNextForLane = lane => {
+    const anyLane = lane === 'vox' && voxSwitchedToEdge;
+    const idx = readyBatches.findIndex(b => (anyLane || (lane === 'vox' ? b[0]?.req?.provider === 'voxcpm' : b[0]?.req?.provider !== 'voxcpm')));
+    if (idx < 0) return null;
+    return readyBatches.splice(idx, 1)[0];
   };
 
-  await streamPool(concurrency);
+  const laneWorker = async lane => {
+    while (!cancelled()) {
+      const item = pickNextForLane(lane);
+      if (!item) {
+        if (activeCount === 0 && anchorGroups.size === 0 && readyBatches.length === 0) break;
+        const anyLane = lane === 'vox' && voxSwitchedToEdge;
+        const stillAnyForLane = readyBatches.some(b => (anyLane || (lane === 'vox' ? b[0]?.req?.provider === 'voxcpm' : b[0]?.req?.provider !== 'voxcpm')))
+          || [...anchorGroups.values()].flat().some(b => (anyLane || (lane === 'vox' ? b[0]?.req?.provider === 'voxcpm' : b[0]?.req?.provider !== 'voxcpm')));
+        if (!stillAnyForLane && activeCount === 0) break;
+        await new Promise(r => waiters.push(r));
+        continue;
+      }
+      activeCount++;
+      try {
+        await runBatch(item);
+      } finally {
+        if (item._unlockAnchor && anchorGroups.has(item._unlockAnchor)) {
+          const unlocked = anchorGroups.get(item._unlockAnchor);
+          anchorGroups.delete(item._unlockAnchor);
+          readyBatches.push(...unlocked);
+        }
+        activeCount--;
+        wake();
+      }
+    }
+  };
+
+  const laneTasks = [];
+  if (coldJobs.some(j => j.req.provider !== 'voxcpm')) {
+    laneTasks.push(...Array.from({ length: edgeConcurrency }, () => laneWorker('edge')));
+  }
+  if (coldJobs.some(j => j.req.provider === 'voxcpm')) {
+    laneTasks.push(...Array.from({ length: voxConcurrency }, () => laneWorker('vox')));
+  }
+  await Promise.all(laneTasks);
   if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
     window.removeEventListener('kas:voxcpm-switch-edge', onSwitchToEdge);
   }
   if (isVoxCpm || voxSwitchedToEdge) {
-    emitVoxProgress(false, min(done, total), total, voxStartedAt, voxColdDone);
+    emitVoxProgress(false, min(voxColdDone, voxTotalCount), max(1, voxTotalCount), voxStartedAt, voxColdDone);
   }
 
   const runPool = async (queue, workers) => {
@@ -920,18 +1028,18 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
 
   // Smart half-split retry queue runs before falling back to single-beat calls
   if (halfFallback.length && !cancelled() && !quotaExhausted) {
-    await runPool(halfFallback, concurrency);
+    await runPool(halfFallback, edgeConcurrency);
   }
 
   // Any remaining beat that failed strict acoustic completeness verification runs individually
   if (individualFallback.length && !cancelled() && !quotaExhausted) {
-    await runPool(individualFallback.map(it => [it]), concurrency);
+    await runPool(individualFallback.map(it => [it]), edgeConcurrency);
   }
 
   // Retry transient failures (up to 2 gentle rounds — NEVER spam on daily 429 quota!)
   for (let round = 0; round < 2 && failed.length && failed.length < total && !cancelled() && !quotaExhausted; round++) {
     const retry = failed.splice(0).map(it => [it]);
-    await runPool(retry, max(1, min(2, concurrency)));
+    await runPool(retry, max(1, min(2, edgeConcurrency)));
   }
 
   // Also include any unstarted batches when daily quota exhausted so UI count is 100% honest

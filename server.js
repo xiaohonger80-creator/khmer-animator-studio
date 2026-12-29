@@ -9,8 +9,9 @@ import { spawn } from 'node:child_process';
 import { clearJob, jobState, models, startJob } from './lib/local-ai.js';
 import { exportDir, folderState, freeFile, lastExportDir, pickFolder, profileFromReq, rememberLastExport, resetFolder, resolveExportFormat } from './lib/folder.js';
 import { handleAiAssets } from './lib/ai-draw.js';
+import { handleEdgeTts, isVoxCpmRequest, speakEdgeTts, tryReadEdgeTtsCache } from './lib/edge-tts-service.js';
 import { handleVoxCpmTts, pruneTtsCache, speakVoxCpm, tryReadVoxCpmCache } from './lib/voxcpm-tts.js';
-import { applySecurityHeaders, checkRateLimit, healthPayload, isHostAllowed, requestOriginAllowed, storyGate, tryServeCached, tuneHttpServer, voxcpmGate } from './lib/perf-scale.js';
+import { applySecurityHeaders, checkRateLimit, healthPayload, isHostAllowed, requestOriginAllowed, storyGate, tryServeCached, ttsGate, tuneHttpServer, voxcpmGate } from './lib/perf-scale.js';
 import { handleSeriesLocks } from './lib/series-lock-store.js';
 import { backupDatabaseSnapshot, dbGetKv, deleteExportRecord, getExportRecord, getLatestExportRecord, listExports, migrateLegacyJsonOnce, pruneOldExports, putExportRecord } from './lib/shared-db.js';
 import { getObject, isRemoteObjectStoreEnabled, publicUrlFor } from './lib/object-store.js';
@@ -92,6 +93,7 @@ const server = http.createServer(async (req, res) => {
       if (await handleStudioProApi(req, res, p, url)) return true;
       if (await handleSeriesLocks(req, res, p)) return true;
       if (await handleAiAssets(req, res, p)) return true;
+      if (await handleEdgeTts(req, res, p)) return true;
       if (await handleVoxCpmTts(req, res, p)) return true;
       if (await handleDesktopToolsApi(req, res, p, url, { redactDevLinks: shouldRedactDeveloperLinks(req) })) return true;
       if (await handleExportStream(req, res, p, url, { ownerKey })) return true;
@@ -103,63 +105,106 @@ const server = http.createServer(async (req, res) => {
       if (!checkRateLimit(req, 'tts', { max: 120 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
       try {
         const payload = await body(req, 26_000_000);
+        const useVox = isVoxCpmRequest(payload);
         // Fast path: serve cached audio immediately in <3ms without touching the job queue!
         if (payload.useCache !== false && payload.use_cache !== false) {
-          const cached = await runWithRequestCtx(reqCtx, () => tryReadVoxCpmCache(payload));
+          const cached = await runWithRequestCtx(reqCtx, () => (useVox ? tryReadVoxCpmCache(payload) : tryReadEdgeTtsCache(payload)));
           if (cached) {
             res.writeHead(200, {
               'Content-Type': cached.contentType,
               'X-TTS-Engine': cached.engineUsed,
+              'X-TTS-Provider': useVox ? 'voxcpm' : 'edge',
               ...(cached.cacheKey ? { 'X-TTS-Cache-Hash': cached.cacheKey } : {}),
             });
             return res.end(cached.buffer);
           }
         }
         // Cache miss: return 202 immediately so Chrome's HTTP/1.1 6-socket pool is NEVER blocked!
-        const job = enqueueJob('tts_voxcpm', payload, { maxAttempts: 1, ownerKey });
+        // Slow VoxCPM2-Khmer uses dedicated `tts_voxcpm` lane; fast Edge TTS uses `tts` lane!
+        const job = enqueueJob(useVox ? 'tts_voxcpm' : 'tts', payload, { maxAttempts: 1, ownerKey });
         const hb = Number(dbGetKv('job_worker_heartbeat') || 0);
         if (Date.now() - hb > 15_000) {
           // Standalone `node server.js` fallback (no dedicated worker-jobs.js running): execute in background.
+          const gate = useVox ? voxcpmGate : ttsGate;
           setImmediate(async () => {
             try {
-              const out = await voxcpmGate.run(() => runWithRequestCtx(reqCtx, () => speakVoxCpm(payload)));
+              let out;
+              let actualProvider = useVox ? 'voxcpm' : 'edge';
+              if (useVox) {
+                try {
+                  out = await gate.run(() => runWithRequestCtx(reqCtx, () => speakVoxCpm(payload)));
+                } catch (voxErr) {
+                  if (!payload.hybridFallback) throw voxErr;
+                  console.warn('[hybrid-tts:async] VoxCPM2 narrator offline, falling back to Edge TTS:', voxErr.message || voxErr);
+                  const fbPayload = { ...payload, provider: 'edge', voice: payload.edgeFallbackVoice || 'Aoede', hybridFallback: false };
+                  const fbOut = await ttsGate.run(() => runWithRequestCtx(reqCtx, () => speakEdgeTts(fbPayload)));
+                  out = { ...fbOut, cacheKey: null, cacheable: false, fallbackUsed: true };
+                  actualProvider = 'edge';
+                }
+              } else {
+                out = await gate.run(() => runWithRequestCtx(reqCtx, () => speakEdgeTts(payload)));
+              }
+              const usedVox = actualProvider === 'voxcpm';
               completeJob(job.id, {
                 cacheKey: out.cacheKey || null,
                 engineUsed: out.engineUsed,
                 contentType: out.contentType,
-                ext: out.ext || 'wav',
+                ext: out.ext || (usedVox ? 'wav' : 'mp3'),
                 size: out.buffer?.length || 0,
-                audioUrl: out.cacheKey ? `/api/voxcpm/cached/${out.cacheKey}` : null,
-                endpointName: out.endpointName || '',
-                lineTunes: out.lineTunes || [],
-                failoverFrom: out.failoverFrom || [],
+                audioUrl: out.cacheKey ? `${usedVox ? '/api/voxcpm/cached' : '/api/edge-tts/cached'}/${out.cacheKey}` : null,
+                provider: actualProvider,
+                ...(out.fallbackUsed ? { fallbackUsed: true } : {}),
+                ...(usedVox ? {
+                  endpointName: out.endpointName || '',
+                  lineTunes: out.lineTunes || [],
+                  failoverFrom: out.failoverFrom || [],
+                } : {}),
               });
             } catch (err) {
-              failJob(job.id, err.message || 'VoxCPM2-Khmer TTS failed', false);
+              failJob(job.id, err.message || (useVox ? 'VoxCPM2-Khmer TTS failed' : 'Edge TTS failed'), false);
             }
           });
         }
-        return json(res, 202, { ok: true, jobId: job.id, status: job.status, queue: 'voxcpm' });
+        return json(res, 202, { ok: true, jobId: job.id, status: job.status, queue: useVox ? 'voxcpm' : 'tts', provider: useVox ? 'voxcpm' : 'edge' });
       } catch (e) {
-        console.error('[voxcpm-tts:async]', e.message || e);
-        return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់ VoxCPM2-Khmer Cloud GPU មិនបាន' });
+        console.error('[tts:async]', e.message || e);
+        return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់សេវាសម្លេងមិនបាន' });
       }
     }
     if (req.method === 'POST' && p === '/api/tts') {
       if (!checkRateLimit(req, 'tts', { max: 90 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
       try {
         const payload = await body(req, 26_000_000);
-        const out = await voxcpmGate.run(() => runWithRequestCtx(reqCtx, () => speakVoxCpm(payload)));
+        const useVox = isVoxCpmRequest(payload);
+        let out;
+        let actualProvider = useVox ? 'voxcpm' : 'edge';
+        if (useVox) {
+          try {
+            out = await voxcpmGate.run(() => runWithRequestCtx(reqCtx, () => speakVoxCpm(payload)));
+          } catch (voxErr) {
+            if (!payload.hybridFallback) throw voxErr;
+            console.warn('[hybrid-tts] VoxCPM2 narrator offline, falling back to Edge TTS:', voxErr.message || voxErr);
+            const fbPayload = { ...payload, provider: 'edge', voice: payload.edgeFallbackVoice || 'Aoede', hybridFallback: false };
+            const fbOut = await ttsGate.run(() => runWithRequestCtx(reqCtx, () => speakEdgeTts(fbPayload)));
+            out = { ...fbOut, cacheKey: null, cacheable: false, fallbackUsed: true };
+            actualProvider = 'edge';
+          }
+        } else {
+          out = await ttsGate.run(() => runWithRequestCtx(reqCtx, () => speakEdgeTts(payload)));
+        }
+        const usedVox = actualProvider === 'voxcpm';
         res.writeHead(200, {
           'Content-Type': out.contentType,
           'X-TTS-Engine': out.engineUsed,
-          'X-Voice-Anchored': '1',
+          'X-TTS-Provider': actualProvider,
+          'X-Voice-Anchored': usedVox ? '1' : '0',
+          ...(out.fallbackUsed ? { 'X-TTS-Fallback': '1' } : {}),
           ...(out.endpointName ? { 'X-VoxCPM-Endpoint': encodeURIComponent(out.endpointName) } : {}),
           ...(out.cacheKey ? { 'X-TTS-Cache-Hash': out.cacheKey } : {}),
         });
         return res.end(out.buffer);
       }
-      catch (e) { console.error('[voxcpm-tts]', e.message || e); return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់ VoxCPM2-Khmer Cloud GPU មិនបាន' }); }
+      catch (e) { console.error('[tts]', e.message || e); return json(res, e.statusCode || 502, { error: e.message || 'ភ្ជាប់សេវាសម្លេងមិនបាន' }); }
     }
     if (p === '/api/local-story') {
       if (req.method === 'GET') return json(res, 200, { job: jobState() });

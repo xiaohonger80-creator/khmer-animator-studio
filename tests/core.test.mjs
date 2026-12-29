@@ -527,7 +527,11 @@ test('desktop-tools-api exposes disk-free, zero-secret diagnostics, backup expor
 
       const diag = await reqJson('GET', '/api/system/diagnostics');
       assert.equal(diag.status, 200);
-      assert.equal(diag.body.ttsProvider, 'voxcpm2-khmer-cloud');
+      assert.equal(diag.body.ttsProvider, 'hybrid');
+      assert.equal(diag.body.defaultNarratorEngine, 'voxcpm2-khmer-cloud');
+      assert.equal(diag.body.defaultCastEngine, 'edge-tts');
+      assert.equal(diag.body.voxcpmAvailable, true);
+      assert.ok(['embedded', 'ok', 'missing'].includes(diag.body.edgeTts));
       assert.equal(diag.raw.includes(secretGem), false);
       assert.equal(diag.raw.includes(secretHf), false);
       assert.equal(diag.raw.includes('github.com'), false);
@@ -554,11 +558,14 @@ test('desktop-tools-api exposes disk-free, zero-secret diagnostics, backup expor
       assert.equal(ann.status, 200);
       assert.deepEqual(ann.body, { ok: true, items: [] });
 
-      // Verify legacy edge-tts/python fields are removed in VoxCPM2-only diagnostics
+      // Verify Hybrid default diagnostics report embedded when KAS_EDGE_TTS_EMBEDDED=1
+      process.env.KAS_EDGE_TTS_EMBEDDED = '1';
       const diagClean = await reqJson('GET', '/api/system/diagnostics');
-      assert.equal(diagClean.body.ttsProvider, 'voxcpm2-khmer-cloud');
-      assert.equal(diagClean.body.edgeTts, undefined);
-      assert.equal(diagClean.body.python, undefined);
+      assert.equal(diagClean.body.ttsProvider, 'hybrid');
+      assert.equal(diagClean.body.defaultNarratorEngine, 'voxcpm2-khmer-cloud');
+      assert.equal(diagClean.body.defaultCastEngine, 'edge-tts');
+      assert.equal(diagClean.body.voxcpmAvailable, true);
+      assert.equal(diagClean.body.edgeTts, 'embedded');
 
       // Rollback status + request marker
       assert.equal((await reqJson('GET', '/api/system/rollback-status')).body.available, false);
@@ -860,8 +867,20 @@ test('VoxCPM2 cross-beat role locking, 20-emotion prompts, persona separation, a
   assert.equal(classifyRolePersona(story, 'x', 'f').id, 'elder_f');
 
   setStoryVoicePrefs({ roleRefs: { n: 'my_narr_prof', h: '', f: '', e: '', x: '' }, singleVoiceAllRoles: false });
-  const nSpec = geminiVoiceSpecFor(story, 'n', 'km', 'm', 'angry');
-  const hSpec = geminiVoiceSpecFor(story, 'h', 'km', 'm', 'scared');
+  // Default Hybrid mode: Narrator -> VoxCPM2 (with Edge fallback), Characters -> Edge TTS!
+  const hybN = geminiVoiceSpecFor(story, 'n', 'km', 'm', 'angry');
+  const hybH = geminiVoiceSpecFor(story, 'h', 'km', 'm', 'scared');
+  assert.equal(hybN.provider, 'voxcpm');
+  assert.equal(hybN.hybridFallback, true);
+  assert.equal(hybN.edgeFallbackVoice, 'Charon');
+  assert.equal(hybH.provider, 'edge');
+  assert.equal(hybH.voiceId, 'Puck');
+  // Explicit Edge-only mode locks narrator to Charon/Aoede
+  assert.equal(geminiVoiceSpecFor(story, 'n', 'km', 'm', 'angry', 'edge').provider, 'edge');
+  assert.equal(geminiVoiceSpecFor(story, 'n', 'km', 'm', 'angry', 'edge').voiceId, 'Charon');
+  // Explicit VoxCPM2 selection preserves strict role-anchor & custom narrator profile
+  const nSpec = geminiVoiceSpecFor(story, 'n', 'km', 'm', 'angry', 'voxcpm');
+  const hSpec = geminiVoiceSpecFor(story, 'h', 'km', 'm', 'scared', 'voxcpm');
   assert.equal(nSpec.voiceId, 'my_narr_prof');
   assert.equal(nSpec.stylePrompt, ''); // narrator ignores per-beat random emotion
   assert.equal(hSpec.voiceId, '__design__'); // hero never inherits narrator profile when singleVoiceAllRoles=false
@@ -1119,4 +1138,75 @@ test('export-stream writes chunks at arbitrary byte offsets, finalizes cleanly, 
     if (prevDb === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prevDb;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('Edge TTS is the default provider, keeps VoxCPM2 selectable, and strips emotion tags cleanly', async () => {
+  const edge = await import('../lib/edge-tts-service.js');
+  const vox = await import('../lib/voxcpm-tts.js');
+
+  assert.equal(edge.isVoxCpmRequest({}), false);
+  assert.equal(edge.isVoxCpmRequest({ provider: 'edge' }), false);
+  assert.equal(edge.isVoxCpmRequest({ provider: 'voxcpm' }), true);
+  assert.equal(vox.isVoxCpmProviderSelected({}), false);
+  assert.equal(vox.isVoxCpmProviderSelected({ provider: 'voxcpm' }), true);
+
+  const nar = edge.stripEmotionTagsAndExtractProsody('[excited] សួស្តីកម្ពុជា!', '', 'Aoede', null, true);
+  assert.equal(nar.voice, 'km-KH-SreymomNeural');
+  assert.equal(nar.text.includes('excited'), false);
+
+  const boy = edge.stripEmotionTagsAndExtractProsody('[angry] ឈប់ភ្លាម!', '', 'Achird', null, false);
+  assert.equal(boy.voice, 'km-KH-PisethNeural');
+  assert.equal(boy.text.includes('angry'), false);
+
+  const k1 = edge.computeEdgeCacheKey({ text: 'សួស្តី', voice: 'Aoede', isNarrator: true });
+  const k2 = edge.computeEdgeCacheKey({ text: 'សួស្តី', voice: 'Charon', isNarrator: true });
+  assert.notEqual(k1, k2);
+
+  // Check /api/edge-tts/status and /api/edge-tts/cache-batch
+  const srv = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (await edge.handleEdgeTts(req, res, url.pathname)) return;
+    res.writeHead(404); res.end('{}');
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  try {
+    const st = await (await fetch(`http://127.0.0.1:${port}/api/edge-tts/status`)).json();
+    assert.equal(st.ok, true);
+    assert.equal(st.provider, 'edge');
+    assert.equal(st.engine, 'edge-tts');
+
+    const batch = await (await fetch(`http://127.0.0.1:${port}/api/edge-tts/cache-batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [{ text: '__never_cached_xyz__', voice: 'Aoede', isNarrator: true }] }),
+    })).json();
+    assert.deepEqual(batch.hits, []);
+  } finally {
+    srv.close();
+    edge.shutdownEdgeDaemon();
+  }
+});
+
+test('voxcpm-hf-free parses Gradio SSE, enforces *.hf.space allowlist, and maps voices without tokens', async () => {
+  const hf = await import('../lib/voxcpm-hf-free.js');
+  assert.equal(hf.isAllowedHfUrl('https://muyleanging-voxpocket-v6-demo.hf.space/gradio_api/file=/tmp/a.wav'), true);
+  assert.equal(hf.isAllowedHfUrl('http://muyleanging-voxpocket-v6-demo.hf.space/a.wav'), false);
+  assert.equal(hf.isAllowedHfUrl('https://evil.example.com/a.wav'), false);
+
+  assert.equal(hf.resolveVoxCpmVoiceDesc('clear warm calm adult Cambodian female narrator storyteller voice', true), hf.VOXCPM_VOICE_DESCS.adult_f);
+  assert.equal(hf.resolveVoxCpmVoiceDesc('Charon', true), hf.VOXCPM_VOICE_DESCS.adult_m);
+  assert.equal(hf.resolveVoxCpmVoiceDesc('Leda', false), hf.VOXCPM_VOICE_DESCS.young_f);
+  assert.equal(hf.resolveVoxCpmVoiceDesc('Algenib', false), hf.VOXCPM_VOICE_DESCS.elder_m);
+
+  assert.equal(hf.deterministicSeed('narr_story_1'), hf.deterministicSeed('narr_story_1'));
+  assert.notEqual(hf.deterministicSeed('narr_story_1'), hf.deterministicSeed('narr_story_2'));
+
+  const ok = hf.parseGradioSse('event: heartbeat\ndata: null\n\nevent: complete\ndata: [{"url":"https://muyleanging-voxpocket-v6-demo.hf.space/gradio_api/file=/tmp/ok.wav"},"Done: 2.1s"]\n\n');
+  assert.equal(ok.ok, true);
+  assert.ok(ok.audioUrl.endsWith('/tmp/ok.wav'));
+
+  const err = hf.parseGradioSse('event: error\ndata: {"message":"ZeroGPU quota exceeded"}\n\n');
+  assert.equal(err.ok, false);
+  assert.ok(/quota/i.test(err.error));
 });

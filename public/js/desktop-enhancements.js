@@ -319,8 +319,8 @@ function ensureToolsDialog(studioHooks) {
       const text = [
         `Khmer Animator AI Studio v${d.version} (${d.mode})`,
         `OS: ${d.os} (${d.arch}) | RAM: ${d.ramGB} GB | CPUs: ${d.cpus} | Profile: ${d.hwProfile}`,
-        `Node: ${d.node} | FFmpeg: ${d.ffmpeg} | Engine: VoxCPM2-Khmer Cloud GPU`,
-        `Free Disk: ${d.freeDiskGB ?? '?'} GB | Cache: ${d.cacheMB} MB | TTS: ${d.ttsProvider || 'voxcpm2-khmer-cloud'}`,
+        `Node: ${d.node} | FFmpeg: ${d.ffmpeg} | edge-tts: ${d.edgeTts || 'unknown'}`,
+        `Free Disk: ${d.freeDiskGB ?? '?'} GB | Cache: ${d.cacheMB} MB | TTS: ${d.ttsProvider || 'hybrid'} (Narrator: VoxCPM2, Cast: Edge TTS)`,
       ].join('\n');
       await navigator.clipboard.writeText(text);
       $('ktHealthInfo').textContent = `${text}\n\n✅ បានចម្លង Support Info រួចរាល់!`;
