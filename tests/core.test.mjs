@@ -1822,3 +1822,33 @@ test('Changelog / What\'s New release notes sanitize dev links and serve cleanly
   assert.ok(!/https?:|github\.com|xiaohonger80|a@b\.com/i.test(clean), `Dev links leaked: ${clean}`);
   assert.ok(clean.includes('បន្ថែមចលនា fly'));
 });
+
+test('Story Motion FX: sunrise/sunset sky arc, thought-bubble video cue, emotion icons & zero shadowBlur', async () => {
+  const prevOAC = globalThis.OfflineAudioContext;
+  if (!prevOAC) globalThis.OfflineAudioContext = class {};
+  let mod;
+  try {
+    mod = await import('../public/js/story-motion-fx.js');
+  } finally {
+    if (prevOAC === undefined) delete globalThis.OfflineAudioContext;
+    else globalThis.OfflineAudioContext = prevOAC;
+  }
+
+  assert.equal(typeof mod.installStoryMotionFx, 'function');
+  assert.equal(mod.detectThoughtCue({ who: 'h', km: 'ខ្ញុំនឹកម្តាយណាស់', en: '' })?.kind, 'love');
+  assert.equal(mod.detectThoughtCue({ who: 'h', km: 'គិតរកលុយ', en: '' })?.kind, 'money');
+  assert.equal(mod.detectThoughtCue({ who: 'h', km: 'តើគួរធ្វើអ្វី?', en: '' }, 'think')?.kind, 'question');
+  assert.equal(mod.detectThoughtCue({ who: 'h', km: 'សុបិនចង់ឈ្នះ', en: '' })?.preferNext, true);
+  assert.equal(mod.detectThoughtCue({ who: 'n', km: 'គាត់គិត', en: '' }), null);
+
+  assert.equal(mod.setStoryMotionPrefs({ thoughtVideo: false }).thoughtVideo, false);
+  assert.equal(mod.getStoryMotionPrefs().thoughtVideo, false);
+  assert.equal(mod.setStoryMotionPrefs({ thoughtVideo: true }).thoughtVideo, true);
+
+  const fxSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/story-motion-fx.js'), 'utf8');
+  const uiSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/story-motion-ui.js'), 'utf8');
+  const stageSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/stage.js'), 'utf8');
+  const placesSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/places.js'), 'utf8');
+  assert.ok(!/\.shadowBlur\s*=/.test(fxSrc) && !/\.shadowBlur\s*=/.test(uiSrc), 'Motion modules must stay zero shadowBlur');
+  assert.ok(stageSrc.includes('this._afterSky?.(') && placesSrc.includes('__KAS_DYNAMIC_SKY__'));
+});

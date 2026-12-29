@@ -20,8 +20,8 @@ export function sky(c, S) {
   const r = S.rand, sx = S.W * (S.time === 'dusk' ? .24 : .76), sy = { dawn: S.h * .72, day: S.h * .2, dusk: S.h * .78, night: S.h * .24 }[S.time];
   if (S.time === 'night') {
     c.fillStyle = '#fff'; for (let i = 0; i < 90; i++) { c.globalAlpha = .25 + r() * .7; c.beginPath(); c.arc(r() * S.W, r() * S.h * .9, (.6 + r() * 1.5) * S.u, 0, 7); c.fill(); } c.globalAlpha = 1;
-    if (S.weather !== 'storm' && S.weather !== 'rain') { glow(c, sx, sy, 190 * S.u, 'rgba(255,248,210,.4)'); c.fillStyle = '#fff6d6'; c.beginPath(); c.arc(sx, sy, 42 * S.u, 0, 7); c.fill(); c.fillStyle = 'rgba(214,200,160,.5)'; for (const [a, b, d] of [[-12, -8, 8], [14, 6, 11], [-6, 18, 6]]) { c.beginPath(); c.arc(sx + a * S.u, sy + b * S.u, d * S.u, 0, 7); c.fill(); } }
-  } else if (S.weather !== 'rain' && S.weather !== 'storm') {
+    if (!globalThis.__KAS_DYNAMIC_SKY__ && S.weather !== 'storm' && S.weather !== 'rain') { glow(c, sx, sy, 190 * S.u, 'rgba(255,248,210,.4)'); c.fillStyle = '#fff6d6'; c.beginPath(); c.arc(sx, sy, 42 * S.u, 0, 7); c.fill(); c.fillStyle = 'rgba(214,200,160,.5)'; for (const [a, b, d] of [[-12, -8, 8], [14, 6, 11], [-6, 18, 6]]) { c.beginPath(); c.arc(sx + a * S.u, sy + b * S.u, d * S.u, 0, 7); c.fill(); } }
+  } else if (!globalThis.__KAS_DYNAMIC_SKY__ && S.weather !== 'rain' && S.weather !== 'storm') {
     glow(c, sx, sy, 270 * S.u, S.time === 'day' ? 'rgba(255,255,225,.75)' : 'rgba(255,222,150,.85)'); c.fillStyle = S.time === 'day' ? '#fffbe2' : '#ffe9a8'; c.beginPath(); c.arc(sx, sy, 46 * S.u, 0, 7); c.fill();
   }
   if (S.weather === 'rain' || S.weather === 'storm') { c.fillStyle = 'rgba(62,74,98,.55)'; c.fillRect(0, 0, S.W, S.h + 20); }

@@ -58,6 +58,8 @@ import { installBattlePack } from './battle-pack.js';
 import { installEpicPlacesPack } from './epic-places-pack.js';
 import { installHeroActionFx } from './hero-action-fx.js';
 import { initSubtitleStylesUi } from './subtitle-styles-ui.js';
+import { installStoryMotionFx } from './story-motion-fx.js';
+import { initStoryMotionUi } from './story-motion-ui.js';
 
 // Immediately register sets, boat physics, furniture seating & char-lock hooks at module load
 // so saved projects referencing new interiors (`classroom`, `bedroom`, `apartment`, `library`,
@@ -76,6 +78,7 @@ installSceneRealismPlus();
 installRealismDetails();
 installScaryHorrorFx();
 installHeroActionFx();
+installStoryMotionFx();
 installExplainerStage();
 installCinemaStage();
 installRoadmapFxOverlay();
@@ -122,6 +125,7 @@ export function initStudioPlus(studioHooks) {
   const openCreatorSuite = initCreatorSuitePack();
   initUxPowerPack(openCreatorSuite);
   initSubtitleStylesUi(studioHooks);
+  initStoryMotionUi(studioHooks);
   initReliabilityPack();
   initUpdateCheckerUi();
   initDesktopAuthUi();
