@@ -1278,3 +1278,547 @@ test('All export pipelines use Eco pacing, 5s GOP, 8MB chunks, bounded VRAM cach
   assert.ok(queueSrc.includes('id="eqQuality"') && queueSrc.includes('id="eqEco"') && queueSrc.includes('clearAudioClipCache()'), 'export-queue must expose quality/eco and free caches per episode');
   assert.ok(qcSrc.includes('eco: Boolean(st.set?.exportEco)') && qcSrc.includes('quality:'), 'retention-qc teaser must honor quality & eco');
 });
+
+test('Viral Boost FX (#50-#53) match Khmer/English hooks, stay enabled by default, and avoid shadowBlur', async () => {
+  const vb = await import('../public/js/viral-boost-fx.js');
+  const { defaultCinemaConfig } = await import('../public/js/cinema-config.js');
+  const vbSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/viral-boost-fx.js'), 'utf8');
+
+  const cfg = defaultCinemaConfig();
+  assert.equal(cfg.anamorphicScope, true);
+  assert.equal(cfg.keywordPop, true);
+  assert.equal(cfg.watchMomentum, true);
+  assert.equal(cfg.hookFlashFrame, true);
+
+  assert.equal(vb.matchViralKeyword({ who: 'h', km: 'នេះជាអាថ៌កំបាំងធំណាស់!' })?.key, 'secret');
+  assert.equal(vb.matchViralKeyword({ who: 'h', km: 'ប្រយ័ត្នគ្រោះថ្នាក់ផ្លូវ!' })?.key, 'danger');
+  assert.equal(vb.matchViralKeyword({ who: 'n', km: 'គាត់រកបានប្រាក់ 50000៛' })?.key, 'money');
+  assert.equal(vb.matchViralKeyword({ who: 'h', km: 'គន្លឹះសំខាន់ទីមួយ' })?.key, 'tip');
+  assert.equal(vb.matchViralKeyword({ who: 'h', en: 'Why did this happen?' })?.key, 'why');
+  assert.equal(vb.matchViralKeyword({ who: '-', km: 'អាថ៌កំបាំង' }), null);
+
+  // Strict performance guard: zero Gaussian shadowBlur inside hot per-frame Viral Boost draws
+  assert.ok(!/\.shadowBlur\s*=/.test(vbSrc), 'viral-boost-fx.js must not assign shadowBlur');
+});
+
+test('Real-Life Details FX (#54) stays enabled by default, avoids shadowBlur, and enriches storyPrompt', async () => {
+  const { defaultCinemaConfig } = await import('../public/js/cinema-config.js');
+  const { storyPrompt } = await import('../public/js/prompt.js');
+  const rdSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/realism-details-fx.js'), 'utf8');
+  const bootSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/studio-plus-init.js'), 'utf8');
+
+  assert.equal(defaultCinemaConfig().realDetails, true);
+  assert.ok(!/\.shadowBlur\s*=/.test(rdSrc), 'realism-details-fx.js must not assign shadowBlur');
+  assert.ok(bootSrc.includes('installRealismDetails()'), 'studio-plus-init must install real-life details');
+
+  const pr = storyPrompt({ idea: 'ជីវិតនៅភូមិខ្មែរ', scenes: 6 });
+  assert.ok(pr.includes('Lifelike storytelling details') && pr.includes('Dynamic emotion arcs'), 'storyPrompt must ask for realistic micro-actions and emotion arcs');
+});
+
+test('Batch 1 audit fixes (B1-B7): overlay slots, unified normalizer, Next-Ep thumb, INDOOR/WATER, spokenWeight, scoped AI config & render caches', async () => {
+  // B1: Overlay Slot Manager priority arbitration
+  const slots = await import('../public/js/overlay-slots.js');
+  slots.resetOverlaySlots();
+  assert.equal(slots.claimOverlaySlot('upper-center', 'ctaPill', 90), true);
+  assert.equal(slots.claimOverlaySlot('upper-center', 'counter', 70), false);
+  assert.equal(slots.claimOverlaySlot('top-right', 'broll', 85), true);
+  assert.equal(slots.claimOverlaySlot('top-right', 'checklist', 60), false);
+  assert.equal(slots.claimOverlaySlot('top-left', 'phoneCall', 85), true);
+  assert.equal(slots.claimOverlaySlot('top-left', 'quiz', 75), false);
+  slots.resetOverlaySlots();
+  assert.equal(slots.isOverlaySlotTaken('upper-center'), false);
+
+  // B2: Shared Khmer Normalizer Core (engine zero preserved + abbreviations synced)
+  const core = await import('../lib/khmer-normalizer-core.js');
+  const { normalizeKhmer } = await import('../lib/khmer-normalizer.js');
+  const { normalizeKhmerForTts, numberToKhmerWords } = await import('../lib/khmer-tts-normalizer.js');
+  assert.equal(core.getOnes('voxcpm')[0], 'សូន');
+  assert.equal(core.getOnes('edge')[0], 'សូន្យ');
+  assert.equal(numberToKhmerWords(0), 'សូន្យ');
+  assert.ok(normalizeKhmer('ចម្ងាយ 5 គ.ម').includes('គីឡូម៉ែត្រ'));
+  assert.ok(normalizeKhmerForTts('ចម្ងាយ 5 គ.ម').includes('គីឡូម៉ែត្រ'));
+  assert.ok(normalizeKhmer('នីមួយៗ').includes('នីមួយ នីមួយ'));
+  assert.ok(normalizeKhmerForTts('នីមួយៗ').includes('នីមួយ នីមួយ'));
+  assert.ok(normalizeKhmerForTts('5G 4K 1080p MP4').includes('5G') && normalizeKhmerForTts('5G 4K 1080p MP4').includes('4K'));
+
+  // B3: Next-Episode Montage uses cached real Stage thumbnail + Khmer PLACES/MOODS
+  const ultraSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/cinema-ultra-fx.js'), 'utf8');
+  assert.ok(ultraSrc.includes('getEpisodeThumb(') && ultraSrc.includes('PLACES[pick.scene?.place]') && ultraSrc.includes('MOODS[pick.mood]'));
+
+  // B4: Unified INDOOR_PLACES & WATER_PROPS from catalog.js
+  const { INDOOR_PLACES, WATER_PROPS } = await import('../public/js/catalog.js');
+  const staging = await import('../public/js/staging.js');
+  assert.equal(INDOOR_PLACES.has('haunted'), true);
+  assert.equal(INDOOR_PLACES.has('shop'), true);
+  assert.equal(staging.INSIDE, INDOOR_PLACES);
+  assert.equal(staging.WATER, WATER_PROPS);
+  assert.equal(WATER_PROPS.has('boat') && WATER_PROPS.has('ship') && WATER_PROPS.has('bridge'), true);
+  const freeSrc = fs.readFileSync(path.join(process.cwd(), 'lib/free-ai-story.js'), 'utf8');
+  assert.ok(freeSrc.includes('INDOOR_SET = INDOOR_PLACES'));
+
+  // B5: shots.js owns spokenWeight with Khmer Intl.Segmenter; stage.js re-exports cleanly
+  const shots = await import('../public/js/shots.js');
+  assert.ok(shots.spokenWeight('ក្រ') < shots.spokenWeight('ករ'), 'Subscript coeng should weigh less than standalone consonant');
+  const stageSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/stage.js'), 'utf8');
+  assert.ok(stageSrc.includes("import { planShots, spokenWeight } from './shots.js';") && stageSrc.includes('export { spokenWeight };'));
+
+  // B6: Free AI Story config is per-user scoped AND encrypted at rest
+  const tmpDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-freeai-test-'));
+  const prevDb = process.env.STUDIO_DB_PATH;
+  process.env.STUDIO_DB_PATH = path.join(tmpDbDir, 'freeai.db');
+  try {
+    const dbMod = await import('../lib/shared-db.js');
+    const freeMod = await import('../lib/free-ai-story.js');
+    dbMod.closeSharedDb();
+    let port = 0;
+    const srv = http.createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const userId = req.headers['x-test-user'] || null;
+      await runWithRequestCtx({ userId, isolatePerUser: true, profile: 'default' }, async () => {
+        if (await freeMod.handleFreeAiStory(req, res, url.pathname)) return;
+        res.writeHead(404); res.end('{}');
+      });
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    port = srv.address().port;
+    try {
+      await fetch(`http://127.0.0.1:${port}/api/free-ai/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-test-user': 'u_alice' },
+        body: JSON.stringify({ provider: 'groq', groqKey: 'gsk_alice_secret_999' }),
+      });
+      const aliceCfg = await (await fetch(`http://127.0.0.1:${port}/api/free-ai/config`, { headers: { 'x-test-user': 'u_alice' } })).json();
+      const bobCfg = await (await fetch(`http://127.0.0.1:${port}/api/free-ai/config`, { headers: { 'x-test-user': 'u_bob' } })).json();
+      assert.equal(aliceCfg.hasKey.groq, true);
+      assert.equal(bobCfg.hasKey.groq, false, 'User B must not see User A Free AI key');
+      const rawAlice = runWithRequestCtx({ userId: 'u_alice', isolatePerUser: true }, () => dbMod.dbGetKv(scopedKvKey('free_ai_story_config')));
+      assert.ok(rawAlice?.groqKey && isEncryptedSecret(rawAlice.groqKey), 'Stored Free AI API key must be encrypted at rest');
+      assert.ok(!JSON.stringify(rawAlice).includes('gsk_alice_secret_999'));
+    } finally {
+      srv.close();
+      dbMod.closeSharedDb();
+    }
+  } finally {
+    if (prevDb === undefined) delete process.env.STUDIO_DB_PATH; else process.env.STUDIO_DB_PATH = prevDb;
+    fs.rmSync(tmpDbDir, { recursive: true, force: true });
+  }
+
+  // B7: Render caches & zero slow Gaussian filter blur in thumb.js
+  const cinemaSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/cinema-stage.js'), 'utf8');
+  const thumbSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/thumb.js'), 'utf8');
+  assert.ok(stageSrc.includes('this._fitCache') && stageSrc.includes('this.subs.size >= 120'));
+  assert.ok(cinemaSrc.includes('measureCached(') && cinemaSrc.includes('getHookGradient(') && cinemaSrc.includes('this.subs.size >= 120'));
+  assert.ok(!/c\.filter\s*=\s*`blur\(/.test(thumbSrc), 'thumb.js must use fast downsample bokeh instead of slow c.filter blur()');
+});
+
+test('Roadmap Power Tools Suite, Film Grain FX, Release Helper & push_to_git secret guard', async () => {
+  const rp = await import('../public/js/roadmap-power-tools.js');
+  const { buildInstallerChecksums } = await import('../scripts/publish-release.mjs');
+
+  const story = {
+    title: { km: 'សុខានិងអាថ៌កំបាំង', en: 'Sokha Mystery' },
+    cast: { h: { name: { km: 'សុខា', en: 'Sokha' } } },
+    scenes: [
+      {
+        title: { km: 'ឈុត ១', en: 'Scene 1' }, place: 'village', mood: 'happy',
+        beats: [
+          { id: 'b1', who: 'h', km: 'តើអ្នកដឹងអាថ៌កំបាំងនេះទេ? សូមអរគុណច្រើនសម្រាប់មិត្តភក្តិ!', en: 'Secret!' },
+          { id: 'b2', who: 'h', km: 'ស្រាប់តែមានបញ្ហាធំជាមួយ QuantumFlux នៅភូមិ។', en: 'Suddenly danger!' },
+          { id: 'b3', who: 'h', km: 'ទីបំផុតយើងដោះស្រាយបានមេរៀន និងអរគុណសម្រាប់អាថ៌កំបាំងនេះ!', en: 'Finally lesson!' },
+        ],
+      },
+    ],
+  };
+
+  // Cat 1: Story Structure, Dialogue Polish & Splitter
+  const ss = rp.validateStoryStructure(story);
+  assert.equal(ss.score, 100);
+  assert.ok(rp.polishKhmerDialogue('តើអ្នកសុខសប្បាយជាទេ?').includes('សុខសប្បាយអត់?'));
+  assert.ok(rp.splitLongBeatText('ក'.repeat(120) + ' ' + 'ខ'.repeat(120), 140).length >= 2);
+
+  // Cat 3: Unknown English Detector
+  const unk = rp.detectUnknownEnglishWords(story);
+  assert.ok(unk.some(x => x.word === 'QuantumFlux'));
+
+  // Cat 4: Spatial Pan & Comedy Cue
+  assert.ok(rp.computeStereoPan(-1) < 0 && rp.computeStereoPan(1) > 0);
+  assert.equal(rp.detectComedyCueBeats({ beats: [{ id: 'c1', who: 'h', km: 'ហាហា ច្រឡំទៀតហើយ!' }] }).length, 1);
+
+  // Cat 5: Styled .ass Export & CPS
+  const tl = {
+    story, dur: 12,
+    segs: [{ scene: story.scenes[0], t0: 0, t1: 12, shots: [{ t: 0 }, { t: 8 }], tracks: {} }],
+    beats: [
+      { id: 'b1', who: 'h', km: 'សួស្តីកម្ពុជា!', t0: 0, t1: 3, v0: 0, v1: 3 },
+      { id: 'b2', who: 'h', km: 'អ'.repeat(80), t0: 3, t1: 4, v0: 3, v1: 4 },
+    ],
+  };
+  const ass = rp.exportAssSubtitles(tl, 'km', 'tiktok-bold', { safeMarginPct: 16 });
+  assert.ok(ass.includes('[V4+ Styles]') && ass.includes('Dialogue: 0,0:00:00.00,0:00:03.00'));
+  assert.equal(rp.scoreSubtitleCps(tl, 'km').ok, false);
+
+  // Cat 2 & 7: Continuity (>6s static shot) & Seamless Loop
+  assert.equal(rp.auditCameraContinuity(tl).staticLong, 1);
+  assert.equal(rp.checkSeamlessLoop(story).loopable, true);
+
+  // Cat 6: Palette & Harmony
+  const pal = rp.generateHarmoniousPalette(42);
+  assert.ok(pal.primary.startsWith('hsl(') && pal.secondary.startsWith('hsl('));
+
+  // Cat 8: Global Find & Replace + Recipe
+  const rep = rp.globalReplaceStoryText(story, 'សុខា', 'ដារ៉ា');
+  assert.ok(rep.count >= 2 && rep.story.cast.h.name.km === 'ដារ៉ា');
+  assert.equal(rp.buildStoryRecipe(story).type, 'kas-story-recipe-v1');
+
+  // Cat 9: ETA, Metadata CSV/JSON & MP4 integrity
+  assert.ok(rp.estimateExportEta(60).estSec >= 4);
+  const meta = rp.buildUploadMetadataBundle(tl, 'km');
+  assert.ok(meta.chapters[0].time === '00:00' && meta.csv.includes('chapters_count'));
+  assert.equal(rp.verifyMp4Bytes(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0])).ok, true);
+  assert.equal(rp.verifyMp4Bytes(new Uint8Array([0, 0, 0, 0, 66, 65, 68, 33, 0, 0, 0, 0, 0, 0, 0, 0])).ok, false);
+
+  // Zero shadowBlur in film-grain-fx.js
+  const fgSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/film-grain-fx.js'), 'utf8');
+  assert.ok(!/\.shadowBlur\s*=/.test(fgSrc));
+
+  // push_to_git.bat uses direct node --test, annotated tags, and secret guard
+  const bat = fs.readFileSync(path.join(process.cwd(), 'push_to_git.bat'), 'utf8');
+  assert.ok(bat.includes('node --test tests/core.test.mjs') && bat.includes('git.exe') && bat.includes('cloud_gpu_config') && bat.includes('tag -a -f'));
+
+  // Release helper builds SHA256SUMS cleanly in temp dir
+  const tmpRel = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-rel-test-'));
+  try {
+    fs.writeFileSync(path.join(tmpRel, 'Demo.exe'), 'BINARY_DATA');
+    const res = buildInstallerChecksums(tmpRel);
+    assert.equal(res.ok, true);
+    assert.ok(fs.readFileSync(res.sumPath, 'utf8').includes('Demo.exe'));
+  } finally {
+    fs.rmSync(tmpRel, { recursive: true, force: true });
+  }
+});
+
+test('Sun-matched 2-tone cel lighting (rig.js / places.js / animals.js / realism-details-fx.js)', async () => {
+  const rig = await import('../public/js/rig.js');
+  rig.setRenderLight('dusk', 'clear');
+  assert.equal(rig.getRenderLight().lx, -1, 'Dusk sun is LEFT (0.24) -> lx = -1');
+  rig.setRenderLight('dawn', 'clear');
+  assert.equal(rig.getRenderLight().lx, 1, 'Dawn sun is RIGHT (0.76) -> lx = +1');
+  rig.setRenderLight('day', 'clear');
+  assert.equal(rig.getRenderLight().lx, 1, 'Day sun is RIGHT (0.76) -> lx = +1');
+
+  const rigSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/rig.js'), 'utf8');
+  const placesSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/places.js'), 'utf8');
+  const animalsSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/animals.js'), 'utf8');
+  const stageSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/stage.js'), 'utf8');
+  const realismSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/realism-details-fx.js'), 'utf8');
+
+  assert.ok(rigSrc.includes("_light.lx = _prevLxA * (st.dir < 0 ? -1 : 1)"), 'Left/right facing actors must share world sun angle');
+  assert.ok(rigSrc.includes("_light.lx = _prevLxQ * (st.dir < 0 ? -1 : 1)"), 'Left/right facing animals must share world sun angle');
+  assert.ok(!/\.shadowBlur\s*=/.test(rigSrc) && !/\.shadowBlur\s*=/.test(placesSrc), 'Core painters must stay zero shadowBlur');
+  assert.ok(placesSrc.includes('Aerial perspective horizon mist') && placesSrc.includes('propFlip'));
+  assert.ok(animalsSrc.includes('getRenderLight().lx'));
+  assert.ok(stageSrc.includes('setRenderLight(scene.time'));
+  assert.ok(realismSrc.includes("time === 'dusk' || time === 'evening') return { dx: 18"), 'Dusk ground shadow must fall RIGHT away from left sun');
+});
+
+test('Carry, hold, pass, head, wear, shoulder, lift system & stool contact AO', async () => {
+  const { inUse } = await import('../public/js/names.js');
+  const rig = await import('../public/js/rig.js');
+  const { WORLD_OBJECTS_LIST } = await import('../public/js/world-pack-data.js');
+
+  assert.equal(inUse('give:orb'), 'orb');
+  assert.equal(inUse('lift:chest'), 'chest');
+  assert.equal(inUse('head:basket'), 'basket');
+  assert.equal(inUse('shoulder:log'), 'log');
+  assert.equal(inUse('wear:backpack'), 'backpack');
+  assert.equal(inUse('hold:book'), 'book');
+
+  const gPose = rig.poseAt('give:wo_magic_orb_classic', 0.8);
+  assert.equal(gPose.holdMode, 'give');
+  assert.equal(gPose.prop, 'hold:wo_magic_orb_classic');
+
+  assert.equal(rig.propWeightClass('chest'), 'heavy');
+  assert.equal(rig.propWeightClass('wo_magic_orb_classic'), 'medium');
+  assert.equal(rig.propWeightClass('flower'), 'light');
+
+  const lHeavy = rig.poseAt('lift:chest', 0.05);
+  assert.equal(lHeavy.holdMode, 'lift-heavy');
+  assert.ok(lHeavy.groundLift < 0.1, 'Heavy lift should start near ground');
+
+  const rigSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/rig.js'), 'utf8');
+  const placesSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/places.js'), 'utf8');
+  const packPropsSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/world-pack-props.js'), 'utf8');
+
+  assert.ok(rigSrc.includes('function drawHandGlow(') && rigSrc.includes('function drawHandGrip('));
+  assert.ok(rigSrc.includes('krama cushion pad') && rigSrc.includes('drawHeadWearOrLoad'));
+  assert.ok(!/\.shadowBlur\s*=/.test(rigSrc) && !/\.shadowBlur\s*=/.test(packPropsSrc));
+  assert.ok(placesSrc.includes('top plank bevel highlight') && placesSrc.includes('resting object AO contact shadow'));
+  assert.ok(packPropsSrc.includes('col: o.col') && packPropsSrc.includes('blob(c, 0, -24, 24, 24, col'));
+  assert.ok(WORLD_OBJECTS_LIST.some(o => o.arch === 'orb' && o.hand));
+});
+
+test('Scary & Horror Pack: 18 iconic characters, 7 scary places, World Pack horror upgrades, cuts/reader & zero shadowBlur', async () => {
+  const { installScaryHorrorPack, SCARY_LOOK_KEYS, SCARY_PLACE_DICT, SCARY_INDOOR_PLACES, getScarySpecUpgrade } = await import('../public/js/scary-horror-pack.js');
+  const { SETS, INDOOR } = await import('../public/js/places.js');
+  const { LOOK } = await import('../public/js/rig.js');
+  const { LOOK_KM } = await import('../public/js/paste.js');
+  const { PLACE, ROOM, DOOR, placesIn } = await import('../public/js/cuts.js');
+  const { INSIDE } = await import('../public/js/staging.js');
+  const { PLACES, LOOKS, INDOOR_PLACES } = await import('../public/js/catalog.js');
+  const { readStory } = await import('../public/js/reader.js');
+
+  installScaryHorrorPack({ SETS, INDOOR, LOOK, LOOK_KM, ROOM, DOOR, INSIDE, PLACE });
+
+  assert.equal(SCARY_LOOK_KEYS.length, 18);
+  for (const k of SCARY_LOOK_KEYS) {
+    assert.ok(LOOK[k], `Missing LOOK[${k}]`);
+    assert.ok(LOOKS.includes(k), `Missing LOOKS entry ${k}`);
+    assert.ok(LOOK_KM[k], `Missing LOOK_KM[${k}]`);
+  }
+  assert.equal(typeof LOOK.ap._customSprite, 'function');
+  assert.equal(typeof LOOK.preta._customSprite, 'function');
+  assert.equal(typeof LOOK.mummy._scaryFace, 'function');
+  assert.equal(typeof LOOK.zombie._scaryFace, 'function');
+  assert.equal(typeof LOOK.vampire._scaryFace, 'function');
+  assert.equal(typeof LOOK.ugly_witch._scaryFace, 'function');
+
+  assert.equal(Object.keys(SCARY_PLACE_DICT).length, 7);
+  for (const p of Object.keys(SCARY_PLACE_DICT)) {
+    assert.ok(SETS[p]?.back, `Missing SETS[${p}]`);
+    assert.ok(PLACES[p], `Missing PLACES[${p}]`);
+  }
+  for (const inp of SCARY_INDOOR_PLACES) {
+    assert.equal(INDOOR.has(inp), true);
+    assert.equal(INDOOR_PLACES.has(inp), true);
+    assert.equal(ROOM.has(inp), true);
+    assert.ok(DOOR[inp]);
+  }
+
+  // Existing World Pack horror upgrades
+  for (const arch of ['mummy', 'zombie', 'vampire', 'g_doll', 'skull_knight', 'ghost_kh', 'dark_witch', 'jiangshi', 'werewolf']) {
+    assert.ok(getScarySpecUpgrade({ arch })?.scaryFace, `Expected scaryFace upgrade for ${arch}`);
+  }
+  assert.equal(getScarySpecUpgrade({ arch: 'clown' }), null, 'Cheerful regular clown must stay friendly');
+
+  // Auto-cut detects Khmer & English scary places
+  assert.equal(placesIn('យប់នោះគេដើរចូលវាលផ្នូរ')[0]?.place, 'cemetery');
+  assert.equal(placesIn('នៅក្រោមដើមជ្រៃខ្មោច')[0]?.place, 'banyan');
+  assert.equal(placesIn('នៅចម្ការចេក')[0]?.place, 'bananatree');
+  assert.equal(placesIn('ចូលទៅក្នុងផ្នូរម៉ាំមី')[0]?.place, 'crypt');
+  assert.equal(placesIn('Inside the asylum')[0]?.place, 'asylum');
+  assert.equal(placesIn('Near the haunted well')[0]?.place, 'well_yard');
+  assert.equal(placesIn('Up in the attic')[0]?.place, 'attic');
+
+  // Reader classifies Ap / Mummy / Cemetery story as ghost (រន្ធត់)
+  const r = readStory({
+    title: 'យប់អាបនៅវាលផ្នូរ',
+    episodes: [{ scenes: [{ title: '', note: '', beats: [{ text: 'អាបនិងម៉ាំមីលេចមុខនៅវាលផ្នូរ ធ្វើឲ្យសុខាភ័យរន្ធត់ណាស់។' }] }] }],
+  });
+  assert.equal(r.type, 'ghost');
+
+  // Zero shadowBlur guard + char-lock/auto-cast guard
+  const spSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/scary-horror-pack.js'), 'utf8');
+  const fxSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/scary-horror-fx.js'), 'utf8');
+  const clSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/char-lock.js'), 'utf8');
+  const acSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/auto-cast-ai.js'), 'utf8');
+  assert.ok(!/\.shadowBlur\s*=/.test(spSrc) && !/\.shadowBlur\s*=/.test(fxSrc), 'Scary modules must avoid shadowBlur');
+  assert.ok(clSrc.includes("'ap'") && clSrc.includes("'mummy'") && acSrc.includes("'ap'") && acSrc.includes("'mummy'"));
+});
+
+test('Rideable Animals (horse/warhorse/elephant/warelephant/camel/buffalo/ox) with reins + Boat/Oar/Swim water splash physics', async () => {
+  const { RIDES, isRide, ridePose } = await import('../public/js/vehicles.js');
+  const { ACTIONS, DOING } = await import('../public/js/catalog.js');
+  const { registerRideableAnimals, drawSwimWaterBack, drawSwimWaterFront } = await import('../public/js/riding-animals-pack.js');
+
+  registerRideableAnimals(RIDES, ACTIONS);
+
+  for (const k of ['horse', 'warhorse', 'elephant', 'warelephant', 'camel', 'buffalo', 'ox']) {
+    assert.equal(isRide(k), true, `Missing ride ${k}`);
+    assert.ok(ACTIONS[k], `Missing ACTIONS[${k}]`);
+    assert.ok(DOING[k], `Missing DOING[${k}]`);
+    assert.equal(typeof RIDES[k].back, 'function');
+    assert.equal(typeof RIDES[k].front, 'function');
+    const rp = ridePose(k, { go: 0.7, roll: 50, t: 0.8 }, null, 0.8);
+    assert.equal(rp.seat, 1);
+    assert.ok(rp.y < 0, `Rider on ${k} must be elevated onto mount back`);
+  }
+  assert.equal(typeof drawSwimWaterBack, 'function');
+  assert.equal(typeof drawSwimWaterFront, 'function');
+
+  // Verify Khmer/English paste auto-detection precedence (war elephant > elephant, war horse > horse, oxcart > ox)
+  const pasteSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/paste.js'), 'utf8');
+  assert.ok(pasteSrc.indexOf("'warelephant'") < pasteSrc.indexOf("'elephant'"));
+  assert.ok(pasteSrc.indexOf("'warhorse'") < pasteSrc.indexOf("'horse'"));
+  assert.ok(pasteSrc.indexOf("'oxcart'") < pasteSrc.indexOf("'ox'"));
+
+  // Verify zero shadowBlur & river/lake boat + swim physics wiring
+  const raSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/riding-animals-pack.js'), 'utf8');
+  const srpSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/scene-realism-plus.js'), 'utf8');
+  const stageSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/stage.js'), 'utf8');
+  assert.ok(!/\.shadowBlur\s*=/.test(raSrc) && !/\.shadowBlur\s*=/.test(srpSrc));
+  assert.ok(raSrc.includes('drawReinLine(') && raSrc.includes('drawWarBanner('));
+  assert.ok(srpSrc.includes("onRiver ? -112 : -68") && srpSrc.includes('6 flying parabolic splash droplets'));
+  assert.ok(stageSrc.includes('drawSwimWaterBack(') && stageSrc.includes('drawSwimWaterFront('));
+});
+
+test('Legends, Dragons, Kaiju Titans & Superheroes Pack (24 characters): zero shadowBlur, LOOK/LOOKS/LOOK_KM/char-lock wired', async () => {
+  const { installLegendsHeroesPack, LEGENDS_LOOK_KEYS } = await import('../public/js/legends-heroes-pack.js');
+  const { LOOK } = await import('../public/js/rig.js');
+  const { LOOK_KM } = await import('../public/js/paste.js');
+  const { LOOKS } = await import('../public/js/catalog.js');
+
+  installLegendsHeroesPack({ LOOK, LOOK_KM });
+
+  assert.equal(LEGENDS_LOOK_KEYS.length, 24);
+  for (const k of LEGENDS_LOOK_KEYS) {
+    assert.ok(LOOK[k], `Missing LOOK[${k}]`);
+    assert.ok(LOOKS.includes(k), `Missing LOOKS entry ${k}`);
+    assert.ok(LOOK_KM[k], `Missing LOOK_KM[${k}]`);
+  }
+  for (const k of ['asian_dragon', 'khmer_naga', 'euro_dragon', 'ice_dragon', 'phoenix_myth', 'unicorn_myth', 'griffin_myth', 'kitsune_myth', 'kingkong', 'godzilla']) {
+    assert.equal(typeof LOOK[k]._customSprite, 'function', `Expected _customSprite for ${k}`);
+  }
+  for (const k of ['hero_iron', 'hero_cap', 'hero_spider', 'hero_thor', 'hero_hulk', 'hero_panther', 'hero_strange', 'hero_bat', 'hero_super', 'hero_wonder', 'hero_flash', 'hero_aqua', 'hero_saiyan', 'hero_ultra']) {
+    assert.equal(typeof LOOK[k]._scaryFace, 'function', `Expected mask/face hook for ${k}`);
+  }
+
+  const lgSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/legends-heroes-pack.js'), 'utf8');
+  const clSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/char-lock.js'), 'utf8');
+  const acSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/auto-cast-ai.js'), 'utf8');
+  assert.ok(!/\.shadowBlur\s*=/.test(lgSrc), 'legends-heroes-pack.js must stay zero shadowBlur');
+  assert.ok(clSrc.includes("'godzilla'") && clSrc.includes("'hero_iron'") && acSrc.includes("'kingkong'") && acSrc.includes("'hero_bat'"));
+});
+
+test('Battle scene (battlefield) + 3 new story presets (battle, ap_horror, egypt_horror): valid scenes/actions/zero crash', async () => {
+  const { installBattlePack, BATTLE_PLACE_DICT } = await import('../public/js/battle-pack.js');
+  const { SETS } = await import('../public/js/places.js');
+  const { PLACE, placesIn } = await import('../public/js/cuts.js');
+  const { PLACES } = await import('../public/js/catalog.js');
+  const { GENRES } = await import('../public/js/stories.js');
+  const { createStory, buildStory } = await import('../public/js/story.js');
+  const { storiesLeft } = await import('../public/js/newstory.js');
+
+  installBattlePack({ SETS, PLACE });
+
+  assert.ok(SETS.battlefield?.back && SETS.battlefield?.live, 'Missing SETS.battlefield');
+  assert.ok(PLACES.battlefield && BATTLE_PLACE_DICT.battlefield, 'Missing PLACES.battlefield');
+  assert.equal(placesIn('កងទ័ពប្រយុទ្ធនៅសមរភូមិចម្បាំង')[0]?.place, 'battlefield');
+
+  for (const genre of ['battle', 'ap_horror', 'egypt_horror']) {
+    assert.ok(GENRES[genre], `Missing GENRES.${genre}`);
+    assert.ok(storiesLeft(genre, {}) >= 100, `${genre} multi-plot should yield >= 100 stories`);
+    const s1 = buildStory({ genre });
+    const s2 = createStory({ genre, memory: {} });
+    assert.ok(s1.scenes.length >= 6, `${genre} buildStory should have >= 6 scenes`);
+    assert.ok(s2.scenes.length >= 6, `${genre} createStory should have >= 6 scenes`);
+  }
+  assert.ok(buildStory({ genre: 'battle' }).scenes.some(s => s.place === 'battlefield'));
+  assert.ok(buildStory({ genre: 'ap_horror' }).scenes.some(s => s.place === 'bananatree'));
+  assert.ok(buildStory({ genre: 'egypt_horror' }).scenes.some(s => s.place === 'crypt'));
+
+  const bpSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/battle-pack.js'), 'utf8');
+  assert.ok(!/\.shadowBlur\s*=/.test(bpSrc), 'battle-pack.js must stay zero shadowBlur');
+  assert.ok(bpSrc.includes('drawArmyCrowdSilhouettes') && bpSrc.includes("S.mood !== 'happy' && S.time !== 'dawn'"));
+});
+
+test('Epic Upgrade: 7 new places, Hero/Dragon/Kaiju FX, Multi-Plot genres, Battle/Horror SFX, Mood BGM & Subtitle Presets', async () => {
+  const { installEpicPlacesPack, EPIC_PLACE_DICT } = await import('../public/js/epic-places-pack.js');
+  const { SETS } = await import('../public/js/places.js');
+  const { PLACE, placesIn } = await import('../public/js/cuts.js');
+  const { PLACES } = await import('../public/js/catalog.js');
+  const { GENRES } = await import('../public/js/stories.js');
+  const { createStory, buildStory } = await import('../public/js/story.js');
+  const { storiesLeft } = await import('../public/js/newstory.js');
+  const { synthSfx, SFX_BOARD_ITEMS } = await import('../public/js/cinema-audio.js');
+  const { SUBTITLE_PRESETS, setSubtitleStylePrefs, getSubtitleStylePrefs } = await import('../public/js/subtitle-styles-ui.js');
+  const prevOAC = globalThis.OfflineAudioContext;
+  if (!prevOAC) globalThis.OfflineAudioContext = class {};
+  let installHeroActionFx;
+  try {
+    ({ installHeroActionFx } = await import('../public/js/hero-action-fx.js'));
+  } finally {
+    if (prevOAC === undefined) delete globalThis.OfflineAudioContext;
+    else globalThis.OfflineAudioContext = prevOAC;
+  }
+
+  // 1. 7 new places
+  installEpicPlacesPack({ SETS, PLACE });
+  const expectedPlaces = ['egypt_pyramid', 'volcano', 'kaiju_city', 'koh_pich', 'bousra', 'sihanoukville', 'khmer_wedding'];
+  assert.equal(Object.keys(EPIC_PLACE_DICT).length, 7);
+  for (const p of expectedPlaces) {
+    assert.ok(SETS[p]?.back && SETS[p]?.live, `Missing SETS.${p}`);
+    assert.ok(PLACES[p], `Missing PLACES.${p}`);
+  }
+  assert.equal(placesIn('នៅកោះពេជ្រពេលយប់')[0]?.place, 'koh_pich');
+  assert.equal(placesIn('ទៅលេងជ្រោះប៊ូស្រា')[0]?.place, 'bousra');
+  assert.equal(placesIn('ពីរ៉ាមីតអេហ្ស៊ីប')[0]?.place, 'egypt_pyramid');
+  assert.equal(placesIn('ភ្នំភ្លើងនាគ')[0]?.place, 'volcano');
+  assert.equal(placesIn('រោងការខ្មែរ')[0]?.place, 'khmer_wedding');
+  assert.equal(placesIn('ឆ្នេរសីហនុ')[0]?.place, 'sihanoukville');
+  assert.equal(placesIn('ទីក្រុងបាក់បែក')[0]?.place, 'kaiju_city');
+
+  // 2. Hero/Dragon/Kaiju presets & multi-plots
+  assert.equal(typeof installHeroActionFx, 'function');
+  for (const genre of ['dragon_legend', 'kaiju_city', 'hero_team']) {
+    assert.ok(GENRES[genre], `Missing GENRES.${genre}`);
+    assert.ok(storiesLeft(genre, {}) >= 100, `${genre} multi-plot should yield >= 100 stories`);
+    assert.ok(buildStory({ genre }).scenes.length >= 3);
+    assert.ok(createStory({ genre, memory: {} }).scenes.length >= 6);
+  }
+
+  // 3. Battle, Horror & Hero SFX synthesis
+  for (const k of ['sword_clash', 'arrow_fire', 'war_drum', 'elephant_roar', 'horse_gallop', 'ghost_wind', 'ghost_shimmer', 'laser_blast']) {
+    assert.ok(SFX_BOARD_ITEMS.some(i => i.key === k), `Missing SFX board item ${k}`);
+    const pcm = synthSfx(k);
+    assert.ok(pcm instanceof Float32Array && pcm.length > 4800, `Bad PCM for ${k}`);
+    assert.ok(Number.isFinite(pcm[0]) && Number.isFinite(pcm[Math.floor(pcm.length / 2)]));
+  }
+
+  // 4. Subtitle presets & safe-margin clamping
+  for (const k of ['classic', 'tiktok', 'minimal', 'comic']) assert.ok(SUBTITLE_PRESETS[k]);
+  assert.equal(setSubtitleStylePrefs({ preset: 'tiktok', safeMarginPct: 45 }).safeMarginPct, 28);
+  assert.equal(getSubtitleStylePrefs().preset, 'tiktok');
+  assert.equal(setSubtitleStylePrefs({ preset: 'classic', safeMarginPct: 0 }).safeMarginPct, 0);
+
+  // 5. Stage env mood + zero shadowBlur across all new modules
+  const stageSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/stage.js'), 'utf8');
+  assert.ok(stageSrc.includes('mood: scene.mood'), 'Stage.env must pass mood');
+  for (const f of ['hero-action-fx.js', 'epic-places-pack.js', 'subtitle-styles-ui.js', 'cinema-audio.js']) {
+    const src = fs.readFileSync(path.join(process.cwd(), 'public/js', f), 'utf8');
+    assert.ok(!/\.shadowBlur\s*=/.test(src), `${f} must stay zero shadowBlur`);
+  }
+});
+
+test('Sky flying action (fly): pose lift, shrunk ground shadow, paste auto-detect, stage custom lift & flying FX', async () => {
+  const { DOING, ACTIONS } = await import('../public/js/catalog.js');
+  const { poseAt } = await import('../public/js/rig.js');
+  assert.equal(DOING.fly, 'ហោះលើមេឃ');
+  assert.equal(ACTIONS.fly, 'ហោះលើមេឃ');
+  const fp = poseAt('fly', 0.4);
+  assert.ok(fp.y < -70, `Expected high sky flight y < -70, got ${fp.y}`);
+  assert.ok(fp.lean > 0.5, `Expected forward Superman flight lean, got ${fp.lean}`);
+
+  const rigSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/rig.js'), 'utf8');
+  const stageSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/stage.js'), 'utf8');
+  const pasteSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/paste.js'), 'utf8');
+  const fxSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/hero-action-fx.js'), 'utf8');
+
+  assert.ok(rigSrc.includes('const high = p.y < -20;'), 'Ground shadow must shrink when flying high');
+  assert.ok(stageSrc.includes('fly: .9') && stageSrc.includes('isCustomFly'), 'Stage must support fly speed & custom sprite lift');
+  assert.ok(pasteSrc.includes("'fly'") && pasteSrc.includes('ហោះលើមេឃ'), 'Paste auto-detect must match Khmer/English fly');
+  assert.ok(fxSrc.includes('drawFlyingFx') && !/\.shadowBlur\s*=/.test(fxSrc), 'Flying FX must exist with zero shadowBlur');
+});
+
+test('Changelog / What\'s New release notes sanitize dev links and serve cleanly', async () => {
+  const { readLocalChangelog, sanitizePublicNotes, formatChangelogEntryText } = await import('../lib/updater.js');
+  const cl = readLocalChangelog();
+  assert.ok(cl.length >= 4 && cl[0].version === '1.1.8', 'Expected 1.1.8 as newest changelog entry');
+  assert.ok(cl[0].added.length >= 5 && cl[0].fixed.length >= 3);
+  const txt = formatChangelogEntryText(cl[0]);
+  assert.ok(txt.includes('បន្ថែមថ្មី') && txt.includes('កែសម្រួល'));
+
+  const dirty = 'Check https://github.com/xiaohonger80-creator/khmer-animator-studio email a@b.com • បន្ថែមចលនា fly';
+  const clean = sanitizePublicNotes(dirty);
+  assert.ok(!/https?:|github\.com|xiaohonger80|a@b\.com/i.test(clean), `Dev links leaked: ${clean}`);
+  assert.ok(clean.includes('បន្ថែមចលនា fly'));
+});

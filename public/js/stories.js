@@ -380,6 +380,183 @@ h|ឪពុក កូនទិញអ្វីមួយមកជូន។ មើ�
 e|គោ! គោដូចមុនបេះបិទ! កូននេះ...|An ox! Just like the old one! Oh, you...|e:shock!happy
 n|ដើមឈើខ្ពស់ប៉ុនណា ក៏នៅតែស្រឡាញ់ឫសរបស់វា។|However tall a tree may grow, it never stops loving its roots.|h:laugh e:laugh f:dance`,
   },
+
+  battle: {
+    icon: '⚔️', km: 'ចម្បាំង', en: 'Battle', title: ['សមរភូមិដំរីសឹក និងសេះចម្បាំង', 'Battle of the War Elephants'],
+    log: 'កងទ័ពដំរីសឹក និងសេះចម្បាំងការពារនគរអង្គរ ក្នុងសមរភូមិភ្លើងព្រួញ',
+    cast: {
+      h: ['មេទ័ពវីរៈ', 'Commander Vira', 'm', 'prince'],
+      f: ['នាយទាហានស្រី', 'Captain Bopha', 'f', 'princess'],
+      e: ['ព្រះរាជា', 'King Jayavarman', 'm', 'king'],
+      x: ['មេទ័ពយក្ស', 'Yaksha General', 'm', 'yak'],
+    },
+    text: `
+# call|palace|dawn|clear|epic|បញ្ជាកងទ័ព|Call to Arms|e:0 h:-.4 f:.4|flag:-.78 drum:.72
+n|ពេលព្រលឹម ស្គរចម្បាំងលាន់កងរំពងពេញព្រះបរមរាជវាំងអង្គរ។|At dawn, war drums thundered across the royal palace of Angkor.|e:talk h:sampeah f:sampeah
+e|សត្រូវយក្សកំពុងវាយលុកព្រំដែន! មេទ័ពវីរៈ នាំទ័ពសេះចម្បាំងចេញទៅមុន!|The Yaksha army marches on the border! Commander Vira, lead the cavalry first!|e:point h:nod
+h|ទូលបង្គំទទួលរាជបញ្ជា! កងទ័ពយើងមិនរាថយទេ!|I obey your majesty! Our army will never retreat!|h:sword f:cheer
+f|ទ័ពធ្នូខ្ញុំត្រៀមខ្លួនរួចជាស្រេច!|My archers are ready for battle!|f:bow e:nod
+# march|road|day|wind|tense|ក្បួនទ័ពសេះ និងដំរីសឹក|March of Cavalry and Elephants|h:-.55 f:-.15 e:.35|flag:-.8
+n|ធូលីក្រហមហុយពេញផ្លូវ ខណៈទ័ពសេះ និងដំរីសឹកធ្វើដំណើរទៅសមរភូមិ។|Red dust rose along the road as cavalry and war elephants marched to the field.|h:warhorse>-.1 f:ride e:warelephant>.1
+h|មើលទង់ជ័យខាងមុខ! យើងជិតដល់ទីលានចម្បាំងហើយ!|Look at the banners ahead! We are nearing the battlefield!|h:warhorse f:point
+e|រក្សាជួរឱ្យរឹងមាំ ដំរីសឹកនៅខាងក្រោយរៀបចំវាយបក!|Hold the line steady! The war elephants will break their front!|e:warelephant
+# field|battlefield|dusk|wind|epic|ព្រួញភ្លើងពេញមេឃ|Fire Arrows Fill the Sky|e:-.44 h:-.02 x:.58|flag:-.85
+n|សមរភូមិចម្បាំងឡើងក្រហមឆ្អៅ។ ព្រួញភ្លើងហោះកាត់មេឃល្ងាច!|The battlefield glowed crimson. Flaming arrows tore across the dusk sky!|h:warhorse e:warelephant x:angry
+x|ហាហា! គ្មានអ្នកណាអាចទប់ស្កាត់កងទ័ពយក្សរបស់យើងបានទេ!|Ha ha! Nobody can stop our Yaksha legion!|x:angry!angry h:shield
+e|កងទ័ពអង្គរ ដើម្បីទឹកដី និងប្រជារាស្ត្រ! វាយសម្រុក!|Soldiers of Angkor, for our land and people! Charge!|e:warelephant h:warhorse
+-|2.4||h:warhorse e:warelephant x:shock
+# clash|battlefield|dusk|storm|tense|ការប្រយុទ្ធដាច់ខាត|The Final Clash|h:-.25 f:-.65 x:.38|
+n|ដាវ លំពែង និងព្រួញប៉ះទង្គិចគ្នាកណ្តាលផ្សែង និងភ្លើងសមរភូមិ!|Swords, spears, and arrows clashed amid the smoke and fire of battle!|h:sword f:bow x:angry
+f|ព្រួញមួយនេះសម្រាប់សេរីភាព!|This arrow is for freedom!|f:bow x:shock
+h|ទទួលផ្លែដាវរបស់ទ័ពអង្គរទៅ!|Face the blade of Angkor!|h:sword x:scared
+-|2.2||h:shield f:spear x:angry
+x|អូយ! ទ័ពដំរីសឹក និងទ័ពសេះអ្នកពិតជាខ្លាំងពេកហើយ! ដកថយ!|No! Your elephants and cavalry are too strong! Retreat!|x:kneel!sad h:cheer f:cheer
+# dawnwin|battlefield|dawn|clear|happy|ជ័យជម្នះពេលព្រលឹម|Victory at Dawn|h:-.2 f:-.55 e:.28 x:.78|flag:.05
+n|ព្រឹកឡើង ពន្លឺព្រះអាទិត្យរះលើសមរភូមិដែលស្ងប់ស្ងាត់ឡើងវិញ។|At dawn, sunlight broke across the quiet battlefield.|h:cheer f:clap e:wave x:kneel!sad
+e|សូមអរគុណកងទ័ពក្លាហានទាំងអស់ ដែលការពារមាតុភូមិ!|Thank you to every brave soldier who protected our homeland!|e:wave h:sampeah f:sampeah
+h|ជ័យជម្នះនេះជារបស់ប្រជារាស្ត្រខ្មែរទាំងអស់គ្នា!|This victory belongs to all the Khmer people!|h:cheer f:laugh
+# feast|palace_hall|day|clear|happy|ពិធីអបអរជ័យជម្នះ|Royal Victory Feast|e:0 h:-.42 f:.42|throne:0 drum:.68 flowers:-.68
+n|ស្គរជ័យលាន់លឺឡើងវិញ ជាសញ្ញានៃសន្តិភាពសម្រាប់នគរ។|Victory drums rang out once more, heralding peace for the kingdom.|h:dance f:dance e:clap
+f|សន្តិភាពបានត្រឡប់មកវិញហើយ តែយើងមិនភ្លេចសេចក្តីក្លាហានទេ។|Peace has returned, and we will never forget our courage.|f:talk!happy h:nod!happy
+e|ចូលរួមអបអរទាំងអស់គ្នា! ជយោ!|Let us celebrate together! Victory!|e:cheer h:cheer f:cheer`,
+  },
+
+  ap_horror: {
+    icon: '🩸', km: 'រន្ធត់ខ្មែរ', en: 'Khmer Horror', title: ['យប់អាបនៅចម្ការចេក', 'Night of the Ap'],
+    log: 'ក្មេងៗចេញក្រៅយប់ជ្រៅ ហើយជួបវិញ្ញាណអាបកណ្តាលចម្ការចេក និងដើមជ្រៃ',
+    cast: {
+      h: ['វិចិត្រ', 'Vichet', 'm', 'boy'],
+      f: ['ស្រីល័ក្ខ', 'Sreyleak', 'f', 'girl'],
+      e: ['តាព្រហ្ម', 'Ta Prom', 'm', 'grandpa'],
+      x: ['អាបយប់', 'Ap Spirit', 'f', 'ap'],
+    },
+    text: `
+# dusk|village|dusk|fog|calm|អ័ព្ទធ្លាក់លើភូមិ|Fog Falls on the Village|h:-.35 f:.25 e:.68|lamp:.8
+n|ល្ងាចនោះ អ័ព្ទត្រជាក់គ្របដណ្តប់ពេញភូមិស្ងាត់ជ្រងំ។|That evening, a cold fog draped over the silent village.|h:walk>-.2 f:talk e:idle
+e|យប់នេះចៅទាំងពីរកុំដើរកាត់ចម្ការចេក និងដើមជ្រៃឱ្យសោះណា!|Tonight, children, never walk past the banana grove or the banyan tree!|e:point!sad h:think
+h|អត់អីទេលោកតា ពួកយើងគ្រាន់តែទៅយកកន្សែងមកវិញទេ។|Do not worry, Grandfather. We are only going to fetch the scarf.|h:nod f:scared
+# warn|home|night|clear|tense|ចង្កៀងប្រេងកាត|The Oil Lamp|e:.35 h:-.25 f:-.6|lamp:.05 krama:-.3
+n|តាព្រហ្មហុចចង្កៀងប្រេងកាត និងក្រមាឱ្យចៅៗការពារខ្លួន។|Ta Prom handed them an oil lamp and a krama for protection.|e:give h:lantern f:sampeah
+f|បងវិចិត្រ ខ្ញុំឮសម្លេងចម្លែកនៅខាងក្រៅផ្ទះ...|Vichet, I hear a strange sound outside the house...|f:scared!scared
+h|យកចង្កៀងនេះទៅ! ដើរជិតគ្នាណា!|Take this lamp! Stay close together!|h:lantern f:nod
+# grove|bananatree|night|fog|tense|អាបកណ្តាលចម្ការចេក|The Ap in the Banana Grove|h:-.5 f:-.2 x:.55|
+n|កណ្តាលចម្ការចេកស្ងាត់ជ្រងំ ពន្លឺពណ៌ក្រហមភ្លឹបភ្លែតអណ្តែតចុះឡើង!|Deep in the silent banana grove, a pulsing red glow floated through the dark!|x:float h:lantern f:scared
+x|ហ៊ីសស៍... អ្នកណាដើរចូលចម្ការចេករបស់ខ្ញុំយប់នេះ?|Hisss... who walks into my banana grove tonight?|x:float!angry h:shock
+f|អាប! បងវិចិត្រ មើលលើអាកាស! ក្បាលគ្មានខ្លួន!|An Ap! Vichet, look up in the air! A floating head!|f:scared!scared h:scared
+-|2.2||x:float h:run>-.8 f:run>-.55
+# banyan|banyan|night|wind|tense|រត់ក្រោមដើមជ្រៃ|Running Under the Banyan|h:-.65 f:-.35 x:.42|
+n|ខ្យល់បក់គគ្រឹគ។ ពួកគេរត់ដល់ក្រោមដើមជ្រៃចាស់ មានផ្ទះអ្នកតា!|Wind howled fiercely. They ran beneath the ancient banyan tree and its shrine!|h:run>-.2 f:run>.1 x:float
+h|ស្រីល័ក្ខ សំពះអ្នកតាសុំជួយទៅ! ខ្ញុំនឹងកាន់ចង្កៀងទប់!|Sreyleak, pray to the guardian spirit! I will hold the lamp steady!|h:lantern f:sampeah
+x|ពន្លឺចង្កៀងនោះក្តៅណាស់! ឈប់បំភ្លឺមកលើខ្ញុំ!|That lamplight burns! Stop shining it on me!|x:float!scared
+# grave|cemetery|night|fog|epic|តតាំងនៅវាលផ្នូរ|Face-Off at the Cemetery|h:-.35 f:.02 e:.45 x:.72|
+n|សំឡេងតាព្រហ្មលាន់ពីចម្ងាយ ខណៈអ័ព្ទនៅវាលផ្នូររសាត់បាត់។|Ta Prom's voice echoed across the foggy cemetery.|e:point h:lantern f:sampeah x:scared
+e|ត្រឡប់ទៅវិញទៅវិញ្ញាណអើយ! កុំមកបៀតបៀនក្មេងៗស្លូតត្រង់!|Return to the shadows, spirit! Leave these innocent children be!|e:point!angry x:scared
+h|ព្រឹកជិតដល់ហើយ! រត់ទៅ!|Dawn is coming! Flee!|h:lantern x:float!scared
+-|1.8||x:run>1.2 h:cheer f:laugh
+# safe|village|dawn|clear|happy|មេរៀនពេលព្រលឹម|Lesson at Dawn|h:-.25 f:.15 e:.6|flowers:.8
+n|ព្រះអាទិត្យរះឡើង ពន្លឺកក់ក្តៅបណ្តេញភាពភ័យខ្លាចចេញអស់។|The sun rose, warming away every trace of fear.|h:sampeah f:sampeah e:nod!happy
+h|លើកក្រោយ ចៅស្តាប់ដំបូន្មានលោកតាជានិច្ចហើយ!|Next time, we will always listen to your advice, Grandfather!|h:nod!happy f:laugh e:laugh`,
+  },
+
+  egypt_horror: {
+    icon: '🏺', km: 'រន្ធត់អេហ្ស៊ីប', en: 'Mummy Horror', title: ['បណ្តាសាម៉ាំមីក្នុងផ្នូរ', 'Curse of the Mummy'],
+    log: 'អ្នកស្រាវជ្រាវបើកផ្នូរបុរាណអេហ្ស៊ីប ហើយដាស់ស្តេចម៉ាំមីដែលត្រូវបណ្តាសា',
+    cast: {
+      h: ['ដារ៉ា', 'Dara', 'm', 'boy'],
+      f: ['បុប្ផា', 'Bopha', 'f', 'girl'],
+      e: ['លោកគ្រូ', 'Professor', 'm', 'father'],
+      x: ['ស្តេចម៉ាំមី', 'Mummy King', 'm', 'mummy'],
+    },
+    text: `
+# door|ruins|dusk|wind|tense|មាត់ទ្វារផ្នូរបុរាណ|The Ancient Tomb Gate|h:-.45 f:-.1 e:.38|lamp:.78
+n|ពេលថ្ងៃលិច ក្រុមស្រាវជ្រាវឈរនៅមុខប្រាសាទបុរាណដ៏អាថ៌កំបាំង។|At dusk, the explorers stood before the mysterious ancient ruins.|e:point h:lantern f:think
+e|ប្រយ័ត្នណា! គេតំណាលថា ផ្នូរនេះមានបណ្តាសារបស់ស្តេចម៉ាំមី!|Be careful! Legend says this tomb holds the curse of the Mummy King!|e:talk h:nod f:scared
+h|ចុះមើលតែមួយភ្លែតទេលោកគ្រូ យើងមិនប៉ះអ្វីផ្តេសផ្តាសទេ!|Just a quick look, Professor. We will not disturb a single relic!|h:walk>.1 f:walk>.25
+# tomb|crypt|night|clear|calm|បន្ទប់សាកសពម៉ាំមី|The Sarcophagus Chamber|h:-.5 f:-.18 e:.18|chest:.55 crown:.45 gem:.32 candle:-.65
+n|ខាងក្នុងផ្នូរងងឹត មានភ្លើងទៀនព្រិចៗ និងប្រអប់មាសដ៏ចំណាស់។|Inside the dark crypt, candles flickered beside a gilded royal sarcophagus.|h:lantern f:shock e:read
+f|ដារ៉ា មើលមកុដមាស និងត្បូងនោះស្អាតណាស់!|Dara, look how bright that golden crown and gem are!|f:point!happy h:think
+e|កុំប៉ះមកុដនោះ! វាជារបស់ស្តេចដែលកំពុងផ្ទំ!|Do not touch the crown! It belongs to the sleeping king!|e:point!angry
+# wake|crypt|night|fog|tense|ស្តេចម៉ាំមីភ្ញាក់ឡើង|The Mummy King Awakens|h:-.55 f:-.28 e:.02 x:.6|chest:.55 crown:.45
+n|ស្រាប់តែដីញ័ររញ្ជួយ! គម្របផ្នូរបើកឡើង ហើយស្តេចម៉ាំមីក្រោកឈរ!|Suddenly the ground shook! The sarcophagus opened and the Mummy King rose!|x:float h:shock f:scared e:scared
+x|អ្នកណាហ៊ានចូលមករំខានដំណេករាប់ពាន់ឆ្នាំរបស់យើង?|Who dares disturb my sleep of a thousand years?|x:angry!angry h:scared
+f|រត់ទៅ! គាត់ភ្ញាក់ហើយ!|Run! He is awake!|f:scared!scared e:scared
+# chase|crypt|night|fog|tense|ការរត់គេចក្នុងផ្នូរ|Chase Through the Crypt|h:-.68 f:-.42 e:-.15 x:.42|candle:-.75
+n|ស្តេចម៉ាំមីដើរដេញតាមក្រោមពន្លឺភ្លើងទៀនញ័រទទ្រើត!|The Mummy King stalked forward beneath flickering tomb flames!|h:run>-.45 f:run>-.2 e:run>.05 x:walk>.28
+e|ដារ៉ា! ដាក់មកុដមាស និងត្បូងត្រឡប់ទៅកន្លែងដើមវិញ ទើបបណ្តាសារលាយ!|Dara! Return the golden crown and gem to break the curse!|e:point!scared h:nod
+# seal|crypt|night|clear|epic|បំបែកបណ្តាសា|Breaking the Curse|h:.12 f:-.32 e:-.62 x:.55|chest:.55 crown:.48
+n|ដារ៉ាប្រមូលសេចក្តីក្លាហាន ហុចមកុដមាសត្រឡប់ទៅកន្លែងគោរពវិញ។|Gathering his courage, Dara respectfully returned the golden crown.|h:give f:sampeah e:nod x:idle
+h|សូមអភ័យទោសស្តេចអើយ! ពួកយើងសូមគោរព និងប្រគល់ជូនវិញ!|Forgive us, Your Majesty! We return your crown with respect!|h:sampeah f:sampeah
+x|...អ្នកចេះគោរពបុព្វបុរស។ បណ្តាសាត្រូវបានលើកលែង!|...You respect the ancestors. The curse is lifted!|x:kneel!sad e:nod!happy
+# out|ruins|dawn|clear|happy|រួចផុតពីផ្នូរ|Escape to Sunrise|h:-.25 f:.12 e:.52|flowers:.78
+n|ពួកគេចេញមកដល់ខាងក្រៅ ចំពេលព្រះអាទិត្យរះចាំងភ្លឺ។|They stepped outside just as sunrise spilled across the ruins.|h:cheer f:laugh e:clap
+f|អស្ចារ្យណាស់! លើកក្រោយយើងមើលតែដោយភ្នែក កុំប៉ះវត្ថុបុរាណ!|Amazing! Next time we look with our eyes and never disturb ancient relics!|f:laugh h:nod!happy e:laugh`,
+  },
+
+  dragon_legend: {
+    icon: '🐉', km: 'នាគទេវកថា', en: 'Dragon Legend', title: ['សង្គ្រាមនាគភ្លើង និងនាគទឹកកក', 'War of Fire and Frost Dragons'],
+    log: 'នាគភ្លើង នាគទឹកកក និងព្រះនាគរាជខ្មែរ ប្រយុទ្ធគ្នានៅភ្នំភ្លើងនាគ និងជ្រោះប៊ូស្រា',
+    cast: {
+      h: ['មេទ័ពដារ៉ា', 'Prince Dara', 'm', 'prince'],
+      f: ['នាគទឹកកក', 'Frost Dragon', 'f', 'ice_dragon'],
+      e: ['ព្រះនាគរាជ', 'Khmer Naga', 'm', 'khmer_naga'],
+      x: ['នាគភ្លើង', 'Fire Dragon', 'm', 'euro_dragon'],
+    },
+    text: `
+# falls|bousra|day|clear|epic|ទឹកដីជ្រោះប៊ូស្រា|Realm of Bousra Falls|h:-.35 f:.25 e:.68|gem:.05
+n|នៅជ្រោះប៊ូស្រាដ៏ត្រជាក់ នាគទឹកកក និងព្រះនាគរាជថែរក្សាគុជទិព្វ។|At cool Bousra Falls, the Frost Dragon and Khmer Naga guarded the sacred pearl.|h:sampeah f:idle e:idle
+h|ភ្នំភ្លើងនាគកំពុងផ្ទុះ! សូមមេត្តាជួយសង្គ្រោះនគរផង!|Dragon Volcano is erupting! Please help save our kingdom!|h:point!scared
+e|ដល់ពេលហើយ! ហោះទៅបញ្ឈប់នាគភ្លើងទាំងអស់គ្នា!|The hour has come! Let us stop the Fire Dragon together!|e:angry f:angry
+# peak|volcano|dusk|wind|epic|នាគភ្លើងព្រួសអគ្គិសនី|Fire Dragon Unleashed|h:-.58 f:-.12 x:.54|
+n|កម្អែលភ្លើងហូរក្រហម! នាគភ្លើងព្រួសភ្លើងក្តៅគគ្រឹគកាត់មេឃ!|Lava poured down as the Fire Dragon unleashed blazing flames!|x:angry f:angry h:shield
+x|គ្មានអ្នកណាអាចទប់ស្កាត់កម្លាំងភ្លើងរបស់យើងបានទេ!|Nobody can resist my volcanic fire!|x:angry!angry
+f|ទទួលរលកទឹកកកត្រជាក់នេះទៅ!|Face this storm of frost!|f:angry x:shock
+# truce|volcano|dawn|clear|happy|សន្តិភាពលើកំពូលភ្នំ|Peace Above the Peak|h:-.32 f:.05 e:.42 x:.75|gem:.05
+n|ព្រឹកឡើង ព្រះនាគរាជនាំពន្លឺសន្តិភាពមកគ្របដណ្តប់។|At dawn, the Khmer Naga brought golden harmony across the peak.|h:cheer f:idle e:idle x:kneel!sad
+h|ទឹក និងភ្លើងរួមគ្នា ទើបនគរមានតុល្យភាព!|Fire and frost united keep the kingdom in balance!|h:cheer f:cheer`,
+  },
+
+  kaiju_city: {
+    icon: '🦖', km: 'Kaiju យក្ស', en: 'Kaiju Titans', title: ['ហ្កតស៊ីឡា និងគីងកុងនៅកោះពេជ្រ', 'Godzilla vs King Kong'],
+    log: 'ហ្កតស៊ីឡាបាញ់ Atomic Breath ប្រយុទ្ធជាមួយគីងកុងកណ្តាលកោះពេជ្រ និងទីក្រុងបាក់បែក',
+    cast: {
+      h: ['សុខា', 'Sokha', 'm', 'boy'],
+      f: ['គីងកុង', 'King Kong', 'm', 'kingkong'],
+      e: ['បុប្ផា', 'Bopha', 'f', 'girl'],
+      x: ['ហ្កតស៊ីឡា', 'Godzilla', 'm', 'godzilla'],
+    },
+    text: `
+# harbor|koh_pich|night|clear|tense|រលកយក្សនៅកោះពេជ្រ|Waves at Koh Pich|h:-.62 e:-.38 x:.52|
+n|យប់ស្ងាត់នៅកោះពេជ្រ កង់វិលភ្លឺចិញ្ចាច ស្រាប់តែទឹកទន្លេរញ្ជួយ!|Koh Pich sparkled under night lights, then the river surged!|x:angry h:shock e:scared
+h|បុប្ផា! មើលទៅទន្លេ! ហ្កតស៊ីឡាចេញមកហើយ!|Bopha! Look at the river! Godzilla has risen!|h:point!scared
+# ruined|kaiju_city|night|wind|epic|Atomic Breath ទល់គីងកុង|Atomic Breath vs Kong|f:-.42 x:.42 h:-.78|
+n|កណ្តាលទីក្រុងបាក់បែក ហ្កតស៊ីឡាបាញ់ Atomic Breath ពណ៌ខៀវភ្លឺចិញ្ចាច!|Amid the ruined city, Godzilla blasted a roaring cyan Atomic Breath!|x:angry f:angry h:scared
+f|អូរ៉ា! ការពារទីក្រុង!|ROAR! Protect the city!|f:cheer x:angry
+-|2.0||f:push x:angry h:cheer
+# dawn|koh_pich|dawn|clear|happy|ព្រឹកសុវត្ថិភាព|Calm at Dawn|h:-.35 e:-.05 f:.42|flowers:.65
+n|សន្តិភាពត្រឡប់មកភ្នំពេញវិញ ក្រោមពន្លឺព្រះអាទិត្យរះ។|Calm returned to Phnom Penh beneath the golden sunrise.|h:cheer e:clap f:idle`,
+  },
+
+  hero_team: {
+    icon: '🦸', km: 'វីរបុរស', en: 'Hero Team', title: ['ក្រុមវីរបុរសសង្គ្រោះទីក្រុង', 'Heroes Save the City'],
+    log: 'ក្រុមវីរបុរសបាញ់ Repulsor Beam, រន្ទះ, វិមាត្រវេទមន្ត និង Ki Aura ការពារកោះពេជ្រ',
+    cast: {
+      h: ['Iron Tech', 'Iron Tech', 'm', 'hero_iron'],
+      f: ['Thor', 'Thunder God', 'm', 'hero_thor'],
+      e: ['Strange', 'Mystic Mage', 'm', 'hero_strange'],
+      x: ['Saiyan', 'Ki Fighter', 'm', 'hero_saiyan'],
+    },
+    text: `
+# gather|koh_pich|night|clear|epic|ប្រមូលផ្តុំវីរបុរស|Heroes Assemble|h:-.52 f:-.12 e:.26 x:.62|
+n|មេឃយប់នៅកោះពេជ្រប្រែជាភ្លឺចិញ្ចាច ពេលក្រុមវីរបុរសជួបជុំគ្នា!|The night sky over Koh Pich blazed as the hero team assembled!|h:point f:cheer e:idle x:cheer
+h|ក្រុមយើង! ត្រៀមបើកវិមាត្រ និងទប់ស្កាត់ព្យុះថាមពលនៅទីក្រុង!|Team! Open the portal and protect the city skyline!|h:point
+e|វិមាត្រវេទមន្តបើករួចហើយ! ទៅទាំងអស់គ្នា!|The mystic portal is open! Move out!|e:point f:nod
+# blast|kaiju_city|night|storm|epic|ការវាយបកកម្រិតកំពូល|Ultimate Team Blast|h:-.54 f:-.12 e:.22 x:.58|
+n|Repulsor Beam រន្ទះមេឃ និង Ki Aura ពណ៌មាសផ្ទុះឡើងព្រមគ្នា!|Repulsor beams, sky lightning, and golden Ki erupted together!|h:point f:angry e:point x:angry
+f|រន្ទះអាកាស! ចុះមក!|Sky lightning! Strike!|f:angry
+x|ថាមពល Ki កម្រិតកំពូល! ហា៎!|Ultimate Ki energy! HAAA!|x:cheer!happy
+# win|koh_pich|dawn|clear|happy|ជ័យជម្នះទីក្រុង|Victory at Sunrise|h:-.45 f:-.15 e:.18 x:.52|trophy:.0
+n|ព្រឹកឡើង ទីក្រុងភ្នំពេញភ្លឺស្រស់បំព្រង។ វីរបុរសទាំងអស់អបអរជ័យជម្នះ!|At sunrise the city shone bright as the heroes celebrated victory!|h:cheer f:clap e:nod x:cheer`,
+  },
 };
 
 // Continuation chapters: usable after any story above, with the same three leads.

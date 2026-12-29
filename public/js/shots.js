@@ -10,8 +10,70 @@ const BODY = a => BODY_SET(a) || a.startsWith('wear:') || a.startsWith('shoulder
 const small = a => a.startsWith('hold:'), named = has('cook plant pick feed water wash read write type paint give hold lantern eat drink phone'), HANDS = a => small(a) || named(a), FACE = has('cry laugh shock scared angry think');
 const TIGHTER = { wide: 'full', full: 'mid', mid: 'close', detail: 'close', close: 'mid', prop: 'wide' };
 
-// Where the words may be cut: after punctuation or at a space, as a share of the line.
-function pauses(text) { const out = []; for (const m of text.matchAll(/[។!?៖,;.]\s*|\s+/g)) { const e = m.index + m[0].length; if (e > 5 && e < text.length - 5) out.push(e / text.length); } return out; }
+const segKm = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('km', { granularity: 'word' })
+  : null;
+
+// Weighted spoken duration estimate for Khmer & Latin text (ignores silent ZW chars & coeng markers, adds punctuation pauses).
+// Shared by shots.js and re-exported by stage.js (Fix B5 / #13 — single source, zero circular import).
+export function spokenWeight(str) {
+  const s = String(str || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
+  let w = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i], code = ch.charCodeAt(0);
+    if (code === 0x17D2) continue; // Khmer subscript joiner (silent)
+    if (i > 0 && s.charCodeAt(i - 1) === 0x17D2) { w += .55; continue; } // subscript consonant
+    if (code >= 0x17B6 && code <= 0x17D3 || code === 0x17DD) { w += .25; continue; } // dependent vowels/diacritics
+    if (/\s/.test(ch)) { w += .12; continue; }
+    if (/[។៕!?…]/.test(ch)) { w += 2.8; continue; }
+    if (/[,;៖]/.test(ch)) { w += 1.8; continue; }
+    if (/["'()«»“”\-–—]/.test(ch)) { w += .05; continue; }
+    w += 1;
+  }
+  return max(.25, w);
+}
+
+function segmentWords(text) {
+  const s = String(text || '');
+  if (!s) return [];
+  if (segKm && /[\u1780-\u17FF]/.test(s)) {
+    const out = [];
+    for (const seg of segKm.segment(s)) {
+      out.push({ start: seg.index, end: seg.index + seg.segment.length, text: seg.segment });
+    }
+    return out;
+  }
+  return [...s.matchAll(/\S+|\s+/g)].map(m => ({ start: m.index, end: m.index + m[0].length, text: m[0] }));
+}
+
+function sliceBySpokenWeight(text, f0, f1) {
+  const s = String(text || '');
+  if (!s) return '';
+  const total = spokenWeight(s);
+  const words = segmentWords(s);
+  if (!words.length) return s;
+  let acc = 0;
+  const out = [];
+  for (const w of words) {
+    const ww = spokenWeight(w.text);
+    const mid = (acc + ww * 0.5) / total;
+    acc += ww;
+    if (mid >= f0 && mid <= f1) out.push(w.text);
+  }
+  return out.join('');
+}
+
+// Where the words may be cut: after punctuation or at a space, weighted by spoken Khmer duration (not raw UTF-16 length!).
+function pauses(text) {
+  const s = String(text || '');
+  const total = spokenWeight(s);
+  const out = [];
+  for (const m of s.matchAll(/[។!?៖,;.]\s*|\s+/g)) {
+    const e = m.index + m[0].length;
+    if (e > 4 && e < s.length - 4) out.push(spokenWeight(s.slice(0, e)) / total);
+  }
+  return out;
+}
 // Moves a cut to the quietest moment close by, so it falls between words.
 function quiet(b, t) { const env = b.clip?.env; if (!env) return t; let best = t, low = Infinity; for (let d = -15; d <= 15; d++) { const v = env[round((t - b.v0) * 50) + d]; if (v === undefined) continue; const q = v + abs(d) * .012; if (q < low) { low = q; best = t + d / 50; } } return best; }
 
@@ -63,8 +125,8 @@ export function planShots(seg, cast, lang, { at, riding, changed }) {
     }
     cuts.forEach((t, i) => {
       let shot = list[i % list.length];
-      // a phrase that names somebody shows that person
-      const a = (t - b.v0) / (b.v1 - b.v0), z = ((cuts[i + 1] ?? b.v1) - b.v0) / (b.v1 - b.v0), part = text.slice(max(0, round(a * text.length)), round(z * text.length));
+      // a phrase that names somebody shows that person (aligned to Khmer spoken weight & word boundaries!)
+      const a = max(0, min(1, (t - b.v0) / max(0.05, b.v1 - b.v0))), z = max(a, min(1, ((cuts[i + 1] ?? b.v1) - b.v0) / max(0.05, b.v1 - b.v0))), part = sliceBySpokenWeight(text, a, z);
       if (i && !says && shot.size !== 'prop') { const named = roles.filter(r => cast[r].name[lang] && part.includes(cast[r].name[lang]) && seen(r, t)); if (named.length && !named.some(r => shot.who?.includes(r))) shot = { size: named.length > 1 ? 'full' : 'mid', who: named.slice(0, 3) }; }
       add(t, shot);
     });

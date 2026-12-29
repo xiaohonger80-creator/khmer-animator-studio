@@ -19,8 +19,16 @@ export const SFX_BOARD_ITEMS = [
   { key: 'applause',  icon: '👏', km: 'ទះដៃអបអរ (Applause)' },
   { key: 'laugh',     icon: '😂', km: 'សើចសប្បាយ (Laugh)' },
   { key: 'heartbeat', icon: '💓', km: 'បេះដូងលោត (Heartbeat)' },
-  { key: 'whoosh',    icon: '💨', km: 'ប្តូរឈុត (Whoosh)' },
-  { key: 'pop',       icon: '💥', km: 'លោតពាក្យ (Pop)' },
+  { key: 'whoosh',        icon: '💨', km: 'ប្តូរឈុត (Whoosh)' },
+  { key: 'pop',           icon: '💥', km: 'លោតពាក្យ (Pop)' },
+  { key: 'sword_clash',   icon: '⚔️', km: 'ដាវប៉ះគ្នា (Sword)' },
+  { key: 'arrow_fire',    icon: '🏹', km: 'ព្រួញភ្លើង (Arrow)' },
+  { key: 'war_drum',      icon: '🪘', km: 'ស្គរចម្បាំង (War Drum)' },
+  { key: 'elephant_roar', icon: '🐘', km: 'ដំរីស្រែក (Elephant)' },
+  { key: 'horse_gallop',  icon: '🐎', km: 'សេះរត់ (Gallop)' },
+  { key: 'ghost_wind',    icon: '🌬️', km: 'ខ្យល់យប់ខ្មោច (Wind)' },
+  { key: 'ghost_shimmer', icon: '👻', km: 'សំឡេងរន្ធត់ (Ghost)' },
+  { key: 'laser_blast',   icon: '⚡', km: 'ថាមពលវីរបុរស (Beam)' },
 ];
 
 const memo = new Map();
@@ -99,12 +107,61 @@ export function synthSfx(key) {
       return cache('s_tick', () => synth(0.06, t => sin(TAU * 1240 * t) * exp(-t * 58) * 0.24));
     case 'oar':
       return cache('s_oar', () => { let p = 0; return synth(0.75, t => { p += (noise() - p) * 0.18; return p * sin(t / 0.75 * PI) * 0.22; }); });
+    case 'sword_clash':
+      return cache('s_sword', () => synth(0.55, t => (
+        sin(TAU * (1480 + 340 * sin(TAU * 19 * t)) * t) * 0.34 +
+        sin(TAU * 2310 * t) * 0.24 +
+        sin(TAU * 3490 * t) * 0.14 +
+        noise() * 0.38 * exp(-t * 28)
+      ) * exp(-t * 7.8) * 0.56));
+    case 'arrow_fire':
+      return cache('s_arrow', () => { let p = 0; return synth(0.62, t => {
+        const sweep = 0.04 + 0.36 * sin(t / 0.62 * PI);
+        p += (noise() - p) * sweep;
+        const crack = noise() * (t > 0.18 && t < 0.45 ? 0.22 : 0.06);
+        return (p * 0.7 + crack) * pow(sin(t / 0.62 * PI), 1.1) * 0.52;
+      }); });
+    case 'war_drum':
+      return cache('s_wardrum', () => synth(1.15, t => {
+        const hit = d => d < 0 ? 0 : (sin(TAU * (68 * d + 12 * (1 - exp(-d * 20)))) + 0.25 * sin(TAU * 134 * d)) * exp(-d * 5.2);
+        return (hit(t - 0.02) + hit(t - 0.42) * 0.85 + hit(t - 0.64) * 0.96) * 0.68;
+      }));
+    case 'elephant_roar':
+      return cache('s_elephant', () => synth(1.25, t => {
+        const f = t < 0.28 ? 310 + t * 1450 : 715 - (t - 0.28) * 260 + sin(TAU * 26 * t) * 48;
+        const env = min(1, t * 14) * exp(-max(0, t - 0.25) * 2.1);
+        return (sin(TAU * f * t) * 0.48 + sin(TAU * f * 1.98 * t) * 0.3 + noise() * 0.14) * env * 0.44;
+      }));
+    case 'horse_gallop':
+      return cache('s_gallop', () => synth(1.1, t => {
+        const hoof = d => (d >= 0 && d < 0.09) ? (sin(TAU * 175 * d) * 0.55 + noise() * 0.32 * exp(-d * 55)) * exp(-d * 34) : 0;
+        let v = 0;
+        for (const base of [0.0, 0.38, 0.76]) v += hoof(t - base) + hoof(t - base - 0.09) * 0.82 + hoof(t - base - 0.2) * 0.9;
+        return v * 0.46;
+      }));
+    case 'ghost_wind':
+      return cache('s_ghostwind', () => { let p = 0; return synth(2.2, t => {
+        const cut = 0.03 + 0.07 * (0.5 + 0.5 * sin(TAU * 0.6 * t));
+        p += (noise() - p) * cut;
+        const whistle = sin(TAU * (340 + 75 * sin(TAU * 0.55 * t)) * t) * 0.08;
+        return (p * 0.8 + whistle) * sin(t / 2.2 * PI) * 0.46;
+      }); });
+    case 'ghost_shimmer':
+      return cache('s_ghostshim', () => synth(1.8, t => (
+        sin(TAU * 622 * t) * 0.26 + sin(TAU * 631 * t) * 0.24 +
+        sin(TAU * 932 * t) * 0.18 + sin(TAU * 1244 * t) * 0.12
+      ) * min(1, t * 5) * exp(-t * 1.5) * 0.36));
+    case 'laser_blast':
+      return cache('s_laser', () => synth(0.72, t => {
+        const f = 540 * exp(-t * 3.2) + 64;
+        return (sin(TAU * f * t) * 0.52 + sin(TAU * f * 2.5 * t) * 0.22 + noise() * 0.18 * exp(-t * 8)) * exp(-t * 3.4) * 0.5;
+      }));
     default:
       return cache('s_pop', () => synth(0.12, t => sin(TAU * 600 * t) * exp(-t * 26) * 0.25));
   }
 }
 
-// ---------- #13 Gentle Harmonic BGM Variety Layer (6 selectable styles) ----------
+// ---------- #13 Gentle Harmonic BGM Variety Layer (6 selectable styles + Per-Mood Auto-Switch!) ----------
 const BGM_PROFILES = {
   roneat:    { notes: [62, 64, 66, 69, 71, 69], step: 0.42, timbre: 'bright', gain: 0.065 },
   flute:     { notes: [62, 67, 69, 64, 62],     step: 0.95, timbre: 'soft',   gain: 0.070 },
@@ -112,7 +169,11 @@ const BGM_PROFILES = {
   comedy:    { notes: [64, 67, 71, 69, 72, 67], step: 0.28, timbre: 'bouncy', gain: 0.055 },
   cinematic: { notes: [50, 57, 53, 55],         step: 1.45, timbre: 'deep',   gain: 0.078 },
   calm:      { notes: [60, 62, 64, 67, 64],     step: 1.20, timbre: 'soft',   gain: 0.050 },
+  tense:     { notes: [50, 51, 50, 48],         step: 1.15, timbre: 'deep',   gain: 0.064 },
+  sad:       { notes: [57, 60, 55, 52],         step: 1.35, timbre: 'soft',   gain: 0.052 },
+  epic:      { notes: [50, 57, 62, 57, 53, 60], step: 0.72, timbre: 'deep',   gain: 0.074 },
 };
+const MOOD_TO_BGM = { calm: 'calm', happy: 'roneat', tense: 'tense', sad: 'sad', funny: 'comedy', epic: 'epic' };
 
 function renderBgmBar(styleKey) {
   const p = BGM_PROFILES[styleKey] || BGM_PROFILES.roneat;
@@ -217,10 +278,13 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
     return false;
   };
 
-  // #13 Subtle BGM Variety Bed (only when user switched away from default or enabled bed level)
+  // #13 Subtle Per-Mood Auto-Switching BGM Bed (crossfades smoothly when calm → tense → epic → happy!)
+  const musicSlider = typeof window !== 'undefined' && window?.studio?.set?.music != null ? window.studio.set.music : 0.8;
+  const moodSegs = (tl.segs || []).filter(s => s.scene && s.mood);
+  const hasMoodVariety = new Set(moodSegs.map(s => s.mood)).size > 1;
   if (cinemaConfig.bgmStyle && cinemaConfig.bgmStyle !== 'roneat' && (cinemaConfig.bgmBedLevel || 0) > 0.02) {
     const bar = renderBgmBar(cinemaConfig.bgmStyle);
-    const bedLvl = min(0.55, cinemaConfig.bgmBedLevel) * (typeof window !== 'undefined' && window?.studio?.set?.music != null ? window.studio.set.music : 0.8);
+    const bedLvl = min(0.55, cinemaConfig.bgmBedLevel) * musicSlider;
     if (bedLvl > 0.01 && bar.length) {
       let curDuck = 1.0;
       for (let i = 0; i < totalN; i++) {
@@ -230,16 +294,46 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
         if (R !== L) R[i] += v;
       }
     }
+  } else if (hasMoodVariety && musicSlider > 0.05) {
+    const fadeN = floor(0.45 * RATE);
+    for (const sg of moodSegs) {
+      const style = MOOD_TO_BGM[sg.mood] || 'calm';
+      const bar = renderBgmBar(style);
+      const s0 = floor(max(0, sg.t0) * RATE), s1 = min(totalN, floor(sg.t1 * RATE));
+      const lvl = 0.28 * musicSlider;
+      let curDuck = 1.0;
+      for (let i = s0; i < s1; i++) {
+        if ((i - s0) % 4800 === 0) curDuck = isSpeakingAt(i / RATE) ? 0.32 : 1.0;
+        const f = min(1, (i - s0) / max(1, fadeN), (s1 - i) / max(1, fadeN));
+        const v = bar[(i - s0) % bar.length] * lvl * f * curDuck;
+        L[i] += v;
+        if (R !== L) R[i] += v;
+      }
+    }
   }
 
-  // #5 Khmer Cultural Ambient Beds & Mood-Synced Transition SFX
+  // #5 Khmer Cultural, Battle, Horror & Hero Ambient Beds / SFX
   if (cinemaConfig.culturalAmbience) {
+    const SCARY_SET = new Set(['haunted', 'cemetery', 'banyan', 'bananatree', 'crypt', 'asylum', 'well_yard', 'attic']);
     for (const sg of tl.segs || []) {
       if (!sg.scene) continue;
       const { place, time } = sg.scene;
       const out = !INDOOR?.has?.(place);
       if (sg.index > 0 && sg.t0 > 0.4) {
-        mix(synthSfx(sg.mood === 'tense' ? 'drum' : sg.mood === 'funny' ? 'pop' : 'whoosh'), max(0, sg.t0 - 0.22), 0.26, 0);
+        mix(synthSfx(sg.mood === 'epic' || place === 'battlefield' ? 'war_drum' : sg.mood === 'tense' ? 'drum' : sg.mood === 'funny' ? 'pop' : 'whoosh'), max(0, sg.t0 - 0.22), 0.28, 0);
+      }
+      if (place === 'battlefield') {
+        mix(synthSfx('war_drum'), sg.t0 + 0.15, 0.34, 0);
+        if (sg.mood !== 'happy' && time !== 'dawn') {
+          for (let t = sg.t0 + 1.2; t < sg.t1 - 0.6; t += 3.6) mix(synthSfx('arrow_fire'), t, 0.24, t % 7 < 3.5 ? -0.35 : 0.35);
+        }
+      }
+      if (SCARY_SET.has(place)) {
+        mix(synthSfx('ghost_wind'), sg.t0 + 0.2, 0.28, 0);
+        mix(synthSfx('ghost_shimmer'), sg.t0 + 1.1, 0.22, 0.25);
+      }
+      if (place === 'volcano' || place === 'kaiju_city') {
+        mix(synthSfx('war_drum'), sg.t0 + 0.1, 0.26, 0);
       }
       if (out && (time === 'morning' || time === 'dawn')) {
         mix(synthSfx('rooster'), sg.t0 + 0.4, 0.24, -0.35);
@@ -247,10 +341,30 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
       if (place === 'temple' || place === 'pagoda') {
         mix(synthSfx('bell'), sg.t0 + 0.25, 0.22, 0.25);
       }
-      if (out && time === 'night') {
+      if (out && time === 'night' && !SCARY_SET.has(place) && place !== 'battlefield') {
         for (let t = sg.t0 + 1.4; t < sg.t1 - 0.8; t += 4.2) {
           mix(synthSfx('frog'), t, 0.16, t % 8 < 4 ? -0.4 : 0.4);
         }
+      }
+    }
+    // Action-synced Battle / Ride / Hero Attack SFX
+    const castMap = tl.story?.cast || {};
+    for (const b of tl.beats || []) {
+      const acts = b.acts || [];
+      if (acts.some(a => a.action === 'sword' || a.action === 'spear' || a.action === 'shield')) {
+        mix(synthSfx('sword_clash'), max(0, b.v0 + 0.12), 0.28, 0.15);
+      }
+      if (acts.some(a => a.action === 'bow')) {
+        mix(synthSfx('arrow_fire'), max(0, b.v0 + 0.18), 0.26, -0.2);
+      }
+      if (acts.some(a => a.action === 'warhorse' || a.action === 'horse')) {
+        mix(synthSfx('horse_gallop'), max(0, b.t0 + 0.1), 0.24, -0.15);
+      }
+      if (acts.some(a => a.action === 'warelephant' || a.action === 'elephant')) {
+        mix(synthSfx('elephant_roar'), max(0, b.t0 + 0.25), 0.26, 0.18);
+      }
+      if (acts.some(a => /^(godzilla|hero_iron|hero_thor|hero_saiyan|hero_ultra)$/.test(castMap[a.role]?.look || '') && /angry|point|cheer/.test(a.action))) {
+        mix(synthSfx('laser_blast'), max(0, b.v0 + 0.14), 0.25, 0);
       }
     }
   }

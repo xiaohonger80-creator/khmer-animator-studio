@@ -3,6 +3,7 @@
 import { cinemaConfig } from './cinema-config.js';
 import { INDOOR } from './places.js';
 import { spokenWeight } from './stage.js';
+import { claimOverlaySlot } from './overlay-slots.js';
 
 const { sin, cos, abs, min, max, floor, PI } = Math;
 const TAU = PI * 2;
@@ -385,6 +386,7 @@ export function drawBrollCutaway(stage, c, frame) {
   else if (/លុយ|ប្រាក់|ចំណេញ|លក់ដាច់|money|profit|sale|riel|\$/i.test(txt)) kind = 'money';
   else if (/ខេត្ត|ផែនទី|កម្ពុជា|ភ្នំពេញ|សៀមរាប|បាត់ដំបង|map|cambodia|province/i.test(txt)) kind = 'map';
   if (!kind) return;
+  if (!claimOverlaySlot('top-right', 'broll', 85)) return;
 
   const u = S?.u || min(W, H) / 720;
   const a = ease((bt - 0.25) / 0.25) * ease((2.45 - bt) / 0.3);

@@ -1,6 +1,6 @@
 // Builds, extends, imports and checks stories.
 import { GENRES, ARCS } from './stories.js';
-import { newStory, nextPart, plotsLeft } from './newstory.js';
+import { newStory, nextPart, plotsLeft, hasPlots } from './newstory.js';
 import { RIDES } from './vehicles.js';
 import { INDOOR } from './places.js';
 import { PLACES, TIMES, WEATHERS, MOODS, EMOTIONS, PROPS, LOOKS, ACTIONS, ROLES, CUTS, VIEWS } from './catalog.js';
@@ -98,6 +98,7 @@ export function buildStory({ genre, cast: edits = {}, arcs = 0, seed = 1 }) {
 
 // A new story of this genre, different from everything `memory` has seen.
 export function createStory({ genre, cast: edits, arcs, memory, rand }) {
+  if (!hasPlots(genre)) return buildStory({ genre, cast: edits, arcs, seed: Math.floor((rand || Math.random)() * 1e6) + 1 });
   const { parts, plan } = newStory({ genre, edits, arcs, memory, rand }); let s = null; for (const p of parts) s = importAi(p, s);
   return { ...s, genre, plan, seed: Math.floor((rand || Math.random)() * 1e6) + 1 };
 }

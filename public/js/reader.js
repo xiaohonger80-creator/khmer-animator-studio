@@ -5,7 +5,7 @@ import { placesIn } from './cuts.js';
 import { analyzeKhmerName, analyzeDialogueForCharacter } from './khmer-identity.js';
 
 const KIND = {
-  ghost: ['រន្ធត់', /ខ្មោច|វិញ្ញាណ|បណ្តាសា|បណ្ដាសា|លងបន្លាច|ស្រមោលខ្មៅ|ផ្ទះចាស់|ghost|haunted|curse/gi], comedy: ['កំប្លែង', /កំប្លែង|សើចក្អាក|អស់សំណើច|ឡប់ៗ|ច្រឡំ|គួរឱ្យអស់សំណើច|funny|silly|joke/gi],
+  ghost: ['រន្ធត់', /ខ្មោច|វិញ្ញាណ|បណ្តាសា|បណ្ដាសា|លងបន្លាច|ស្រមោលខ្មៅ|ផ្ទះចាស់|អាប|កាសូ|ប្រេត|ព្រាយ|តៃហោង|កន្ទោងខៀវ|ម៉ាំមី|ហ្សុំប៊ី|វ៉ាំផាយអឺ|គ្រោងឆ្អឹង|វាលផ្នូរ|ដើមជ្រៃ|ផ្នូរ|មេធ្មប់|ghost|haunted|curse|krasue|preta|mummy|zombie|vampire|skeleton|cemetery|crypt|asylum/gi], comedy: ['កំប្លែង', /កំប្លែង|សើចក្អាក|អស់សំណើច|ឡប់ៗ|ច្រឡំ|គួរឱ្យអស់សំណើច|funny|silly|joke/gi],
   folk: ['រឿងព្រេង', /ព្រេងនាយ|ស្តេច|ស្ដេច|ព្រះរាជា|ព្រះនាង|វេទមន្ត|ទេវតា|ទន្សាយ|ខ្លា(?!ច|ំង)|យក្ស|once upon|king|princess|magic/gi], adventure: ['ផ្សងព្រេង', /ផ្សងព្រេង|កំណប់|ផែនទី|រូងភ្នំ|ដំណើរផ្សង|គ្រោះថ្នាក់|ភពផ្កាយ|យានអវកាស|treasure|map|cave|adventure|spaceship/gi],
   farm: ['កសិកម្ម', /កសិករ|ដំណាំ|ស្រែ(?!ក)|ចម្ការ|ជីកំប៉ុស|គ្រាប់ពូជ|ភ្ជួរ|ច្រូត|ស្រោចទឹក|farmer|crops?|harvest|field/gi], health: ['កីឡា និងសុខភាព', /ហាត់ប្រាណ|កីឡា|ប្រកួត|បាល់ទាត់|សុខភាព|ម៉ារ៉ាតុង|គ្រូបង្វឹក|exercise|football|match|training|health/gi],
   love: ['ស្នេហា', /ស្នេហា|សង្សារ|ស្រឡាញ់គ្នា|រៀបការ|មង្គលការ|\blove\b|wedding|married/gi], family: ['មនោសញ្ចេតនា', /ម្តាយ|ម្ដាយ|ឪពុក|គ្រួសារ|កូន|នឹករលឹក|ទឹកភ្នែក|អាណិត|family|mother|father|tears/gi],
@@ -14,7 +14,7 @@ const USUAL = { ghost: 'tense', comedy: 'funny', adventure: 'tense', health: 'ha
 // A word only counts when the story does not deny it ("មិនខ្លាច").
 const NOT = /(?:មិន|អត់|លែង|គ្មាន|កុំ|\bnot\b|\bnever\b|\bno\b)[^\s។]{0,6}\s?$/i;
 const FEEL = {
-  tense: /ខ្មោច|ភ័យ|ខ្លាច|គ្រោះ|បាត់ខ្លួន|ព្យុះ|ជួយផង|រត់គេច|ដេញ|ញាប់ញ័រ|ស្រែកឱ្យ|ទឹកជំនន់|ឆេះផ្ទះ|scared|danger|afraid|storm|escape/gi, sad: /យំ|ទឹកភ្នែក|សោក|កម្សត់|ស្លាប់|លាចាកលោក|ឈឺធ្ងន់|អស់សង្ឃឹម|បាត់បង់|ឯកា|ស្រងូត|នឹករលឹក|\bsad|cry|died|lonely|lost hope/gi,
+  tense: /ខ្មោច|អាប|ប្រេត|ព្រាយ|ម៉ាំមី|ហ្សុំប៊ី|វ៉ាំផាយអឺ|តៃហោង|ភ័យ|ខ្លាច|គ្រោះ|បាត់ខ្លួន|ព្យុះ|ជួយផង|រត់គេច|ដេញ|ញាប់ញ័រ|ស្រែកឱ្យ|ទឹកជំនន់|ឆេះផ្ទះ|scared|danger|afraid|storm|escape|mummy|zombie|vampire|haunted/gi, sad: /យំ|ទឹកភ្នែក|សោក|កម្សត់|ស្លាប់|លាចាកលោក|ឈឺធ្ងន់|អស់សង្ឃឹម|បាត់បង់|ឯកា|ស្រងូត|នឹករលឹក|\bsad|cry|died|lonely|lost hope/gi,
   funny: /កំប្លែង|សើចក្អាក|អស់សំណើច|ឡប់ៗ|funny|silly/gi, epic: /ឈ្នះ|ជោគជ័យ|វីរបុរស|ជ័យជម្នះ|ជ័យជំនះ|សម្រេចបាន|victory|won\b|succeed/gi, happy: /សប្បាយ|រីករាយ|សើច(?!ចំអក)|ញញឹម|អបអរ|អរគុណ|សុភមង្គល|happy|smil|laugh|thank/gi,
 };
 const count = (re, text) => { let n = 0; for (const m of text.matchAll(re)) if (!NOT.test(text.slice(Math.max(0, m.index - 14), m.index))) n++; return n; };

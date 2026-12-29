@@ -1,10 +1,20 @@
 // Real animals (on four legs, wings or fins). Drawn with the ground at y 0, facing right. f(c, t, m): m.go = 0..1 walking speed, m.swim = in the river.
-import { blob, shape, limb, INK, shade } from './rig.js';
+import { blob, shape, limb, INK, shade, getRenderLight } from './rig.js';
 const { sin, cos, abs, max, min, PI, floor } = Math;
 
 export const poly = (c, col, pts, line = 2.4) => shape(c, col, c => { pts.forEach((p, i) => p.length === 4 ? c.quadraticCurveTo(...p) : i ? c.lineTo(...p) : c.moveTo(...p)); c.closePath(); }, line);
 export const stroke = (c, col, w, pts) => { c.strokeStyle = col; c.lineWidth = w; c.lineCap = c.lineJoin = 'round'; c.beginPath(); pts.forEach((p, i) => p.length === 4 ? c.quadraticCurveTo(...p) : i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke(); };
-const eye = (c, x, y, r, t, seed = 0) => { if ((t + seed) % 3.7 < .13) stroke(c, INK, 2, [[x - r, y], [x + r, y]]); else { blob(c, x, y, r, r * 1.25, INK, 0); blob(c, x + r * .35, y - r * .45, r * .36, r * .36, '#fff', 0); } };
+const eye = (c, x, y, r, t, seed = 0) => {
+  if ((t + seed) % 3.7 < .13) stroke(c, INK, 2, [[x - r, y], [x + r, y]]);
+  else {
+    const lx = getRenderLight().lx;
+    blob(c, x, y, r * 1.12, r * 1.32, '#fff', 0);
+    blob(c, x + r * .08, y + r * .04, r * .92, r * 1.12, '#3d2820', 0);
+    blob(c, x + r * .08, y + r * .04, r * .58, r * .76, '#140e14', 0);
+    blob(c, x + r * .36 * lx, y - r * .44, r * .38, r * .38, '#fff', 0);
+    blob(c, x - r * .3 * lx, y + r * .42, r * .18, r * .18, 'rgba(255,255,255,.78)', 0);
+  }
+};
 const both = (c, col, w, pts) => { stroke(c, INK, w + 4, pts); stroke(c, col, w, pts); };
 
 // Four-legged animals share one body; the options make the animal.
@@ -41,7 +51,7 @@ function quad(c, t, o, m = {}) {
   const [mw, mh, mc, mr] = mz; if (o.longFace) poly(c, col, [[-w, -h * .3], [-w * .7, -h * 1.15, w * .2, -h * .85], [w * mr + mw, mh * .1], [w * mr + mw * 1.2, mh * 1.5, w * mr - 2, mh * 1.55], [-w * .2, h * .95, -w, -h * .3]]); else blob(c, 0, 0, w, h, col, 2.6);
   if (o.face) o.face(c, w, h); if (mw) blob(c, w * mr + (o.longFace ? mw * .35 : 0), mh * (o.longFace ? .75 : .45), mw, mh, mc || shade(col, .3), o.longFace ? 1.6 : 2);
   const ex = w * .16, nx = w * mr + mw * (o.longFace ? 1.15 : .72), ny = mh * (o.longFace ? .4 : .1);
-  if (o.snout) { blob(c, nx + 1, ny + 2, 5, mh * .8, shade(mc || col, -.12) === mc ? mc : '#dc8f88', 2); for (const q of [-2.4, 2.4]) blob(c, nx + 1, ny + 2 + q, 1.4, 1.6, INK, 0); } else if (o.hoof) blob(c, nx - 1, ny, 1.9, 2.3, INK, 0); else blob(c, nx, ny - 1, 4, 3.2, o.nose || INK, 0);
+  if (o.snout) { blob(c, nx + 1, ny + 2, 5, mh * .8, shade(mc || col, -.12) === mc ? mc : '#dc8f88', 2); for (const q of [-2.4, 2.4]) blob(c, nx + 1, ny + 2 + q, 1.4, 1.6, INK, 0); } else if (o.hoof) blob(c, nx - 1, ny, 1.9, 2.3, INK, 0); else { blob(c, nx, ny - 1, 4, 3.2, o.nose || INK, 0); blob(c, nx + 1.2, ny - 2, 1.3, 0.9, 'rgba(255,255,255,.72)', 0); }
   stroke(c, INK, 1.8, [[nx - 1, ny + mh * .75], [nx - mw * .5, ny + mh * 1.1, nx - mw, ny + mh * .7]]);
   if (o.tusk) both(c, '#fff7e6', 3, [[nx - 5, ny + mh * .7], [nx + 4, ny + mh * .6, nx + 3, ny - 5]]);
   if (o.beard) poly(c, o.beard, [[nx - mw, mh * 1.1], [nx - mw * .2, mh * 1.3], [nx - mw * .9, mh * 2.9]], 1.8);
@@ -70,7 +80,7 @@ function bird(c, t, o, m = {}) {
   const [bl, bh, bc] = beak; if (o.hook) poly(c, bc, [[hx + hr * .6, hy - bh * .8], [hx + hr + bl, hy - bh * .4, hx + hr + bl * .7, hy + bh], [hx + hr * .8, hy + bh * .5]], 1.8); else poly(c, bc, [[hx + hr * .7, hy - bh * .5], [hx + hr + bl, hy + bh * .15], [hx + hr * .7, hy + bh * .65]], 1.8);
   if (o.pouch) poly(c, '#f0b54a', [[hx + hr * .7, hy + 2], [hx + hr + bl, hy + 2], [hx + hr + 8, hy + 22, hx + 2, hy + hr]], 2);
   if (o.face) o.face(c, hx, hy, hr); else eye(c, hx + hr * .25, hy - hr * .15, 2.1, t, rx); if (o.comb) { for (const [x, r] of [[-5, 4.5], [1, 5.5], [6, 4]]) blob(c, hx + x, hy - hr - 1, r, r, '#e0503f', 1.6); blob(c, hx + hr * .8, hy + hr * .85, 3.4, 5, '#e0503f', 1.4); }
-  if (fly) wingAt(0, f); else if (!o.noWing) blob(c, -rx * .2, by - 1, rx * .62, ry * .5, wing, 1.8, .25);
+  if (fly) wingAt(0, f); else if (!o.noWing) { blob(c, -rx * .2, by - 1, rx * .62, ry * .5, wing, 1.8, .25); c.strokeStyle = 'rgba(255,255,255,.22)'; c.lineWidth = 1.6; for (const fy of [-3, 1.5]) { c.beginPath(); c.moveTo(-rx * .62, by + fy); c.quadraticCurveTo(-rx * .2, by + fy + 4, rx * .16, by + fy + 1); c.stroke(); } }
 }
 
 // In the river fish swim and jump; anywhere else they are in a basin of water.

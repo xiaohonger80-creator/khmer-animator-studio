@@ -1,11 +1,14 @@
 // Turns a story into a timeline, then draws any moment of it. draw(t) is deterministic, so preview and export match.
 import { infoOf, inUse, findThings, CARGO_PROPS } from './names.js';
 import { SETS, sky, INDOOR, clouds, drawProp, propSize, PROP, FRONT_PROPS, tint, weather } from './places.js';
-import { drawActor, poseAt, blendPose, quadHeadPos, LOOK } from './rig.js';
+import { drawActor, poseAt, blendPose, quadHeadPos, LOOK, setRenderLight } from './rig.js';
 import { RIDES, STAY_ON, isRide, ridePose, passengerPose } from './vehicles.js';
 import { blanket } from './objects.js';
 import { PLACES, TIMES } from './catalog.js';
-import { planShots } from './shots.js';
+import { planShots, spokenWeight } from './shots.js';
+import { drawSwimWaterBack, drawSwimWaterFront } from './riding-animals-pack.js';
+import { drawStyledSubtitle } from './subtitle-styles-ui.js';
+export { spokenWeight };
 const { sin, cos, PI, abs, max, min, floor } = Math;
 const clamp = (v, a, b) => max(a, min(b, v)), lerp = (a, b, k) => a + (b - a) * k, ease = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
 
@@ -14,7 +17,7 @@ export const FULL = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 
 const TITLE = 3.6, END = 4.6, LEAD = .95, TAIL = .75;
 // A straight cut lands on the first word. Only a new part of the story takes a breath.
 const PACE = { cut: [.06, 0, 0], fade: [.5, .12, .55], wipe: [.42, .08, .45], iris: [LEAD, TAIL, .45] }; // lead-in, tail of the scene before, length of the effect
-const SPEED = { walk: .42, run: .85, sneak: .3, umbrella: .38, bucket: .34, swim: .3, ...Object.fromEntries(Object.entries(RIDES).map(([k, r]) => [k, r.speed])) };
+const SPEED = { walk: .42, run: .85, sneak: .3, umbrella: .38, bucket: .34, swim: .3, fly: .9, ...Object.fromEntries(Object.entries(RIDES).map(([k, r]) => [k, r.speed])) };
 const carrySpeed = a => a?.startsWith('wear:') ? .42 : a?.startsWith('shoulder:') ? .34 : a?.startsWith('head:') ? .35 : a?.startsWith('hold:') ? .38 : 0;
 const HAUL_RE = /ដឹក|ដឹង(?=របស់|អង្ករ|ស្រូវ|ផ្លែ|បន្លែ|ឈើ|អុស|ទំនិញ)|ផ្ទុក|រម៉ក|រ៉ឺម៉ក|រឺម៉ក|សណ្តោង|សណ្ដោង|trailer|haul|cargo|load/i;
 export function sceneCargo(scene, driverAct, aboardCount = 0) {
@@ -180,23 +183,7 @@ function wrap(c, text, width) {
   if (cur.trim()) lines.push(cur.trim());
   return lines;
 }
-// Weighted spoken duration estimate for Khmer & Latin text (ignores silent ZW chars & coeng markers, adds punctuation pauses).
-export function spokenWeight(str) {
-  const s = String(str || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
-  let w = 0;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i], code = ch.charCodeAt(0);
-    if (code === 0x17D2) continue; // Khmer subscript joiner (silent)
-    if (i > 0 && s.charCodeAt(i - 1) === 0x17D2) { w += .55; continue; } // subscript consonant
-    if (code >= 0x17B6 && code <= 0x17D3 || code === 0x17DD) { w += .25; continue; } // dependent vowels/diacritics
-    if (/\s/.test(ch)) { w += .12; continue; }
-    if (/[។៕!?…]/.test(ch)) { w += 2.8; continue; }
-    if (/[,;៖]/.test(ch)) { w += 1.8; continue; }
-    if (/["'()«»“”\-–—]/.test(ch)) { w += .05; continue; }
-    w += 1;
-  }
-  return max(.25, w);
-}
+// spokenWeight is implemented in shots.js and re-exported above to avoid circular imports.
 
 // Finds the exact spoken onset/offset inside [b.v0, b.v1] using the 50Hz audio envelope (b.clip.env).
 export function activeSpeechBounds(b) {
@@ -298,7 +285,7 @@ export function subtitleCards(c, b, lang, width, font) {
 }
 
 export class Stage {
-  constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.cache = new Map(); this.subs = new Map(); this.setRatio('16:9', 1); }
+  constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.cache = new Map(); this.subs = new Map(); this._fitCache = new Map(); this.setRatio('16:9', 1); }
   setRatio(ratio, pixel) {
     [this.W, this.H] = SIZES[ratio]; this.ratio = ratio; this.px = pixel;
     this.canvas.width = Math.round(this.W * pixel / 2) * 2; this.canvas.height = Math.round(this.H * pixel / 2) * 2; this.reset();
@@ -318,7 +305,7 @@ export class Stage {
   env(scene, t) {
     const { W, H } = this, tall = H > W * 1.2;
     let n = 0; for (const ch of scene.id) n = (n * 31 + ch.charCodeAt(0)) | 0;
-    return { W, H, u: min(W, H) / 720, h: H * (tall ? .6 : .61), g: H * (tall ? .77 : .8), t, time: scene.time, weather: scene.weather, place: scene.place, seed: abs(n) % 1000, grow: scene.grow[0], wind: { wind: 2.4, storm: 4 }[scene.weather] || 1, rand: seeded(abs(n) % 1000 + 1) };
+    return { W, H, u: min(W, H) / 720, h: H * (tall ? .6 : .61), g: H * (tall ? .77 : .8), t, time: scene.time, weather: scene.weather, mood: scene.mood, place: scene.place, seed: abs(n) % 1000, grow: scene.grow[0], wind: { wind: 2.4, storm: 4 }[scene.weather] || 1, rand: seeded(abs(n) % 1000 + 1) };
   }
   background(scene, S) {
     const key = scene.id + '|' + scene.place + scene.time + scene.weather + (scene.place === 'field' && scene.grow[0] < .2);
@@ -361,7 +348,7 @@ export class Stage {
       const shift = act === 'tractor' && trailer ? -55 * unit * facingOf(st[driver]) : 0;
       return [clamp(W * .9 / w, 1.02, shot.size === 'full' ? 1.35 : 1.7) * push, X(st[driver].x) + shift, g - 105 * unit];
     }
-    const low = r => { const { s, prev } = st[r], b = a => a === 'sleep' ? 95 : a === 'swim' ? 70 : poseAt(a, .5).bob - poseAt(a, .5).y * .5; return prev ? lerp(b(prev.action), b(s.action), ease((t - s.t) / .38)) : b(s.action); };
+    const low = r => { const { s, prev } = st[r], b = a => a === 'sleep' ? 95 : a === 'swim' ? 70 : a === 'fly' ? -78 : poseAt(a, .5).bob - poseAt(a, .5).y * .5; return prev ? lerp(b(prev.action), b(s.action), ease((t - s.t) / .38)) : b(s.action); };
     const L0 = LOOK[tl.story.cast[lead].look];
     const head = (L0.quadruped ? abs(quadHeadPos(L0, poseAt(st[lead].s.action, t - sg.t0), t - sg.t0).ly) : 160 - low(lead)) * unit * k, room = W * .86 / (max(...xs) - min(...xs) + 190 * u);
     if (who.length > 1 || shot.size === 'full') return [clamp(min(1.5 / tallest ** .6, room), 1.02, 1.85) * push, x, g - 88 * unit * tallest];
@@ -372,6 +359,7 @@ export class Stage {
   }
   drawScene(sg, t, tl, opts = {}) {
     const c = this.c, scene = sg.scene, lt = t - sg.t0, S = this.env(scene, lt), { W, H } = S, span = W * .42, scale = 1.5 * S.u;
+    setRenderLight(scene.time || 'day', scene.weather || 'clear');
     const maxScale = max(1, ...scene.actors.map(a => LOOK[tl.story.cast[a.role]?.look]?.scale || 1));
     const crowd = (scene.actors.length > 4 ? (W < H ? .8 : .9) : 1) * (maxScale > 1.8 ? min(1, 1.72 / maxScale) : 1);
     const p = ease((t - sg.t0) / (sg.t1 - sg.t0)); S.grow = lerp(scene.grow[0], scene.grow[1], p);
@@ -449,17 +437,27 @@ export class Stage {
         heads[a.role] = actorHeadWorld(bx, by, pose, cast.look, 1, scale * .9);
         c.save(); c.translate(bx, by); drawActor(c, { pose, look: cast.look, dir: 1, scale: scale * .9, emo: s.emo, mouth, t: lt + off, seed: off, noShadow: 1 }); c.translate(6 * S.u, 0); c.scale(1.45 * S.u, 1.45 * S.u); blanket(c); c.restore(); continue;
       }
-      if (s.action === 'swim' && (scene.place === 'river' || scene.place === 'lake')) { // only head and arms above the water
-        const y = S.g - 66 * S.u;
-        heads[a.role] = actorHeadWorld(X(x), y, pose, cast.look, dir, scale * .82);
-        c.save(); c.beginPath(); c.rect(X(x) - 260 * S.u, 0, 520 * S.u, y); c.clip(); c.translate(X(x), y); drawActor(c, { pose, look: cast.look, dir, scale: scale * .82, emo: s.emo, mouth, t: lt + off, seed: off, noShadow: 1 }); c.restore();
-        c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 3 * S.u; for (let i = 0; i < 3; i++) { const k = (lt * .7 + i / 3) % 1; c.globalAlpha = 1 - k; c.beginPath(); c.ellipse(X(x), y, (40 + k * 70) * S.u, (5 + k * 9) * S.u, 0, 0, 7); c.stroke(); } c.globalAlpha = 1; continue;
+      if (s.action === 'swim' && (scene.place === 'river' || scene.place === 'lake')) { // realistic swimming with splashes, kick foam & submerged crest!
+        const sx = X(x), y = S.g - 66 * S.u + sin((lt + off) * 3.4) * 2.6 * S.u;
+        heads[a.role] = actorHeadWorld(sx, y, pose, cast.look, dir, scale * .82);
+        drawSwimWaterBack(c, sx, y, S.u * 1.15, dir, lt + off);
+        c.save(); c.beginPath(); c.rect(sx - 260 * S.u, 0, 520 * S.u, y + 6 * S.u); c.clip(); c.translate(sx, y);
+        drawActor(c, { pose, look: cast.look, dir, scale: scale * .82, emo: s.emo, mouth, t: lt + off, seed: off, noShadow: 1 });
+        c.restore();
+        drawSwimWaterFront(c, sx, y, S.u * 1.15, dir, lt + off);
+        continue;
       }
-      // running or racing on the spot drifts gently, so the body has weight
-      const drift = (s.action === 'run' && !moving) ? sin(lt * .9 + off) * 22 : 0;
-      const ax = X(x) + drift, ay = S.g + (cast.look === 'ghost' ? -6 : 0);
-      heads[a.role] = actorHeadWorld(ax, ay, pose, cast.look, dir, scale * crowd, lt + off);
-      const actCtx = { scene, tl, sg, inRide: false };
+      // running or racing on the spot drifts gently, so the body has weight; flying lifts custom sprites into the sky too!
+      const isCustomFly = !!LOOK[cast.look]?._customSprite && act === 'fly';
+      const flyLift = isCustomFly ? pose.y * scale * crowd * 0.85 : 0;
+      const drift = (s.action === 'run' && !moving) ? sin(lt * .9 + off) * 22 : (act === 'fly' && !moving) ? sin(lt * 1.4 + off) * 14 : 0;
+      const ax = X(x) + drift, ay = S.g + (cast.look === 'ghost' ? -6 : 0) + flyLift;
+      heads[a.role] = actorHeadWorld(ax, ay + (isCustomFly ? 0 : 0), pose, cast.look, dir, scale * crowd, lt + off);
+      const actCtx = { scene, tl, sg, inRide: false, isCustomFly, flyAct: act === 'fly' };
+      if (isCustomFly) {
+        c.fillStyle = 'rgba(24,14,30,0.14)';
+        c.beginPath(); c.ellipse(ax, S.g + 2, 34 * scale * crowd, 7 * scale * crowd, 0, 0, PI * 2); c.fill();
+      }
       this._beforeActor?.(c, a, pose, ax, ay, dir, scale * crowd, cast.look, lt + off, actCtx);
       c.save(); c.translate(ax, ay); drawActor(c, { pose, look: cast.look, dir, scale: scale * crowd, emo: s.emo, mouth, t: lt + off, seed: off, alpha: ghostFade }); c.restore();
       this._afterActor?.(c, a, pose, ax, ay, dir, scale * crowd, cast.look, lt + off, actCtx);
@@ -497,17 +495,32 @@ export class Stage {
     c.save(); c.globalAlpha = k * .62; c.fillStyle = '#17101c'; c.fillRect(0, H / 2 - 112 * u, W, 224 * u); c.globalAlpha = k; c.textAlign = 'center'; c.fillStyle = '#f3c94b'; c.font = this.font(27 * u); c.fillText(en ? `Chapter ${num}` : `ភាគទី ${String(num).replace(/\d/g, d => '០១២៣៤៥៦៧៨៩'[d])}`, W / 2, H / 2 - 38 * u);
     c.font = en ? this.font(52 * u) : this.font(46 * u, 400, 'Moul'); const chName = en ? ch.en.trim() || ch.km : ch.km; this.fit(chName, W * .86); c.fillStyle = '#fff'; c.fillText(chName, W / 2, H / 2 + 42 * u); c.restore();
   }
-  fit(text, w) { const c = this.c, m = c.measureText(text).width; if (m > w) c.font = c.font.replace(/(\d+(?:\.\d+)?)px/, (_, p) => (p * w / m).toFixed(1) + 'px'); }
+  fit(text, w) {
+    const c = this.c, f = c.font, key = `${f}|${text}`;
+    let m = this._fitCache?.get(key);
+    if (m === undefined) {
+      m = c.measureText(text).width;
+      if (this._fitCache) {
+        if (this._fitCache.size >= 512) this._fitCache.clear();
+        this._fitCache.set(key, m);
+      }
+    }
+    if (m > w) c.font = f.replace(/(\d+(?:\.\d+)?)px/, (_, p) => (p * w / m).toFixed(1) + 'px');
+  }
   subtitles(b, t, mode, S) {
     if (mode === 'off') return;
     const c = this.c, { W, H } = this, u = S.u, tall = H > W * 1.2, main = mode === 'en' ? 'en' : 'km', px = (tall ? 38 : 34) * u, width = W * (tall ? .88 : .8);
     const key = `${b.id}|${mode}|${(b.v0 || 0).toFixed(2)}|${(b.v1 || 0).toFixed(2)}|${b.clip ? 1 : 0}`; let cards = this.subs.get(key);
-    if (!cards) { cards = { a: subtitleCards(c, b, main, width, this.font(px)), b: mode === 'both' ? subtitleCards(c, b, 'en', width, this.font(px * .62, 600)) : [] }; this.subs.set(key, cards); }
+    if (!cards) {
+      if (this.subs.size >= 120) this.subs.clear();
+      cards = { a: subtitleCards(c, b, main, width, this.font(px)), b: mode === 'both' ? subtitleCards(c, b, 'en', width, this.font(px * .62, 600)) : [] };
+      this.subs.set(key, cards);
+    }
     const now = l => l.find(k => t < k.t1) || l.at(-1), A = now(cards.a), B = cards.b.length ? now(cards.b) : null; if (!A) return;
-    const lh = main === 'km' ? px * 1.62 : px * 1.3, lh2 = px * .84; let y = H * (tall ? .86 : .945) - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
-    c.save(); c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.globalAlpha = ease((t - A.t0) / .1); c.font = this.font(px);
-    for (const l of A.lines) { this.outline(l, W / 2, y, px, b.who === 'n' ? '#fff' : '#ffe27a'); y += lh; }
-    if (B) { c.font = this.font(px * .62, 600); y += 4 * u - lh + lh2 + px * .2; for (const l of B.lines) { this.outline(l, W / 2, y, px * .62); y += lh2; } } c.restore();
+    const lh = main === 'km' ? px * 1.62 : px * 1.3, lh2 = px * .84;
+    c.save(); c.globalAlpha = ease((t - A.t0) / .1);
+    drawStyledSubtitle(this, b, A, B, px, lh, lh2, u, main);
+    c.restore();
   }
   card(tl, sg, t) {
     const c = this.c, { W, H } = this, u = min(W, H) / 720, title = sg.kind === 'title', ref = title ? tl.segs[1] : tl.segs.at(-2), en = tl.lang === 'en', lt = t - sg.t0;

@@ -2,6 +2,44 @@
 // Strictly additive, zero edits to core engine files, Eco-throttled, try/catch safe.
 import { branding } from './branding-overlay.js';
 import { INDOOR } from './places.js';
+import { PLACES, MOODS } from './catalog.js';
+import { claimOverlaySlot } from './overlay-slots.js';
+
+const _epThumbCache = new Map();
+let _epMiniStage = null;
+function getEpMiniStage(stage, ratio, w = 360) {
+  if (typeof document === 'undefined' || !stage?.constructor) return null;
+  if (!_epMiniStage) {
+    _epMiniStage = new stage.constructor(document.createElement('canvas'));
+  }
+  if (_epMiniStage.ratio !== ratio || Math.abs((_epMiniStage.canvas.width || 0) - w) > 8) {
+    _epMiniStage.setSize(ratio, w);
+  }
+  return _epMiniStage;
+}
+function getEpisodeThumb(stage, tl, pick, key) {
+  if (_epThumbCache.has(key)) return _epThumbCache.get(key);
+  try {
+    const mini = getEpMiniStage(stage, stage.ratio || '16:9', 360);
+    if (!mini) return null;
+    mini.drawScene(pick, Math.min(pick.t1 - 0.05, pick.t0 + 1.0), tl, { plain: true, wide: true });
+    const out = document.createElement('canvas');
+    out.width = mini.canvas.width;
+    out.height = mini.canvas.height;
+    out.getContext('2d').drawImage(mini.canvas, 0, 0);
+    if (_epThumbCache.size >= 8) {
+      const oldest = _epThumbCache.keys().next().value;
+      const c0 = _epThumbCache.get(oldest);
+      if (c0) { c0.width = 0; c0.height = 0; }
+      _epThumbCache.delete(oldest);
+    }
+    _epThumbCache.set(key, out);
+    return out;
+  } catch (e) {
+    console.warn('[cinema:epThumb]', e?.message || e);
+    return null;
+  }
+}
 
 const { sin, cos, abs, min, max, floor, PI } = Math;
 const TAU = PI * 2;
@@ -204,6 +242,7 @@ export function drawPhoneCallFrame(stage, c, frame) {
   if (!beat) return;
   const txt = `${beat.km || ''} ${beat.en || ''}`;
   if (!/ទូរស័ព្ទ|ខល|តេមក|សន្ទនាតាមទូរស័ព្ទ|video call|phone call|calling/i.test(txt)) return;
+  if (!claimOverlaySlot('top-left', 'phoneCall', 85)) return;
 
   const u = S?.u || min(W, H) / 720;
   const cw = min(W * 0.34, 198 * u), ch = 128 * u;
@@ -258,6 +297,7 @@ export function drawNumberCounter(stage, c, frame) {
   if (bt < 0.05 || bt > 2.6) return;
   const hit = extractNumericCounter(`${beat.km || ''} ${beat.en || ''}`);
   if (!hit) return;
+  if (!claimOverlaySlot('upper-center', 'counter', 70)) return;
 
   const u = S?.u || min(W, H) / 720;
   const prog = ease(clamp(bt / 1.15, 0, 1));
@@ -293,6 +333,7 @@ export function drawQuizCountdown(stage, c, frame) {
   if (!isQuizBeat(beat)) return;
   const bt = t - (beat.v0 ?? beat.t0 ?? 0);
   if (bt < 0 || bt > 3.4) return;
+  if (!claimOverlaySlot('top-left', 'quiz', 75)) return;
   const u = S?.u || min(W, H) / 720;
   const n = bt < 1 ? '3' : bt < 2 ? '2' : bt < 3 ? '1' : '💡!';
   const frac = bt < 3 ? 1 - (bt % 1) : 1;
@@ -331,16 +372,37 @@ export function drawNextEpisodeMontage(stage, c, tl, sg, t) {
   rrect(c, mx - 6 * u, my - 6 * u, mw + 12 * u, mh + 42 * u, 14 * u); c.fill(); c.stroke();
   c.save();
   rrect(c, mx, my, mw, mh, 9 * u); c.clip();
-  c.fillStyle = '#1e293b'; c.fillRect(mx, my, mw, mh);
-  const label = pick.scene?.title?.km || `ឈុតទី ${scenes.length - idx}`;
+  const pickIdx = scenes.length - 1 - idx;
+  const cacheKey = `${tl?.story?.title?.km || ''}|${tl?.story?.episode?.n || 0}|${stage.ratio || '16:9'}|${pickIdx}`;
+  const thumb = getEpisodeThumb(stage, tl, pick, cacheKey);
+  if (thumb) {
+    const s = max(mw / thumb.width, mh / thumb.height);
+    const dw = thumb.width * s, dh = thumb.height * s;
+    c.drawImage(thumb, mx + (mw - dw) / 2, my + (mh - dh) / 2, dw, dh);
+    const scrim = c.createLinearGradient(0, my + mh * 0.35, 0, my + mh);
+    scrim.addColorStop(0, 'rgba(15, 23, 42, 0.08)');
+    scrim.addColorStop(1, 'rgba(15, 23, 42, 0.86)');
+    c.fillStyle = scrim;
+    c.fillRect(mx, my, mw, mh);
+  } else {
+    c.fillStyle = '#1e293b';
+    c.fillRect(mx, my, mw, mh);
+  }
+  const en = tl?.lang === 'en';
+  const label = en ? (pick.scene?.title?.en || pick.scene?.title?.km || `Scene ${pickIdx + 1}`) : (pick.scene?.title?.km || `ឈុតទី ${pickIdx + 1}`);
+  const placeKm = en ? (pick.scene?.place || '') : (PLACES[pick.scene?.place] || pick.scene?.place || '');
+  const moodKm = en ? (pick.mood || '') : (MOODS[pick.mood] || pick.mood || '');
+  const metaTxt = [placeKm, moodKm].filter(Boolean).join(' · ');
   c.fillStyle = '#f8fafc';
-  c.font = stage.font(20 * u, 700);
+  c.font = stage.font(18 * u, 700);
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  stage.fit(label, mw - 24 * u);
-  c.fillText(label, mx + mw / 2, my + mh * 0.44);
-  c.fillStyle = '#fde047';
-  c.font = stage.font(13 * u, 600);
-  c.fillText(`▶ ${pick.scene?.place || ''} · ${pick.mood || ''}`, mx + mw / 2, my + mh * 0.68);
+  stage.fit(label, mw - 22 * u);
+  c.fillText(label, mx + mw / 2, my + mh * (thumb ? 0.68 : 0.44));
+  if (metaTxt) {
+    c.fillStyle = '#fde047';
+    c.font = stage.font(13 * u, 600);
+    c.fillText(`▶ ${metaTxt}`, mx + mw / 2, my + mh * (thumb ? 0.86 : 0.68));
+  }
   c.restore();
   c.fillStyle = '#ffe27a';
   c.font = stage.font(14.5 * u, 700);

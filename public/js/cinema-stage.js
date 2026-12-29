@@ -18,6 +18,36 @@ import {
   drawSpeakerSpotlight, drawReactionBurst, drawSceneNumberPill, drawEngagementCta,
 } from './engagement-plus.js';
 import { drawColdOpenTeaser } from './scene-wardrobe.js';
+import {
+  drawAnamorphicScope, drawViralKeywordPop, drawWatchMomentum, drawHookFlashFrame,
+} from './viral-boost-fx.js';
+import { resetOverlaySlots, claimOverlaySlot } from './overlay-slots.js';
+
+const _textWidthCache = new Map();
+function measureCached(c, font, text) {
+  const key = `${font}|${text}`;
+  const hit = _textWidthCache.get(key);
+  if (hit !== undefined) return hit;
+  c.font = font;
+  const w = c.measureText(text).width;
+  if (_textWidthCache.size >= 256) _textWidthCache.clear();
+  _textWidthCache.set(key, w);
+  return w;
+}
+const _hookGradCache = new Map();
+function getHookGradient(c, W, H) {
+  const key = `${W}x${H}`;
+  let g = _hookGradCache.get(key);
+  if (!g) {
+    g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(18, 12, 24, 0.14)');
+    g.addColorStop(0.5, 'rgba(18, 12, 24, 0.25)');
+    g.addColorStop(1, 'rgba(18, 12, 24, 0.56)');
+    if (_hookGradCache.size >= 16) _hookGradCache.clear();
+    _hookGradCache.set(key, g);
+  }
+  return g;
+}
 
 const { sin, cos, abs, min, max, floor, PI } = Math;
 const TAU = PI * 2;
@@ -713,7 +743,7 @@ function drawStoryOverlays(stage, c, frame) {
 
   // #12 Mid-Video Interactive Question Callout (~45–55% through video, 5s window)
   const mid = (tl?.dur || 0) * 0.48;
-  if (cinemaConfig.midQuestion && tl?.dur > 24 && t >= mid && t < mid + 5.0 && (cinemaConfig.midQuestionText || '').trim()) {
+  if (cinemaConfig.midQuestion && tl?.dur > 24 && t >= mid && t < mid + 5.0 && (cinemaConfig.midQuestionText || '').trim() && claimOverlaySlot('upper-center', 'midQuestion', 95)) {
     const age = t - mid;
     const a = ease(age / 0.4) * ease((5.0 - age) / 0.45);
     const txt = cinemaConfig.midQuestionText.trim();
@@ -744,8 +774,9 @@ function drawStoryOverlays(stage, c, frame) {
       const bx = 24 * u - (1 - a) * 32 * u, by = 24 * u;
       c.save();
       c.globalAlpha = a;
-      c.font = stage.font(16 * u, 700);
-      const tw = min(W * 0.72, c.measureText(txt).width + 32 * u);
+      const fnt = stage.font(16 * u, 700);
+      c.font = fnt;
+      const tw = min(W * 0.72, measureCached(c, fnt, txt) + 32 * u);
       c.fillStyle = 'rgba(15, 23, 42, 0.78)';
       c.strokeStyle = 'rgba(243, 201, 75, 0.8)'; c.lineWidth = 2 * u;
       rrect(c, bx, by, tw, 34 * u, 9 * u); c.fill(); c.stroke();
@@ -758,7 +789,7 @@ function drawStoryOverlays(stage, c, frame) {
 
   // #20 Floating Checklist / Counter Overlay (if user entered lines in Cinema FX panel)
   const rawList = (cinemaConfig.checklistText || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 4);
-  if (rawList.length) {
+  if (rawList.length && claimOverlaySlot('top-right', 'checklist', 60)) {
     const bw = min(W * 0.44, 290 * u), rowH = 28 * u, bh = rawList.length * rowH + 18 * u;
     const bx = W - bw - 18 * u, by = H * 0.14;
     c.save();
@@ -795,11 +826,7 @@ function drawFastHookTitle(stage, c, tl, sg, t) {
     stage.drawScene(ref, ref.t0 + 1.2 + lt * 0.45, tl, { plain: true, wide: true });
   }
   // Subtle gradient only at center/bottom — bright live motion hooks viewers instantly!
-  const g = c.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, 'rgba(18, 12, 24, 0.14)');
-  g.addColorStop(0.5, 'rgba(18, 12, 24, 0.25)');
-  g.addColorStop(1, 'rgba(18, 12, 24, 0.56)');
-  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  c.fillStyle = getHookGradient(c, W, H); c.fillRect(0, 0, W, H);
 
   const pop = easeOutBack(lt / 0.32) * ease((sg.t1 - t) / 0.28);
   const en = tl.lang === 'en';
@@ -1020,6 +1047,7 @@ export function installCinemaStage() {
             a: subtitleCards(c, b, main, width, this.font(px)),
             b: mode === 'both' ? subtitleCards(c, b, 'en', width, this.font(px * 0.58, 600)) : [],
           };
+          if (this.subs.size >= 120) this.subs.clear();
           this.subs.set(key, cards);
         }
         const pick = l => l.find(k => t < k.t1) || l.at(-1);
@@ -1069,6 +1097,7 @@ export function installCinemaStage() {
             a: subtitleCards(c, b, main, width, this.font(px)),
             b: mode === 'both' ? subtitleCards(c, b, 'en', width, this.font(px * 0.62, 600)) : [],
           };
+          if (this.subs.size >= 120) this.subs.clear();
           this.subs.set(key, cards);
         }
         const pick = l => l.find(k => t < k.t1) || l.at(-1);
@@ -1108,8 +1137,9 @@ export function installCinemaStage() {
         const col = speakerColor(b.who);
         const px = (cinemaConfig.bigSubs && !isExplainer ? 19 : 16) * u;
         c.save();
-        c.font = this.font(px, 700);
-        const tw = min(W * 0.52, c.measureText(label).width + 30 * u);
+        const badgeFont = this.font(px, 700);
+        c.font = badgeFont;
+        const tw = min(W * 0.52, measureCached(c, badgeFont, label) + 30 * u);
         const bh = px * 1.65;
         const bx = (W - tw) / 2;
         const by = H * (tall ? 0.72 : 0.79) - (cinemaConfig.bigSubs && !isExplainer ? 26 * u : 0);
@@ -1143,6 +1173,7 @@ export function installCinemaStage() {
     const u = S?.u || min(W, H) / 720;
 
     c.setTransform(this.px || 1, 0, 0, this.px || 1, 0, 0);
+    resetOverlaySlots();
     const run = (label, fn) => { try { fn(); } catch (e) { console.warn(`[cinema:${label}]`, e?.message || e); } };
 
     if (cinemaConfig.crowdLife) run('crowd', () => drawBackgroundCrowd(c, frame, eco));
@@ -1159,20 +1190,26 @@ export function installCinemaStage() {
     if (cinemaConfig.listenerReactions || cinemaConfig.secondaryMotion) run('micro', () => drawMicroIconsAndBreeze(c, frame));
     if (cinemaConfig.reactionBurst) run('reactBurst', () => drawReactionBurst(c, frame, eco));
     if (cinemaConfig.sceneNumberPill) run('scenePill', () => drawSceneNumberPill(this, c, frame));
-    if (cinemaConfig.engagementCta) run('ctaPill', () => drawEngagementCta(this, c, frame));
     if (cinemaConfig.punchlineFx) run('punchline', () => drawPunchlinePop(this, c, frame));
     if (cinemaConfig.comicSfxText) run('comicWord', () => drawComicOnomatopoeia(this, c, frame));
     if (cinemaConfig.splitMode || cinemaConfig.thoughtFlashback) run('splitThought', () => drawSplitThoughtFlashback(this, c, frame));
-    if (cinemaConfig.phoneCallFrame) run('phoneCall', () => drawPhoneCallFrame(this, c, frame));
-    if (cinemaConfig.numberCounter) run('counter', () => drawNumberCounter(this, c, frame));
-    if (cinemaConfig.quizCountdown) run('quiz', () => drawQuizCountdown(this, c, frame));
+    // Priority-ordered upper-zone overlays via Overlay Slot Manager (Fix B1):
+    // 95 midQuestion / 90 ctaPill / 85 broll & phoneCall / 75 quiz / 70 counter / 60 checklist / 55 keywordPop
+    if (cinemaConfig.engagementCta) run('ctaPill', () => drawEngagementCta(this, c, frame));
     if (cinemaConfig.brollCutaway) run('broll', () => drawBrollCutaway(this, c, frame));
-    if (cinemaConfig.mascotPet && cinemaConfig.mascotPet !== 'none') run('mascot', () => drawMascotPet(c, frame, cinemaConfig.mascotPet));
+    if (cinemaConfig.phoneCallFrame) run('phoneCall', () => drawPhoneCallFrame(this, c, frame));
+    if (cinemaConfig.quizCountdown) run('quiz', () => drawQuizCountdown(this, c, frame));
+    if (cinemaConfig.numberCounter) run('counter', () => drawNumberCounter(this, c, frame));
     if (cinemaConfig.introCards || cinemaConfig.recapBanner || cinemaConfig.midQuestion || cinemaConfig.dateCard || (cinemaConfig.checklistText || '').trim()) {
       run('storyUi', () => drawStoryOverlays(this, c, frame));
     }
+    if (cinemaConfig.mascotPet && cinemaConfig.mascotPet !== 'none') run('mascot', () => drawMascotPet(c, frame, cinemaConfig.mascotPet));
     if (cinemaConfig.objectWipe && cinemaConfig.objectWipe !== 'off') run('wipe', () => drawObjectWipe(c, W, H, u, sg, max(0, t - sg.t0)));
+    if (cinemaConfig.anamorphicScope) run('anamorphic', () => drawAnamorphicScope(c, frame, eco));
+    if (cinemaConfig.keywordPop) run('keywordPop', () => drawViralKeywordPop(this, c, frame));
+    if (cinemaConfig.hookFlashFrame) run('hookFlash', () => drawHookFlashFrame(c, frame));
     if (cinemaConfig.storyProgressBar) run('progBar', () => drawStoryProgressBar(c, W, H, u, tl, t));
+    if (cinemaConfig.watchMomentum) run('momentum', () => drawWatchMomentum(this, c, frame, eco));
     if (cinemaConfig.safeZoneGuide) run('safeZone', () => drawSafeZoneGuide(c, W, H, u, this.canvas));
     return sg;
   };

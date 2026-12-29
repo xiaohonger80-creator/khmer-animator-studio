@@ -1,7 +1,16 @@
 // Rich procedural 2D canvas renderers for all 500 new Animals/Mythical Creatures + 700 new Objects/Vehicles/Weapons.
-import { blob, shape, limb, INK, shade } from './rig.js';
+import { blob, shape, limb, INK, shade, getRenderLight } from './rig.js';
 import { WORLD_ANIMALS_LIST, WORLD_OBJECTS_LIST } from './world-pack-data.js';
 const { sin, cos, abs, max, PI } = Math;
+
+const packEye = (c, x, y, r = 3.2) => {
+  const lx = getRenderLight().lx;
+  blob(c, x, y, r * 1.15, r * 1.3, '#fff', 0);
+  blob(c, x + r * 0.08, y + r * 0.04, r * 0.9, r * 1.08, '#3a241e', 0);
+  blob(c, x + r * 0.08, y + r * 0.04, r * 0.58, r * 0.72, '#140d14', 0);
+  blob(c, x + r * 0.36 * lx, y - r * 0.4, r * 0.36, r * 0.36, '#fff', 0);
+  blob(c, x - r * 0.28 * lx, y + r * 0.38, r * 0.16, r * 0.16, 'rgba(255,255,255,.78)', 0);
+};
 
 const glow = (c, x, y, r, col) => {
   const g = c.createRadialGradient(x, y, 0, x, y, r);
@@ -27,7 +36,7 @@ function drawAnimal(c, t, a, m = {}) {
     shape(c, body, c => c.ellipse(0, 0, a.w * 0.44, a.h * 0.34, 0, 0, 7), 2.4);
     shape(c, accent, c => { c.moveTo(-a.w * 0.42, 0); c.lineTo(-a.w * 0.62, -20 + sin(t * 5) * 6); c.lineTo(-a.w * 0.62, 20 + sin(t * 5) * 6); c.closePath(); }, 2);
     if (horns) shape(c, '#fff6dc', c => { c.moveTo(a.w * 0.36, -6); c.lineTo(a.w * 0.68, -12); c.lineTo(a.w * 0.36, 4); c.closePath(); }, 1.8);
-    blob(c, a.w * 0.24, -6, 4, 4, INK, 0); blob(c, a.w * 0.25, -8, 1.5, 1.5, '#fff', 0);
+    packEye(c, a.w * 0.24, -6, 3.8);
     c.restore(); return;
   }
   if (arch.includes('bird')) {
@@ -36,13 +45,15 @@ function drawAnimal(c, t, a, m = {}) {
     for (const q of [-1, 1]) {
       c.save(); c.translate(q * 10, -4); c.rotate(q * fl);
       shape(c, accent, c => { c.moveTo(0, 0); c.quadraticCurveTo(q * 36, -34, q * 54, -8); c.quadraticCurveTo(q * 30, 12, 0, 8); c.closePath(); }, 2);
+      c.strokeStyle = 'rgba(255,255,255,.28)'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(q * 8, -4); c.quadraticCurveTo(q * 28, -18, q * 44, -8); c.stroke();
       c.restore();
     }
     if (!a.air) { limb(c, [[-8, 12], [-10, 42]], 4, '#e09030'); limb(c, [[8, 12], [10, 42]], 4, '#e09030'); }
     shape(c, body, c => c.ellipse(0, 0, 26, 20, 0, 0, 7), 2.4);
     blob(c, 22, -20, 14, 13, body, 2.2);
     shape(c, '#f3b93b', c => { c.moveTo(32, -22); c.lineTo(48, -18); c.lineTo(32, -13); c.closePath(); }, 1.6);
-    blob(c, 26, -23, 2.6, 2.6, INK, 0);
+    packEye(c, 26, -23, 2.6);
     c.restore(); return;
   }
   if (arch === 'dragon_myth' || arch === 'serpent') {
@@ -56,7 +67,7 @@ function drawAnimal(c, t, a, m = {}) {
     }
     blob(c, 50, -90, 20, 15, body, 2.4);
     shape(c, accent, c => { c.moveTo(42, -104); c.lineTo(32, -124); c.lineTo(50, -106); c.closePath(); }, 1.8);
-    blob(c, 58, -94, 4, 4, '#ffe066', 1);
+    packEye(c, 58, -94, 3.6);
     c.restore(); return;
   }
   if (arch === 'bug') {
@@ -80,14 +91,21 @@ function drawAnimal(c, t, a, m = {}) {
   }
   // Tail
   limb(c, [[-L * 0.85, by], [-L * 1.25, by - 12 + sin(t * 4) * 6]], arch === 'fox_myth' ? 14 : 7, accent);
-  // Legs
-  for (const [lx, ph] of [[-L * 0.58, 0], [-L * 0.24, PI], [L * 0.28, 0], [L * 0.58, PI]]) {
+  // Far legs darkened for 3D depth, then body, then near legs
+  const legW = arch === 'beast_big' ? 14 : 9;
+  const farBody = /^#[0-9a-f]{6}$/i.test(body) ? shade(body, -0.18) : body;
+  for (const [lx, ph] of [[-L * 0.24, PI], [L * 0.58, PI]]) {
     const dx = sin(t * 7 + ph) * 8 * go;
-    limb(c, [[lx, by + R * 0.4], [lx + dx, -4]], arch === 'beast_big' ? 14 : 9, body);
+    limb(c, [[lx, by + R * 0.4], [lx + dx, -4]], legW, farBody);
   }
   // Body
   blob(c, 0, by, L, R, body, 2.6);
   blob(c, 4, by + R * 0.42, L * 0.72, R * 0.36, belly, 0);
+  // Near legs
+  for (const [lx, ph] of [[-L * 0.58, 0], [L * 0.28, 0]]) {
+    const dx = sin(t * 7 + ph) * 8 * go;
+    limb(c, [[lx, by + R * 0.4], [lx + dx, -4]], legW, body);
+  }
   // Head
   const hx = L * 0.88, hy = by - (arch.includes('equine') || arch.includes('deer') || arch === 'dino_big' ? 32 : 14);
   limb(c, [[L * 0.55, by - 6], [hx, hy + 8]], 14, body);
@@ -99,8 +117,7 @@ function drawAnimal(c, t, a, m = {}) {
     limb(c, [[hx - 2, hy - 12], [hx - 14, hy - 42]], 4, '#b88648');
     limb(c, [[hx + 4, hy - 12], [hx + 16, hy - 44]], 4, '#b88648');
   }
-  blob(c, hx + 8, hy - 3, 3.2, 3.5, INK, 0);
-  blob(c, hx + 9.2, hy - 4.5, 1.2, 1.2, '#fff', 0);
+  packEye(c, hx + 8, hy - 3, 3.2);
   c.restore();
 }
 
@@ -111,17 +128,24 @@ function drawObject(c, t, o) {
 
   switch (arch) {
     case 'orb':
-      blob(c, 0, -34, 24, 24, col, 2.4);
-      blob(c, -7, -42, 8, 8, '#fff', 0);
+      blob(c, 0, -24, 24, 24, col, 2.4);
+      c.save(); c.globalAlpha = 0.58;
+      blob(c, -7, -32, 8.5, 5.5, '#fff', 0, -0.5);
+      blob(c, 10, -12, 3.5, 2.5, 'rgba(255,255,255,.7)', 0);
+      c.restore();
       break;
     case 'crystal':
       shape(c, col, c => { c.moveTo(-18, 0); c.lineTo(-24, -68); c.lineTo(0, -112); c.lineTo(24, -68); c.lineTo(18, 0); c.closePath(); }, 2.4);
       shape(c, accent, c => { c.moveTo(-6, -12); c.lineTo(-8, -64); c.lineTo(0, -98); c.lineTo(4, -64); c.closePath(); }, 0);
+      c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 2.2;
+      c.beginPath(); c.moveTo(-14, -18); c.lineTo(-16, -62); c.lineTo(-3, -98); c.stroke();
       break;
     case 'book':
-      shape(c, col, c => c.roundRect(-24, -46, 48, 42, 5), 2.4);
-      shape(c, '#fff6dc', c => c.rect(-18, -40, 36, 30), 1.4);
-      blob(c, 0, -25, 7, 7, accent, 1.4);
+      shape(c, col, c => c.roundRect(-24, -42, 48, 42, 5), 2.4);
+      shape(c, '#fff6dc', c => c.rect(-18, -36, 36, 30), 1.4);
+      c.strokeStyle = '#f3c94b'; c.lineWidth = 2.2;
+      c.beginPath(); c.moveTo(-19, -40); c.lineTo(-19, -2); c.stroke();
+      blob(c, 0, -21, 7, 7, accent, 1.4);
       break;
     case 'potion':
       blob(c, 0, -18, 17, 17, col, 2.2);
@@ -301,7 +325,7 @@ export function registerWorldProps(PROP, inHand) {
   for (const o of WORLD_OBJECTS_LIST) {
     const fn = (c, t) => drawObject(c, t, o);
     PROP[o.key] = fn;
-    if (o.hand && inHand) inHand[o.key] = { f: fn, h: o.h };
+    if (o.hand && inHand) inHand[o.key] = { f: fn, h: o.h, w: o.w, col: o.col, glowCol: o.glowCol };
   }
 }
 

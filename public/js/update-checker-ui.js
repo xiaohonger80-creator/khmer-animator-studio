@@ -1,6 +1,6 @@
 // Unified Update Checker UI (Web + Python Desktop App).
-// For non-admin Desktop users, ALL GitHub/repo/developer URLs and release notes are strictly hidden —
-// users only see the version number and a clean update-available alert.
+// For non-admin Desktop users, ALL GitHub/repo/developer URLs are strictly hidden —
+// users see the version number, clean Khmer What's New release info, and a one-click update alert.
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -26,12 +26,17 @@ function showUpdateBanner(data, hideLinks) {
     document.body.append(banner);
   }
   const canAuto = Boolean(data.canAutoUpdate || data.hasInstaller);
+  const previewBullets = String(data.whatsNew || '')
+    .split('\n')
+    .filter(l => l.trim().startsWith('•'))
+    .slice(0, 3)
+    .join('\n');
   const msg = el('div', {
     textContent: canAuto
-      ? `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion})\nចុច «Update ឥឡូវនេះ» ដើម្បីទាញយក & ដំឡើងស្វ័យប្រវត្តិ។`
+      ? `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion})\nចុច «Update ឥឡូវនេះ» ដើម្បីទាញយក & ដំឡើងស្វ័យប្រវត្តិ។${previewBullets ? '\n\n' + previewBullets : ''}`
       : (hideLinks
-          ? `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion}) — សូមទាក់ទង Admin ដើម្បី Update។`
-          : `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion})`),
+          ? `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion}) — សូមទាក់ទង Admin ដើម្បី Update។${previewBullets ? '\n\n' + previewBullets : ''}`
+          : `✨ មានកំណែថ្មី v${data.latestVersion}! (បច្ចុប្បន្ន v${data.currentVersion})${previewBullets ? '\n\n' + previewBullets : ''}`),
     style: 'white-space:pre-line;',
   });
   const row = el('div', { style: 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;' });
@@ -79,6 +84,38 @@ function openExternal(url) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
+function renderChangelogNodes(changelog, highlightVersion = '') {
+  if (!Array.isArray(changelog) || !changelog.length) return null;
+  const wrap = el('details', {
+    open: Boolean(highlightVersion),
+    style: 'margin-top:10px;border:1px solid rgba(251,191,36,0.32);border-radius:10px;padding:8px 10px;background:rgba(15,12,24,0.6);max-height:260px;overflow:auto;',
+  });
+  wrap.append(el('summary', {
+    textContent: '📜 ព័ត៌មាន Update ថ្មីៗ (បន្ថែម & កែសម្រួល)',
+    style: 'cursor:pointer;font-weight:700;color:#fde68a;font-size:12.5px;',
+  }));
+  for (const item of changelog) {
+    const isNew = highlightVersion && item.version === String(highlightVersion).replace(/^v/i, '');
+    const card = el('div', {
+      style: `margin-top:9px;padding:8px 10px;border-radius:8px;border:1px solid ${isNew ? 'rgba(245,158,11,0.72)' : 'rgba(255,255,255,0.12)'};background:${isNew ? 'rgba(245,158,11,0.12)' : 'rgba(255,255,255,0.03)'};font-size:12px;line-height:1.55;`,
+    });
+    card.append(el('div', {
+      textContent: `v${item.version}${item.date ? ` · ${item.date}` : ''}${item.title ? ` — ${item.title}` : ''}`,
+      style: 'font-weight:700;color:#fef3c7;margin-bottom:4px;',
+    }));
+    if (Array.isArray(item.added) && item.added.length) {
+      card.append(el('div', { textContent: '➕ បន្ថែមថ្មី៖', style: 'color:#86efac;font-weight:600;margin-top:2px;' }));
+      for (const a of item.added) card.append(el('div', { textContent: `• ${a}`, style: 'padding-left:8px;color:#e5e7eb;' }));
+    }
+    if (Array.isArray(item.fixed) && item.fixed.length) {
+      card.append(el('div', { textContent: '🛠 កែសម្រួល៖', style: 'color:#93c5fd;font-weight:600;margin-top:4px;' }));
+      for (const f of item.fixed) card.append(el('div', { textContent: `• ${f}`, style: 'padding-left:8px;color:#e5e7eb;' }));
+    }
+    wrap.append(card);
+  }
+  return wrap;
+}
+
 function ensureDialog() {
   if (dialog) return dialog;
   dialog = el('dialog', { id: 'kasUpdateDialog', className: 'kas-modal' });
@@ -87,6 +124,7 @@ function ensureDialog() {
     el('button', { type: 'button', className: 'plain', textContent: 'បិទ', onclick: () => dialog.close() }),
   );
   const body = el('div', { id: 'kasUpdateBody', style: 'font-size:13px;line-height:1.6;white-space:pre-wrap;' });
+  const logBox = el('div', { id: 'kasUpdateLogBox' });
   const actions = el('div', { className: 'kas-pk-actions', style: 'margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;' });
   const btnRefresh = el('button', {
     type: 'button',
@@ -122,7 +160,7 @@ function ensureDialog() {
     onclick: () => applyReadyUpdate(),
   });
   actions.append(btnRefresh, btnDownload, btnInstall, btnOpen);
-  dialog.append(head, body, actions);
+  dialog.append(head, body, logBox, actions);
   document.body.append(dialog);
   return dialog;
 }
@@ -259,6 +297,8 @@ async function runCheck(force = false, showModal = false) {
     }
     if (!showModal) return data;
     const body = $('kasUpdateBody');
+    const logBox = $('kasUpdateLogBox');
+    if (logBox) logBox.replaceChildren();
     const openBtn = $('kasUpdateOpenBtn');
     const dlBtn = $('kasUpdateDlBtn');
     const instBtn = $('kasUpdateInstallBtn');
@@ -266,16 +306,17 @@ async function runCheck(force = false, showModal = false) {
     if (instBtn) instBtn.hidden = true;
     if (data.ok && data.updateAvailable) {
       const canAuto = Boolean(data.canAutoUpdate || data.hasInstaller);
+      const wn = data.whatsNew ? `\n\n${data.whatsNew}` : '';
       if (hideLinks) {
         body.textContent = canAuto
-          ? `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}\n\nចុច «⚡ Update ឥឡូវនេះ» ដើម្បីទាញយក និងដំឡើងទៅកំណែថ្មីដោយស្វ័យប្រវត្តិ (License & ទិន្នន័យត្រូវបានរក្សាទុកទាំងស្រុង)។`
-          : `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}\n\nសូមទាក់ទង Admin ដើម្បីទទួលកំណែ Update ថ្មី។`;
+          ? `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}${wn}\n\nចុច «⚡ Update ឥឡូវនេះ» ដើម្បីទាញយក និងដំឡើងទៅកំណែថ្មីដោយស្វ័យប្រវត្តិ (License & ទិន្នន័យត្រូវបានរក្សាទុកទាំងស្រុង)។`
+          : `✨ មានកំណែថ្មី v${data.latestVersion}!\nកំណែបច្ចុប្បន្ន៖ v${data.currentVersion}${wn}\n\nសូមទាក់ទង Admin ដើម្បីទទួលកំណែ Update ថ្មី។`;
         openBtn.hidden = true;
         if (dlBtn) dlBtn.hidden = !canAuto;
       } else {
         const lines = [
           `✨ មានកំណែថ្មី: v${data.latestVersion} (បច្ចុប្បន្ន: v${data.currentVersion})`,
-          data.notes ? `\n${data.notes}` : '',
+          data.whatsNew || data.notes ? `\n${data.whatsNew || data.notes}` : '',
           '\n• Web: update-web.bat / update-web.sh',
           '• Python App: ចុច «Update ឥឡូវនេះ» ឬទាញយក Installer',
         ];
@@ -284,14 +325,20 @@ async function runCheck(force = false, showModal = false) {
         openBtn.onclick = () => openExternal(data.releaseUrl);
         if (dlBtn) dlBtn.hidden = !canAuto;
       }
+      const logNode = renderChangelogNodes(data.changelog, data.latestVersion);
+      if (logBox && logNode) logBox.append(logNode);
     } else if (data.ok) {
       body.textContent = `✅ អ្នកកំពុងប្រើកំណែថ្មីបំផុត (v${data.currentVersion})!`;
+      const logNode = renderChangelogNodes(data.changelog, data.currentVersion);
+      if (logBox && logNode) logBox.append(logNode);
       openBtn.hidden = hideLinks || !data.releaseUrl;
       if (!hideLinks) openBtn.onclick = () => openExternal(data.releaseUrl);
     } else {
       body.textContent = hideLinks
         ? '⚠ មិនអាចពិនិត្យកំណែថ្មីបានទេនៅពេលនេះ។ សូមព្យាយាមម្តងទៀតពេលក្រោយ។'
         : `⚠ មិនអាចភ្ជាប់ទៅ Update server (${data.error || 'offline'})។`;
+      const logNode = renderChangelogNodes(data.changelog, data.currentVersion);
+      if (logBox && logNode) logBox.append(logNode);
       openBtn.hidden = hideLinks || !data.releaseUrl;
       if (!hideLinks) openBtn.onclick = () => openExternal(data.releaseUrl);
     }

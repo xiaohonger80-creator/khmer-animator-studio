@@ -53,9 +53,34 @@ function roomBase(c, S, wallA, wallB, floorA, floorB, { tile = false, wainscot =
       c.beginPath(); c.moveTo(x, f); c.lineTo(x + (x - S.W / 2) * .28, S.H); c.stroke();
     }
   }
-  // Baseboard
+  // Baseboard + corner AO wall depth + warm-to-cool floor crease shadow
+  const sideL = c.createLinearGradient(0, 0, S.W * .16, 0);
+  sideL.addColorStop(0, 'rgba(18,10,24,.22)'); sideL.addColorStop(1, 'rgba(18,10,24,0)');
+  c.fillStyle = sideL; c.fillRect(0, 0, S.W * .16, f);
+  const sideR = c.createLinearGradient(S.W, 0, S.W * .84, 0);
+  sideR.addColorStop(0, 'rgba(18,10,24,.22)'); sideR.addColorStop(1, 'rgba(18,10,24,0)');
+  c.fillStyle = sideR; c.fillRect(S.W * .84, 0, S.W * .16, f);
+  // Top ceiling ambient wash + subtle wood-grain strip variation
+  c.fillStyle = grad(c, 12 * S.u, 58 * S.u, ['rgba(24,14,22,.16)', 'rgba(24,14,22,0)']); c.fillRect(0, 12 * S.u, S.W, 46 * S.u);
+  if (!tile) {
+    c.fillStyle = 'rgba(255,235,200,.065)';
+    for (let i = 0; i < 6; i += 2) {
+      const y0 = f + (S.H - f) * (i / 6) ** 1.35;
+      const y1 = f + (S.H - f) * ((i + 1) / 6) ** 1.35;
+      c.fillRect(0, y0, S.W, y1 - y0);
+    }
+    c.strokeStyle = 'rgba(65,34,14,.09)'; c.lineWidth = 1.2 * S.u;
+    for (let i = 0; i < 8; i++) {
+      const gy = f + (S.H - f) * (0.1 + (i * 0.11));
+      const gx = ((i * 197) % 100) / 100 * S.W * 0.8;
+      c.beginPath(); c.ellipse(gx + 50 * S.u, gy, 24 * S.u, 3.2 * S.u, 0, 0, 7); c.stroke();
+    }
+  }
   c.fillStyle = shade(floorA, -.32); c.fillRect(0, f - 10 * S.u, S.W, 10 * S.u);
   c.fillStyle = 'rgba(255,255,255,.16)'; c.fillRect(0, f - 10 * S.u, S.W, 2 * S.u);
+  c.fillStyle = grad(c, f, f + 28 * S.u, ['rgba(18,10,16,.24)', 'rgba(18,10,16,0)']); c.fillRect(0, f, S.W, 28 * S.u);
+  // Subtle warm ceiling light pool centered overhead
+  glow(c, S.W * .5, 22 * S.u, min(S.W, S.H) * .42, S.time === 'night' ? 'rgba(255,220,145,.16)' : 'rgba(255,248,220,.14)');
 }
 
 function windowDetailed(c, S, x, y, w, h, { curtainCol = null, blinds = false, arched = false, skyline = false } = {}) {
@@ -123,17 +148,26 @@ function windowDetailed(c, S, x, y, w, h, { curtainCol = null, blinds = false, a
 
 function lightShafts(c, S) {
   if (!S.windows?.length || S.weather === 'rain' || S.weather === 'storm') return;
-  const col = S.time === 'night' ? 'rgba(170,210,255,.07)' : S.time === 'dawn' ? 'rgba(255,212,150,.14)' : S.time === 'dusk' ? 'rgba(255,176,120,.14)' : 'rgba(255,250,210,.11)';
+  const col = S.time === 'night' ? 'rgba(170,210,255,.11)' : S.time === 'dawn' ? 'rgba(255,212,150,.18)' : S.time === 'dusk' ? 'rgba(255,176,120,.18)' : 'rgba(255,250,210,.15)';
   c.save();
   for (const [x, y, w, h] of S.windows) {
-    c.fillStyle = col;
+    c.fillStyle = grad(c, y + h * .5, S.H, [col, 'rgba(255,255,255,0)']);
     c.beginPath();
     c.moveTo(x + 4 * S.u, y + h);
     c.lineTo(x + w - 4 * S.u, y + h);
-    c.lineTo(x + w + 120 * S.u, S.H);
-    c.lineTo(x - 36 * S.u, S.H);
+    c.lineTo(x + w + 128 * S.u, S.H);
+    c.lineTo(x - 42 * S.u, S.H);
     c.closePath();
     c.fill();
+    // Subtle suspended golden dust motes floating inside sunbeam
+    if (S.time !== 'night') {
+      c.fillStyle = 'rgba(255,248,210,.45)';
+      for (let i = 0; i < 6; i++) {
+        const mx = x + w * (0.15 + (i * 0.14)) + sin((S.t || 0) * 0.9 + i * 2) * 14 * S.u;
+        const my = y + h + ((i * 53 + (S.t || 0) * 10) % max(40, S.H - (y + h)));
+        c.beginPath(); c.arc(mx, my, (1.4 + (i % 2) * 0.8) * S.u, 0, 7); c.fill();
+      }
+    }
   }
   c.restore();
 }

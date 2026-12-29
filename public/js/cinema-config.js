@@ -170,6 +170,13 @@ export function defaultCinemaConfig() {
     // --- Retention & Wardrobe 2 Features (Total: 49) ---
     coldOpenTeaser: true,
     sceneWardrobe: true,
+    // --- Viral Boost 4 High-Retention FX (Total: 53) ---
+    anamorphicScope: true,
+    keywordPop: true,
+    watchMomentum: true,
+    hookFlashFrame: true,
+    // --- Real-Life Details (Characters · Props · Scenes — Total: 54) ---
+    realDetails: true,
   };
 }
 

@@ -156,7 +156,16 @@ export function drawThumb(canvas, tl, opts = {}) {
   stage ||= new Stage(document.createElement('canvas')); stage.setRatio(ratio, px);
   const scene = { ...sg.scene, actors: [], props: sg.scene.props.filter(p => p.name !== animal) }; stage.c.setTransform(px, 0, 0, px, 0, 0);
   stage.drawScene({ ...sg, scene, shots: null, tracks: {}, beats: [{ ...beat, who: '-', acts: [] }] }, min(sg.t1 - .01, beat.t0 + .6), tl, { plain: true, wide: true });
-  c.save(); c.filter = `blur(${2.4 * u * px}px) saturate(1.2)`; const z = 1.16; c.drawImage(stage.canvas, W / 2 - W * z / 2, H * .62 - H * z * .62, W * z, H * z); c.restore();
+  // Fast soft bokeh via 1/5 downsample-upsample instead of slow CPU Gaussian c.filter = blur() (Fix B7).
+  const z = 1.16, bw = max(32, Math.round(W / 5)), bh = max(32, Math.round(H / 5));
+  const B = layer('blurBg', bw, bh), bc = B.getContext('2d');
+  bc.imageSmoothingEnabled = true; bc.imageSmoothingQuality = 'high';
+  bc.clearRect(0, 0, bw, bh);
+  bc.drawImage(stage.canvas, 0, 0, bw, bh);
+  c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+  c.drawImage(B, W / 2 - W * z / 2, H * .62 - H * z * .62, W * z, H * z);
+  c.fillStyle = 'rgba(255, 245, 220, 0.08)'; c.fillRect(0, 0, W, H);
+  c.restore();
   const glow = c.createRadialGradient(W * (wide ? .74 : .5), H * (wide ? .5 : .68), 20, W * (wide ? .74 : .5), H * (wide ? .5 : .68), H * .6); glow.addColorStop(0, 'rgba(255,240,190,.5)'); glow.addColorStop(1, 'rgba(255,240,190,0)'); c.fillStyle = glow; c.fillRect(0, 0, W, H);
   if (!plain) { const g = wide ? c.createLinearGradient(0, 0, W * .72, 0) : c.createLinearGradient(0, 0, 0, H * (tall ? .56 : .6)); g.addColorStop(0, 'rgba(23,16,28,.9)'); g.addColorStop(.6, 'rgba(23,16,28,.62)'); g.addColorStop(1, 'rgba(23,16,28,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
 

@@ -3,6 +3,7 @@
 // Uses rig.js's built-in `_backLayer`, `_frontLayer`, and `_headLayer` hooks cleanly.
 import { blob, shape, limb, INK, shade } from './rig.js';
 import { WORLD_CHARS_LIST, WORLD_CHARS_MAP } from './world-pack-data.js';
+import { getScarySpecUpgrade } from './scary-horror-pack.js';
 const { sin, cos, PI } = Math;
 
 const safeHex = (col, fallback = '#708090') => (typeof col === 'string' && /^#[0-9a-f]{6}$/i.test(col) ? col : fallback);
@@ -34,8 +35,14 @@ function drawWings(c, kind, col, accent, t, sh, lean) {
         c.quadraticCurveTo(q * 12, 8, 0, 14);
         c.closePath();
       }, 2.2);
-      c.strokeStyle = accent; c.lineWidth = 1.8;
-      c.beginPath(); c.moveTo(0, 2); c.lineTo(q * 54, -22); c.stroke();
+      c.strokeStyle = accent; c.lineWidth = 1.8; c.lineCap = 'round';
+      // Anatomical bat-wing ribs fanning outward from shoulder -> elbow joint (q*26, -24) -> scalloped tips
+      c.beginPath();
+      c.moveTo(0, 0); c.lineTo(q * 26, -24); c.lineTo(q * 66, -26);
+      c.moveTo(q * 26, -24); c.lineTo(q * 53, 17);
+      c.moveTo(q * 26, -24); c.lineTo(q * 24, 21);
+      c.moveTo(q * 26, -24); c.lineTo(q * 11, 12);
+      c.stroke();
     } else if (kind === 'fairy_wings' || kind === 'crystal_wings' || kind === 'aurora_wings') {
       c.globalAlpha = 0.82;
       shape(c, kind === 'aurora_wings' ? accent : col, c => {
@@ -65,7 +72,10 @@ function drawWings(c, kind, col, accent, t, sh, lean) {
         c.closePath();
       }, 2.2);
       c.strokeStyle = kind === 'flame_wings' ? '#ffe066' : '#e6b83a'; c.lineWidth = 2;
-      c.beginPath(); c.moveTo(q * 10, 4); c.quadraticCurveTo(q * 34, -10, q * 54, 0); c.stroke();
+      c.beginPath(); c.moveTo(q * 10, 4); c.quadraticCurveTo(q * 34, -10, q * 54, 0);
+      c.moveTo(q * 12, 9); c.quadraticCurveTo(q * 30, 4, q * 44, 12); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 1.8;
+      c.beginPath(); c.moveTo(q * 14, -4); c.quadraticCurveTo(q * 34, -22, q * 58, -8); c.stroke();
     }
     c.restore();
   }
@@ -92,6 +102,12 @@ function drawCape(c, kind, col, accent, t, hip, lean) {
       c.strokeStyle = accent; c.lineWidth = 3;
       c.beginPath(); c.moveTo(-24 + sw, 38); c.lineTo(28 + sw, 38); c.stroke();
     }
+    // Curved drapery cloth fold shadows
+    c.strokeStyle = 'rgba(18,12,24,.18)'; c.lineWidth = 2.4;
+    c.beginPath();
+    c.moveTo(-8, -44); c.quadraticCurveTo(-12 + sw * 0.4, 0, -14 + sw * 0.8, 36);
+    c.moveTo(8, -44); c.quadraticCurveTo(14 + sw * 0.4, 0, 12 + sw * 0.8, 36);
+    c.stroke();
   }
   c.restore();
 }
@@ -231,6 +247,7 @@ export function registerWorldChars(LOOK, LOOK_KM) {
     const baseHat = ['cap', 'cap_teal', 'crown', 'mukot', 'yak_crown', 'apsara', 'tiara', 'chef', 'hardhat', 'palm'].includes(s.hat) ? s.hat : undefined;
     const isFemale = s.gender === 'f';
 
+    const scaryUp = getScarySpecUpgrade(s);
     LOOK[s.key] = {
       ...(baseHead ? { head: baseHead } : {}),
       skin: s.skin,
@@ -257,13 +274,16 @@ export function registerWorldChars(LOOK, LOOK_KM) {
       wide: s.wide,
       big: s.big !== 1 ? s.big : undefined,
       _worldSpec: s,
+      ...(scaryUp?.scaryFace ? { _scaryFace: scaryUp.scaryFace } : {}),
       _backLayer(c, st, hip, lean) {
         const sh = [hip[0] + sin(lean) * 50, hip[1] - cos(lean) * 50];
         drawTail(c, s.tail, s.shirt, s.accent, st.t, hip);
         drawCape(c, s.cape, s.shirt, s.accent, st.t, hip, lean);
         drawWings(c, s.wings, s.trim || s.shirt, s.accent, st.t, sh, lean);
       },
+      ...(scaryUp?.frontLayer ? { _frontLayer: scaryUp.frontLayer } : {}),
       _headLayer(c, st) {
+        if (scaryUp?.headLayer) scaryUp.headLayer(c, st);
         drawHeadExtras(c, s, st.t);
       },
     };

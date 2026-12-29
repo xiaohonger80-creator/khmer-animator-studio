@@ -50,7 +50,9 @@ function castInputs() {
 }
 function renderSetup() {
   radio($('genres'), [...Object.entries(GENRES).map(([k, g]) => [k, g.km, g.icon]), ['ai', 'រឿងថ្មីដោយ AI', '✍️']], set.genre, v => { set.genre = v; persist(); renderSetup(); if (v === 'ai') openAi(); });
-  $('logline').textContent = set.genre === 'ai' ? 'សរសេរគំនិតរបស់អ្នក ហើយ AI បង្កើតរឿងថ្មីទាំងមូល។' : `ចុច Generate ម្តង បានរឿងថ្មីមួយ។ នៅសល់ ${kmNum(storiesLeft(set.genre, made))} រឿងក្នុងប្រភេទនេះ ដែលមិនទាន់បង្កើត។`;
+  $('logline').textContent = set.genre === 'ai'
+    ? 'សរសេរគំនិតរបស់អ្នក ហើយ AI បង្កើតរឿងថ្មីទាំងមូល។'
+    : `ចុច Generate ម្តង បានរឿងថ្មីមួយ។ នៅសល់ ${kmNum(storiesLeft(set.genre, made))} រឿងក្នុងប្រភេទនេះ ដែលមិនទាន់បង្កើត។`;
   castInputs();
   radio($('length'), LENGTHS, set.arcs, v => { set.arcs = v; persist(); renderSetup(); });
   radio($('ratio'), [['16:9', '16:9 YouTube'], ['9:16', '9:16 TikTok'], ['1:1', '1:1']], set.ratio, v => { set.ratio = v; persist(); renderSetup(); applyRatio(); });

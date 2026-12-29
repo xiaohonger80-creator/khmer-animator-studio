@@ -139,12 +139,21 @@ function drawWaterWake(c, m, len = 210, isMotor = false) {
     c.quadraticCurveTo(x0 - 24, yOff + (i % 2 ? 3 : -2), x0 - 46 - k * 28, yOff + 1);
     c.stroke();
   }
-  // Bow splash droplets when moving!
-  if (spd > 0.25) {
-    for (let i = 0; i < 4; i++) {
-      const k = (m.t * 2.8 + i / 4) % 1;
-      c.globalAlpha = (1 - k) * min(1, spd * 1.1);
-      blob(c, len * .96 - k * 26, 20 - sin(k * PI) * (isMotor ? 22 : 12), 4.5 - k * 2, 4.5 - k * 2, '#eefaff', 0);
+  // Bow wave V-crest & splash droplets when moving!
+  if (spd > 0.22) {
+    c.globalAlpha = min(1, 0.45 + spd * 0.55);
+    c.strokeStyle = 'rgba(235,250,255,0.92)';
+    c.lineWidth = isMotor ? 4.4 : 3.2;
+    c.beginPath();
+    c.moveTo(len * 0.94, 18);
+    c.quadraticCurveTo(len * 0.72, 10, len * 0.35, 24);
+    c.stroke();
+    for (let i = 0; i < (isMotor ? 6 : 5); i++) {
+      const k = (m.t * (isMotor ? 3.4 : 2.6) + i / (isMotor ? 6 : 5)) % 1;
+      c.globalAlpha = (1 - k) * min(1, spd * 1.15);
+      const sx = len * 0.96 - k * (isMotor ? 42 : 28);
+      const sy = 20 - sin(k * PI) * (isMotor ? 28 : 16) + (i % 2 ? 3 : -2);
+      blob(c, sx, sy, (isMotor ? 4.8 : 3.8) - k * 1.8, (isMotor ? 5.6 : 4.4) - k * 2.1, '#f0fbff', 0);
     }
   }
   c.globalAlpha = 1;
@@ -163,23 +172,34 @@ function drawForegroundOar(c, m) {
   const bladeX = pivotX + 44 - pull * 48;
   const bladeY = pivotY + 60 - dip * 24; // dips below hull waterline (y >= 22) during pull stroke!
 
-  // Animated water splash rings & flying droplets right when the blade slices the water!
-  if (bladeY >= 14) {
-    const depth = clamp((bladeY - 14) / 24, 0, 1);
+  // Animated water swirl vortex + splash rings + 6 parabolic droplets (`ទឹកខ្ទាត`) when blade slices/exits water!
+  if (bladeY >= 12) {
+    const depth = clamp((bladeY - 12) / 24, 0, 1);
     c.save();
-    c.strokeStyle = 'rgba(255,255,255,.88)';
+    // Swirling whitewater vortex ribbon trailing behind the moving blade
+    c.strokeStyle = 'rgba(220,248,255,0.72)';
     c.lineWidth = 2.6;
-    for (let i = 0; i < 2; i++) {
-      const rk = ((m.t * 1.9 + i * 0.5) % 1);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(bladeX + pull * 10, 24, 14 + depth * 6, 0.2, PI * 1.1);
+    c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,.9)';
+    c.lineWidth = 2.6;
+    for (let i = 0; i < 3; i++) {
+      const rk = ((m.t * 1.9 + i * 0.33) % 1);
       c.globalAlpha = (1 - rk) * (0.45 + depth * 0.55);
       c.beginPath();
-      c.ellipse(bladeX, 24, 12 + rk * 34, 3.5 + rk * 6, 0, 0, 7);
+      c.ellipse(bladeX, 24, 12 + rk * 38, 3.5 + rk * 7, 0, 0, 7);
       c.stroke();
     }
-    for (let i = 0; i < 3; i++) {
-      const dk = ((m.t * 3.2 + i / 3) % 1);
-      c.globalAlpha = (1 - dk) * depth;
-      blob(c, bladeX + (i - 1) * 14 - pull * 8, 22 - sin(dk * PI) * 16, 3.2, 3.2, '#eefaff', 0);
+    // 6 flying parabolic splash droplets fanning upward on pull & exit
+    for (let i = 0; i < 6; i++) {
+      const dk = ((m.t * 3.1 + i / 6) % 1);
+      const ang = -PI * (0.18 + (i / 5) * 0.64);
+      const vx = cos(ang) * (20 + (i % 3) * 10) * dk - pull * 10 * dk;
+      const vy = sin(ang) * (28 + (i % 2) * 12) * dk + dk * dk * 22;
+      c.globalAlpha = (1 - dk) * max(0.35, depth);
+      blob(c, bladeX + vx, 22 + vy, 3.4 - dk * 1.5, 4.3 - dk * 1.8, '#f0fbff', 0);
     }
     c.restore();
   }
@@ -194,7 +214,11 @@ function drawForegroundOar(c, m) {
     cc.moveTo(-4, -5); cc.quadraticCurveTo(18, -14, 32, -8);
     cc.lineTo(34, 8); cc.quadraticCurveTo(18, 14, -4, 5); cc.closePath();
   }, 2.4);
-  // Clip bottom tip softly when submerged below waterline (looks truly IN the water!)
+  // Subtle wet wood sheen on lower dipped blade
+  if (bladeY >= 16) {
+    c.fillStyle = 'rgba(42,146,188,0.42)';
+    c.fillRect(6, -9, 26, 18);
+  }
   c.restore();
   // Iron oarlock pin on hull rim
   blob(c, pivotX, pivotY, 4.5, 4.5, '#3b424d', 1.6);
@@ -239,7 +263,9 @@ function enhanceBoatRide() {
       c.quadraticCurveTo(158, -22, 214, -50);
       c.quadraticCurveTo(172, 24, 74, 26); c.lineTo(-74, 26); c.quadraticCurveTo(-172, 24, -214, -50);
     }, 2.8);
-    // Painted Khmer trim stripe
+    // Wet waterline darkening stain + painted Khmer trim stripe
+    c.fillStyle = 'rgba(20,42,52,0.32)';
+    c.beginPath(); c.moveTo(-176, 8); c.lineTo(176, 8); c.lineTo(140, 26); c.lineTo(-140, 26); c.closePath(); c.fill();
     c.strokeStyle = '#f3c94b'; c.lineWidth = 3.2; c.beginPath(); c.moveTo(-190, -24); c.quadraticCurveTo(0, -4, 190, -24); c.stroke();
     c.strokeStyle = 'rgba(40,20,10,.45)'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(-176, 4); c.quadraticCurveTo(0, 16, 176, 4); c.stroke();
     drawWaterWake(c, { ...m, go: max(0.35, m.go || 0) }, 204, false);
@@ -348,14 +374,15 @@ export function installSceneRealismPlus() {
     }
   };
 
-  // Shift boats/motorboats UP onto the blue river water zone (`S.h..S.g-22*u`) instead of sitting on the dry grass riverbank!
+  // Shift boats/motorboats UP onto the blue river/lake water zone so hull + bow wake + oar stay 100% IN water!
   const prevDrawRide = Stage.prototype.drawRide;
   Stage.prototype.drawRide = function (S, name, x, dir, look, pose, st, m, guests) {
     const onRiver = (name === 'row' || name === 'motorboat') && this._activePlace === 'river';
-    if (!onRiver) return prevDrawRide.call(this, S, name, x, dir, look, pose, st, m, guests);
+    const onLake = (name === 'row' || name === 'motorboat') && this._activePlace === 'lake';
+    if (!onRiver && !onLake) return prevDrawRide.call(this, S, name, x, dir, look, pose, st, m, guests);
     const c = this.c;
     c.save();
-    c.translate(0, -82 * S.u);
+    c.translate(0, (onRiver ? -112 : -68) * S.u);
     try {
       return prevDrawRide.call(this, S, name, x, dir, look, pose, st, m, guests);
     } finally {

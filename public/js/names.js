@@ -285,7 +285,7 @@ export const TALKING = new Set(['rabbit', 'monkey', 'tiger', ...Object.keys(BEAS
 
 // Things in someone's hands, on back, on shoulder, or on head are not drawn a second time on the ground.
 const IN_USE = { kick: 'ball', climb: 'ladder', sweep: 'broom', dig: 'hoe', harvest: 'sickle', net: 'fishingnet', water: 'wateringcan', cook: 'pot', wash: 'soap', write: 'pencil', give: 'gift', drink: 'cup', eat: 'plate' };
-export const inUse = action => IN_USE[action] || action.replace(/^(?:hold|wear|shoulder|head):/, '');
+export const inUse = action => IN_USE[action] || String(action || '').replace(/^(?:hold|lift|give|wear|shoulder|head):/, '');
 export const HELD_TOO = {
   flowers: 'ផ្កា', money: 'លុយ', books: 'សៀវភៅ', trophy: 'ពានរង្វាន់',
   basket: 'កញ្ច្រែង', ricesack: 'បាវអង្ករ', sack: 'បាវជី', jar: 'ពាង/ក្អម',

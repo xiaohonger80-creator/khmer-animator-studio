@@ -68,7 +68,7 @@ if "%MSG%"=="" set "MSG=Update Khmer Animator AI Studio v%NEW_VER%"
 
 echo.
 echo [2/6] Running automated unit tests before commit/push...
-call npm.cmd test
+node --test tests/core.test.mjs
 if errorlevel 1 (
   echo [ERROR] Tests failed! Fix errors before pushing to GitHub.
   pause
@@ -91,8 +91,15 @@ if errorlevel 1 (
   "%GIT_CMD%" config user.email "!GEMAIL!"
 )
 
-echo [4/6] Staging files & committing...
+echo [4/6] Staging files ^& safety-checking for secrets...
 "%GIT_CMD%" add -A
+"%GIT_CMD%" diff --cached --name-only | findstr /I /R "\.env$ private.*\.pem$ cloud_gpu_config\.json$ local-khmer-voice-clone khmer-multi-voice-tts" >nul 2>&1
+if not errorlevel 1 (
+  echo [ERROR] Secret or private folder detected in staged files! Unstaging to protect your data.
+  "%GIT_CMD%" reset
+  pause
+  exit /b 1
+)
 "%GIT_CMD%" commit -m "%MSG%"
 if errorlevel 1 (
   "%GIT_CMD%" rev-parse --verify HEAD >nul 2>&1
@@ -106,8 +113,8 @@ if errorlevel 1 (
 "%GIT_CMD%" branch -M main
 
 if defined NEW_TAG (
-  echo [5/6] Creating release tag !NEW_TAG!...
-  "%GIT_CMD%" tag -f "!NEW_TAG!"
+  echo [5/6] Creating annotated release tag !NEW_TAG!...
+  "%GIT_CMD%" tag -a -f "!NEW_TAG!" -m "Release !NEW_TAG!"
 )
 
 echo [6/6] Pushing to GitHub...

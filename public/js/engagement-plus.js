@@ -5,6 +5,7 @@
 //   #47 Smart Ending Engagement CTA Pill (gentle animated Like/Follow reminder in final 5s of the last scene)
 // Purely additive, Eco-throttled, zero mutations to core engine files.
 import { cinemaConfig } from './cinema-config.js';
+import { claimOverlaySlot } from './overlay-slots.js';
 
 const { sin, min, max, floor, PI } = Math;
 const TAU = PI * 2;
@@ -139,6 +140,7 @@ export function drawEngagementCta(stage, c, frame) {
   if (sg !== lastSceneSeg) return;
   const rem = sg.t1 - t;
   if (rem > 5.2 || rem <= 0.15) return;
+  if (!claimOverlaySlot('upper-center', 'ctaPill', 90)) return;
 
   const age = 5.2 - rem;
   const k = ease(age / 0.35) * ease(rem / 0.4);

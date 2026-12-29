@@ -15,6 +15,11 @@ const KEEP_STYLE_LOOKS = new Set([
   'monk', 'doctor', 'doctorf', 'police', 'king', 'prince', 'princess',
   'angel', 'angelf', 'yak', 'yakf', 'ghost', 'chef', 'worker', 'delivery',
   'robot', 'robot_mech', 'robot_nano', 'robot_cyber', 'robot_gold',
+  'ap', 'preta', 'prey', 'bananaghost', 'kanto_kh', 'sorcerer', 'taihong', 'banyanghost',
+  'mummy', 'mummy_queen', 'zombie', 'vampire', 'skeleton', 'franken', 'wellghost', 'clown_scary', 'ugly_witch', 'plague_doc',
+  'asian_dragon', 'khmer_naga', 'euro_dragon', 'ice_dragon', 'phoenix_myth', 'unicorn_myth', 'griffin_myth', 'kitsune_myth', 'kingkong', 'godzilla',
+  'hero_iron', 'hero_cap', 'hero_spider', 'hero_thor', 'hero_hulk', 'hero_panther', 'hero_strange',
+  'hero_bat', 'hero_super', 'hero_wonder', 'hero_flash', 'hero_aqua', 'hero_saiyan', 'hero_ultra',
 ]);
 
 const SKIN_POOL = ['#c88b62', '#d2976b', '#dc9f74', '#e3ae83', '#ebb990', '#be8158'];

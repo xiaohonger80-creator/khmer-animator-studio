@@ -40,18 +40,45 @@ import { initDesktopAuthUi } from './desktop-auth-ui.js';
 import { initDesktopEnhancements } from './desktop-enhancements.js';
 import { installWorldPack } from './world-pack-init.js';
 import { initWorldPackUi } from './world-pack-ui.js';
+import { installRealismDetails } from './realism-details-fx.js';
+import { installRoadmapFxOverlay } from './film-grain-fx.js';
+import { initRoadmapSuiteUi } from './roadmap-suite-ui.js';
+import { SETS, INDOOR } from './places.js';
+import { LOOK } from './rig.js';
+import { LOOK_KM } from './paste.js';
+import { PLACE, ROOM, DOOR } from './cuts.js';
+import { INSIDE } from './staging.js';
+import { installScaryHorrorPack } from './scary-horror-pack.js';
+import { installScaryHorrorFx } from './scary-horror-fx.js';
+import { RIDES } from './vehicles.js';
+import { ACTIONS } from './catalog.js';
+import { registerRideableAnimals } from './riding-animals-pack.js';
+import { installLegendsHeroesPack } from './legends-heroes-pack.js';
+import { installBattlePack } from './battle-pack.js';
+import { installEpicPlacesPack } from './epic-places-pack.js';
+import { installHeroActionFx } from './hero-action-fx.js';
+import { initSubtitleStylesUi } from './subtitle-styles-ui.js';
 
 // Immediately register sets, boat physics, furniture seating & char-lock hooks at module load
 // so saved projects referencing new interiors (`classroom`, `bedroom`, `apartment`, `library`,
 // `palace_hall`, `lake`) render cleanly on the very first paint.
 installWorldPack();
+registerRideableAnimals(RIDES, ACTIONS);
+installScaryHorrorPack({ SETS, INDOOR, LOOK, LOOK_KM, ROOM, DOOR, INSIDE, PLACE });
+installLegendsHeroesPack({ LOOK, LOOK_KM });
+installBattlePack({ SETS, PLACE });
+installEpicPlacesPack({ SETS, PLACE });
 rehydrateAllAutoLooks();
 installInteriorsPlus();
 installCharLockStageHook();
 installSceneWardrobeHook();
 installSceneRealismPlus();
+installRealismDetails();
+installScaryHorrorFx();
+installHeroActionFx();
 installExplainerStage();
 installCinemaStage();
+installRoadmapFxOverlay();
 installCinemaAudioHooks();
 registerWorldFlagProps(PROP);
 
@@ -80,6 +107,7 @@ export function initStudioPlus(studioHooks) {
   initBatchExport();
   initStageActorDrag(studioHooks);
   initCinemaUi(studioHooks);
+  initRoadmapSuiteUi(studioHooks);
   initCoverPickerUi(studioHooks);
   initUndoHistory(studioHooks);
   if (typeof document !== 'undefined' && !document.querySelector('link[href="/studio-ux-pack.css"]')) {
@@ -93,6 +121,7 @@ export function initStudioPlus(studioHooks) {
   initStudioProTools();
   const openCreatorSuite = initCreatorSuitePack();
   initUxPowerPack(openCreatorSuite);
+  initSubtitleStylesUi(studioHooks);
   initReliabilityPack();
   initUpdateCheckerUi();
   initDesktopAuthUi();

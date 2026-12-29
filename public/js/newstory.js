@@ -3,6 +3,7 @@
 // before all the others have been used.
 import { PLOTS } from './plots.js';
 import { WORLD_PLOTS } from './plots-world.js';
+import { EPIC_PLOTS } from './plots-epic.js';
 import { NAMES, VILLAGES, TRAITS, MEETINGS, ELDERS, TRIALS, NIGHTS, TURNS, ENDINGS } from './plots-shared.js';
 import { stageScene } from './staging.js';
 import { PLACES, TIMES, WEATHERS, MOODS, PROPS, ACTIONS, EMOTIONS } from './catalog.js';
@@ -26,9 +27,9 @@ function scenes(lines) {
 }
 const blocks = text => { const out = []; for (const l of rows(text)) if (l[0] === '@') out.push([l.slice(1)]); else out.at(-1).push(l); return out; };
 const MERGED_PLOTS = Object.fromEntries(
-  [...new Set([...Object.keys(PLOTS), ...Object.keys(WORLD_PLOTS)])].map(g => [
+  [...new Set([...Object.keys(PLOTS), ...Object.keys(WORLD_PLOTS), ...Object.keys(EPIC_PLOTS)])].map(g => [
     g,
-    [PLOTS[g] || '', WORLD_PLOTS[g] || ''].filter(Boolean).join('\n'),
+    [PLOTS[g] || '', WORLD_PLOTS[g] || '', EPIC_PLOTS[g] || ''].filter(Boolean).join('\n'),
   ])
 );
 const plots = Object.fromEntries(Object.entries(MERGED_PLOTS).map(([g, text]) => [g, blocks(text).map(([head, ...l]) => {
@@ -44,11 +45,13 @@ const names = { m: list(NAMES.m), f: list(NAMES.f), om: list(NAMES.om), of: list
 
 const WHO = {
   farm: ['កសិករវ័យក្មេង', 'a young farmer'], folk: ['អ្នកស្រុក', 'a young villager'], adventure: ['អ្នកផ្សងព្រេង', 'a young explorer'], ghost: ['សិស្សសាលា', 'a student'], comedy: ['អ្នកចេះតែច្នៃ', 'a hopeful inventor'], health: ['អ្នកស្រឡាញ់កីឡា', 'a lover of sport'], family: ['ក្មេងក្រីក្រ', 'a poor child'],
+  battle: ['មេទ័ពអង្គរ', 'an Angkor commander'], ap_horror: ['ក្មេងភូមិក្លាហាន', 'a brave villager'], egypt_horror: ['អ្នកស្រាវជ្រាវ', 'an explorer'],
+  dragon_legend: ['អ្នករុករកទេវកថា', 'a myth seeker'], kaiju_city: ['យុវជនក្លាហាន', 'a brave citizen'], hero_team: ['វីរបុរស', 'a superhero'],
 };
 const INTRO = [['នៅភូមិ{v} មាន{w}ម្នាក់ឈ្មោះ {h}។', 'In the village of {v} lived {w} named {h}.'], ['រឿងនេះកើតឡើងនៅភូមិ{v} ចំពោះ{w}ម្នាក់ឈ្មោះ {h}។', 'This happened in {v}, to {w} named {h}.'], ['អ្នកណាៗនៅភូមិ{v} សុទ្ធតែស្គាល់ {h} ដែលជា{w}ម្នាក់។', 'Everyone in {v} knew {h}, {w}.'], ['នៅភូមិ{v}ដ៏ស្ងប់ស្ងាត់ {w}ម្នាក់ឈ្មោះ {h} កំពុងរង់ចាំថ្ងៃដែលជីវិតនឹងផ្លាស់ប្តូរ។', 'In quiet {v}, {w} named {h} was waiting for the day when life would change.']];
 const OLD = [['កាលពីព្រេងនាយ នៅស្រុក{v} មាន{w}ម្នាក់ឈ្មោះ {h}។', 'Long, long ago in {v} lived {w} named {h}.'], ['ចាស់ៗតំណាលថា នៅស្រុក{v} ធ្លាប់មាន{w}ម្នាក់ឈ្មោះ {h}។', 'The old people tell that in {v} there once lived {w} named {h}.']];
 const AGAIN = [['មួយរដូវកន្លងផុតទៅ។ {h} ស្មានថាអ្វីៗស្ងប់ហើយ តែរឿងថ្មីមួយកំពុងមកដល់។', 'A season went by. {h} thought all was calm, but a new story was on its way.'], ['ប៉ុន្មានខែក្រោយមក {h} និងមិត្តៗត្រូវប្រឈមនឹងរឿងថ្មីមួយទៀត។', 'Some months later {h} and friends had to face something new.'], ['ពេលគ្រប់គ្នាកំពុងរីករាយ គ្មានអ្នកណាដឹងថា រឿងមួយទៀតចាប់ផ្តើមហើយ។', 'While everyone was still happy, nobody knew that another story had begun.'], ['ជីវិតនៅភូមិ{v}មិនដែលស្ងៀមបានយូរទេ សម្រាប់ {h}។', 'Life in {v} never stayed quiet for long, not for {h}.']];
-const LOOK = { m: ['boy', 'farmer', 'sporty', 'man', 'man2'], f: ['girl', 'girl2', 'sportyf', 'woman'] }, PREFER = { farm: { m: 'farmer', f: 'girl' }, health: { m: 'sporty', f: 'sportyf' } };
+const LOOK = { m: ['boy', 'farmer', 'sporty', 'man', 'man2'], f: ['girl', 'girl2', 'sportyf', 'woman'] }, PREFER = { farm: { m: 'farmer', f: 'girl' }, health: { m: 'sporty', f: 'sportyf' }, battle: { m: 'prince', f: 'princess' }, ap_horror: { m: 'boy', f: 'girl' }, egypt_horror: { m: 'boy', f: 'girl' }, dragon_legend: { m: 'prince', f: 'ice_dragon' }, kaiju_city: { m: 'boy', f: 'girl' }, hero_team: { m: 'hero_thor', f: 'hero_wonder' } };
 const SPARE = ['x', 'a', 'b', 'c', 'd', 'g', 'k'], SKIP = { ghost: ['bike', 'work', 'ferry'], folk: ['bike', 'thief', 'stranger', 'An Old Classmate'] };
 // nights and turns that only make sense at home, or only on the road
 const HOME = ['The Longest Night', 'Under the Stars', 'The Rumour', '{e} Falls Ill', 'Everyone Comes to Help'], AWAY = ['The Dying Fire', 'The Campfire', 'A Letter from Home', 'Lost in the Fog'];
@@ -59,7 +62,7 @@ const quiet = s => KEEP.test(s) ? s : s.toLowerCase().replace(/\b(father|mother|
 const polish = s => s.replace(/\b([Aa]) (?=[aeiouAEIOU])(?!one|uni|use|eu)/g, '$1n ').replace(/\b[Tt]he (?=(?:the|an?|one|every|Uncle|Aunt|Father|Mother)\b)/g, '').replace(/(^|(?<!\.)[.!?]["”]? +|["“])([a-z])/g, (_, a, b) => a + b.toUpperCase());
 
 export const storyCount = genre => (plots[genre] || []).reduce((n, p) => n + p.A.length * p.B.length * traits.length, 0);
-export const storiesLeft = (genre, memory) => storyCount(genre) - (memory?.[genre]?.done.length || 0);
+export const storiesLeft = (genre, memory) => hasPlots(genre) ? storyCount(genre) - (memory?.[genre]?.done.length || 0) : 1;
 export const hasPlots = genre => !!plots[genre];
 export const plotsLeft = story => story.plan && traits.some(t => !story.plan.used.includes('trait.' + t.id)) ? Object.values(plots).flat().filter(p => !story.plan.used.includes(p.id)).length : 0;
 

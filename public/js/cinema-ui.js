@@ -378,7 +378,7 @@ export function initCinemaUi(studioHooks) {
 
     // --- Ultra 10 Storytelling & Cinema Polish Section (Total: 43 Features!) ---
     body.append(
-      el('h4', { className: 'kas-cfx-h', textContent: '🌟 កម្រិតកំពូល ១៦ ចំណុចថ្មី (Total: 49 មុខងារ)' }),
+      el('h4', { className: 'kas-cfx-h', textContent: '🌟 កម្រិតកំពូល ២១ ចំណុចថ្មី (Total: 54 មុខងារ)' }),
       el('div', { className: 'kas-cfx-grid' },
         makeToggle('😡 Emotion-Animated Subtitle', 'emotionSubs', 'ពណ៌/ញ័រ/លោត/រសាត់តាមអារម្មណ៍'),
         makeToggle('📷 Bokeh Close-Up', 'bokehCloseUp', 'ព្រិលផ្ទៃក្រោយពេល Zoom ជិត'),
@@ -396,6 +396,11 @@ export function initCinemaUi(studioHooks) {
         makeToggle('🔔 Smart Engagement CTA', 'engagementCta', 'រំលឹក Like/Follow ៥ វិនាទីចុងក្រោយ'),
         makeToggle('⚡ Cold-Open Teaser (2s មុន Title)', 'coldOpenTeaser', 'បង្ហាញឈុតក្តៅមុនគេ ២ វិនាទីដំបូង'),
         makeToggle('👕 Scene-Aware Wardrobe', 'sceneWardrobe', 'ប្តូរឈុតគេង/សាលា/ភ្លៀង/ការដ្ឋាន/បុណ្យស្វ័យប្រវត្តិ'),
+        makeToggle('🎞️ Letterbox Scope & Light Flare', 'anamorphicScope', 'ស៊ុមភាពយន្ត + ពន្លឺ Anamorphic ឈុតរំភើប/តានតឹង'),
+        makeToggle('🏷️ Viral Keyword Pop-Badges', 'keywordPop', 'ស្លាកលោតពេលនិយាយពាក្យសំខាន់ (អាថ៌កំបាំង/ប្រយ័ត្ន/លុយ/គន្លឹះ)'),
+        makeToggle('🔥 Watch Momentum Spark (25/50/75%)', 'watchMomentum', 'ផ្កាភ្លើងរត់លើ progress bar & ស្លាកលើកទឹកចិត្ត'),
+        makeToggle('⚡ Hook & Chapter Impact Flash', 'hookFlashFrame', 'ពន្លឺ Flash ស្រទន់ដើមរឿង & ដើមជំពូកថ្មី'),
+        makeToggle('✨ Real-Life Details (តួអង្គ · ឈុត · សម្ភារៈ)', 'realDetails', 'ស្រមោលព្រះអាទិត្យ ញើស ចំហាយក្តៅ ផ្កាភ្លើង បក្សី ពន្លឺទឹក និងជម្រៅ 2.5D'),
       ),
     );
 
@@ -441,7 +446,7 @@ export function initCinemaUi(studioHooks) {
       modal = el('dialog', { id: 'kasCinemaBox', className: 'kas-modal kas-cfx-modal' });
       modal.innerHTML = `
         <div class="kas-slm-head">
-          <h3>🎬 Cinema &amp; Viral Polish (៤៩ មុខងារ)</h3>
+          <h3>🎬 Cinema &amp; Viral Polish (៥៤ មុខងារ)</h3>
           <button type="button" id="cfxClose" class="plain">បិទ</button>
         </div>
         <div id="cfxBody" class="kas-cfx-body"></div>

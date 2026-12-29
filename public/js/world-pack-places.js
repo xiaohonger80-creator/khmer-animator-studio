@@ -123,6 +123,10 @@ function drawSkyBackdrop(c, S, p, { darkBase = false } = {}) {
   glow(c, sx, sy, 210 * S.u, S.time === 'night' ? 'rgba(240,245,255,0.28)' : 'rgba(255,235,175,0.58)');
   c.fillStyle = S.time === 'night' ? '#eef4ff' : '#fff8d8';
   c.beginPath(); c.arc(sx, sy, (S.time === 'night' ? 32 : 42) * S.u, 0, 7); c.fill();
+  // Aerial perspective horizon mist blends sky smoothly into distant World Pack terrain
+  const hz = S.time === 'dawn' ? 'rgba(255,224,180,.30)' : S.time === 'dusk' ? 'rgba(255,174,118,.28)' : S.time === 'night' ? 'rgba(56,82,138,.20)' : 'rgba(226,246,244,.30)';
+  c.fillStyle = grad(c, 0, S.h - 100 * S.u, 0, S.h + 26 * S.u, ['rgba(255,255,255,0)', hz]);
+  c.fillRect(0, S.h - 100 * S.u, S.W, 126 * S.u);
 }
 
 function drawHills(c, S, y, amp, col, seed) {
@@ -133,11 +137,34 @@ function drawHills(c, S, y, amp, col, seed) {
     c.lineTo(x, y - (sin(k) * 0.48 + sin(k * 2.1 + 1.2) * 0.28 + 0.5) * amp);
   }
   c.lineTo(S.W, S.H); c.fill();
+  // Misty valley fog base for multi-plane depth across all 1,200 locations
+  const mist = S.time === 'night' ? 'rgba(28,44,82,.22)' : S.time === 'dusk' ? 'rgba(255,188,148,.16)' : 'rgba(232,248,246,.20)';
+  c.fillStyle = grad(c, 0, y - amp * .35, 0, y + 18 * S.u, ['rgba(255,255,255,0)', mist]);
+  c.fillRect(0, y - amp * .35, S.W, amp * .35 + 18 * S.u);
 }
 
 function drawGround(c, S, topCol, botCol, lineCol = null) {
   c.fillStyle = grad(c, 0, S.h, 0, S.H, [topCol, botCol]);
   c.fillRect(0, S.h, S.W, S.H - S.h);
+  // Subtle dappled light pools & scattered pebbles/texture grains across all 1,200 locations
+  const r = rng((S.seed || 7) + 19);
+  if (S.time !== 'night') {
+    c.fillStyle = 'rgba(255,250,218,.075)';
+    for (let i = 0; i < 8; i++) {
+      c.beginPath(); c.ellipse(r() * S.W, S.h + (0.1 + r() * 0.8) * (S.H - S.h), (40 + r() * 80) * S.u, (6 + r() * 14) * S.u, 0, 0, 7); c.fill();
+    }
+  }
+  const isGreen = typeof topCol === 'string' && topCol.startsWith('#') && topCol.length >= 7 && parseInt(topCol.slice(3, 5), 16) > parseInt(topCol.slice(1, 3), 16) + 8;
+  for (let i = 0; i < 24; i++) {
+    const px = r() * S.W, py = S.h + (0.06 + r() * 0.88) * (S.H - S.h), sz = (1.5 + r() * 2.5) * S.u;
+    if (isGreen && i % 2 === 0) {
+      c.strokeStyle = 'rgba(34,76,34,.32)'; c.lineWidth = max(1, 1.4 * S.u); c.lineCap = 'round';
+      c.beginPath(); c.moveTo(px, py); c.lineTo(px - 2.3 * sz, py - 3.3 * sz); c.moveTo(px, py); c.lineTo(px + 2 * sz, py - 3 * sz); c.stroke();
+    } else {
+      c.fillStyle = i % 3 === 0 ? 'rgba(255,244,220,.14)' : 'rgba(24,18,28,.14)';
+      c.beginPath(); c.ellipse(px, py, sz * 1.4, sz * 0.72, 0, 0, 7); c.fill();
+    }
+  }
   if (lineCol) {
     c.strokeStyle = lineCol; c.lineWidth = 2.2 * S.u;
     for (let i = 1; i <= 5; i++) {

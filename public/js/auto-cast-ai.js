@@ -17,6 +17,11 @@ const NON_HUMAN_LOOKS = new Set([
   'ox', 'buffalo', 'horse', 'zebra', 'leopard', 'pig', 'goat', 'deer', 'giraffe', 'camel', 'rhino',
   'hippo', 'mouse', 'squirrel', 'crocodile', 'turtle', 'frog', 'snake', 'crow', 'bird', 'parrot',
   'owl', 'chicken', 'duck', 'ghost', 'robot', 'robot_mech', 'robot_nano', 'robot_cyber', 'robot_gold',
+  'ap', 'preta', 'prey', 'bananaghost', 'kanto_kh', 'sorcerer', 'taihong', 'banyanghost',
+  'mummy', 'mummy_queen', 'zombie', 'vampire', 'skeleton', 'franken', 'wellghost', 'clown_scary', 'ugly_witch', 'plague_doc',
+  'asian_dragon', 'khmer_naga', 'euro_dragon', 'ice_dragon', 'phoenix_myth', 'unicorn_myth', 'griffin_myth', 'kitsune_myth', 'kingkong', 'godzilla',
+  'hero_iron', 'hero_cap', 'hero_spider', 'hero_thor', 'hero_hulk', 'hero_panther', 'hero_strange',
+  'hero_bat', 'hero_super', 'hero_wonder', 'hero_flash', 'hero_aqua', 'hero_saiyan', 'hero_ultra',
 ]);
 
 const SKIN_PALETTE = ['#c98d63', '#d49a6f', '#dc9f74', '#e4b085', '#ebb990', '#c2855c'];
