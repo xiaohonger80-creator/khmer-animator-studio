@@ -86,8 +86,16 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', str
           streamSid = sj.sid;
           useStream = true;
         }
+      } else if (sr.status === 409) {
+        const ej = await sr.json().catch(() => ({}));
+        throw new Error(ej.error || 'រក Folder ដាក់វីដេអូមិនឃើញ');
+      } else {
+        console.warn('[export-stream] unavailable, status:', sr.status);
       }
-    } catch { /* fall back cleanly to in-memory Blob target */ }
+    } catch (e) {
+      if (/រក Folder/.test(e?.message || '')) throw e;
+      console.warn('[export-stream] start failed, falling back to Blob:', e?.message || e);
+    }
   }
 
   const canvas = document.createElement('canvas');

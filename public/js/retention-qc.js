@@ -169,18 +169,20 @@ export async function exportViralTeaser(seconds = 15, { onProgress, cancelled } 
   }
   const win = findPeakTeaserWindow(st.tl, seconds);
   const { subTl, subAudio } = sliceTimelineAndAudio(st.tl, st.audio, win.t0, win.t1);
+  const name = `${(st.story?.title?.km || 'khmer-teaser').replace(/[\\/:*?"<>|]+/g, ' ').trim()} teaser-${seconds}s`;
   const { exportMp4 } = await import('./export.js');
-  const blob = await exportMp4({
+  const res = await exportMp4({
     tl: subTl, audio: subAudio, ratio: '9:16', subs: st.set?.subs || 'km',
+    streamSave: { name, headers: getExportHeaders() },
     cancelled: cancelled || (() => false),
     onProgress: onProgress || (() => {}),
   });
-  if (!blob) return null;
-  const name = `${(st.story?.title?.km || 'khmer-teaser').replace(/[\\/:*?"<>|]+/g, ' ').trim()} teaser-${seconds}s`;
+  if (!res) return null;
+  if (res.streamed) return { name: res.name, url: res.url, window: win };
   const r = await fetch(`/api/export/${encodeURIComponent(name)}`, {
     method: 'PUT',
     headers: getExportHeaders(),
-    body: blob,
+    body: res,
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);

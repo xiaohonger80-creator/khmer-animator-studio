@@ -123,22 +123,31 @@ export async function runBatchExport({ onStatus, cancelled }) {
     if (cancelled()) return results;
     stepNo++;
 
+    const rawQuality = $('exportQuality')?.value || st.set?.exportQuality || '1080p';
+    const quality = rawQuality === '720p' ? '720p' : '1080p';
+
     if (kind === 'mp4_16x9') {
-      onStatus(`${stepNo}/${total} · កំពុង Export 16:9 MP4 (0%)...`, nextProg(0.05));
-      const b16 = await exportMp4({
-        tl: st.tl, audio: st.audio, ratio: '16:9', subs, cancelled,
-        onProgress: k => onStatus(`${stepNo}/${total} · កំពុង Export 16:9 MP4 (${Math.round(k * 100)}%)...`, nextProg(k)),
+      const mp4Name = `${baseName} 16x9`;
+      onStatus(`${stepNo}/${total} · កំពុង Export 16:9 MP4 ${quality} (0%)...`, nextProg(0.05));
+      const r16 = await exportMp4({
+        tl: st.tl, audio: st.audio, ratio: '16:9', subs, quality,
+        streamSave: { name: mp4Name, headers: getExportHeaders() },
+        cancelled,
+        onProgress: k => onStatus(`${stepNo}/${total} · កំពុង Export 16:9 MP4 ${quality} (${Math.round(k * 100)}%)...`, nextProg(k)),
       });
-      if (!b16 || cancelled()) return results;
-      results.push((await putExport(`${baseName} 16x9`, b16)).name);
+      if (!r16 || cancelled()) return results;
+      results.push(r16.streamed ? r16.name : (await putExport(mp4Name, r16)).name);
     } else if (kind === 'mp4_9x16') {
-      onStatus(`${stepNo}/${total} · កំពុង Export 9:16 MP4 (0%)...`, nextProg(0.05));
-      const b9 = await exportMp4({
-        tl: st.tl, audio: st.audio, ratio: '9:16', subs, cancelled,
-        onProgress: k => onStatus(`${stepNo}/${total} · កំពុង Export 9:16 MP4 (${Math.round(k * 100)}%)...`, nextProg(k)),
+      const mp4Name = `${baseName} 9x16`;
+      onStatus(`${stepNo}/${total} · កំពុង Export 9:16 MP4 ${quality} (0%)...`, nextProg(0.05));
+      const r9 = await exportMp4({
+        tl: st.tl, audio: st.audio, ratio: '9:16', subs, quality,
+        streamSave: { name: mp4Name, headers: getExportHeaders() },
+        cancelled,
+        onProgress: k => onStatus(`${stepNo}/${total} · កំពុង Export 9:16 MP4 ${quality} (${Math.round(k * 100)}%)...`, nextProg(k)),
       });
-      if (!b9 || cancelled()) return results;
-      results.push((await putExport(`${baseName} 9x16`, b9)).name);
+      if (!r9 || cancelled()) return results;
+      results.push(r9.streamed ? r9.name : (await putExport(mp4Name, r9)).name);
     } else if (kind === 'cover_9x16') {
       onStatus(`${stepNo}/${total} · កំពុងបង្កើត Cover បញ្ឈរ 9:16 (Auto)...`, nextProg(0.3));
       const c9Blob = await renderCoverBlob('9:16');

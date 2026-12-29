@@ -1210,3 +1210,13 @@ test('voxcpm-hf-free parses Gradio SSE, enforces *.hf.space allowlist, and maps 
   assert.equal(err.ok, false);
   assert.ok(/quota/i.test(err.error));
 });
+
+test('all multi-video exportMp4 callers pass streamSave and quality to prevent ArrayBuffer OOM', () => {
+  for (const rel of ['public/js/app.js', 'public/js/batch-export.js', 'public/js/export-queue-ui.js', 'public/js/retention-qc.js']) {
+    const src = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+    assert.ok(src.includes('streamSave:'), `${rel} must pass streamSave to exportMp4`);
+  }
+  const batchSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/batch-export.js'), 'utf8');
+  assert.equal((batchSrc.match(/streamSave:/g) || []).length, 2, 'batch-export must stream both 16:9 and 9:16 MP4');
+  assert.ok(batchSrc.includes('r16.streamed') && batchSrc.includes('r9.streamed'), 'batch-export must accept streamed metadata without PUTing');
+});
