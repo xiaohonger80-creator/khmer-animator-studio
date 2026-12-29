@@ -162,7 +162,7 @@ function patchStageCache() {
   Stage.prototype.background = function backgroundPatched(scene, S) {
     if (!this.exportMode) liveStages.add(this);
     const out = origBackground.call(this, scene, S);
-    const limit = this.exportMode ? 6 : Math.max(1, effectiveCacheLimit());
+    const limit = this.exportMode ? 2 : Math.max(1, effectiveCacheLimit());
     while (this.cache.size > limit) {
       const oldest = this.cache.keys().next().value;
       if (oldest && this.cache.get(oldest) !== out) {

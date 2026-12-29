@@ -1220,3 +1220,61 @@ test('all multi-video exportMp4 callers pass streamSave and quality to prevent A
   assert.equal((batchSrc.match(/streamSave:/g) || []).length, 2, 'batch-export must stream both 16:9 and 9:16 MP4');
   assert.ok(batchSrc.includes('r16.streamed') && batchSrc.includes('r9.streamed'), 'batch-export must accept streamed metadata without PUTing');
 });
+
+test('Cover 9:16/16:9 removed from Batch Export Outputs and Thumbnail JPG configured outside for Batch', async () => {
+  const api = await import('../lib/studio-pro-api.js');
+  const bpSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/brand-presets-ui.js'), 'utf8');
+  const batchSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/batch-export.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(process.cwd(), 'public/index.html'), 'utf8');
+
+  // Legacy cover_9x16 / cover_16x9 keys are stripped on backend normalization
+  const norm = api.normalizePresetExportOutputs({ mp4_9x16: false, cover_9x16: true, cover_16x9: true, thumb_jpg: false });
+  assert.deepEqual(Object.keys(norm).sort(), ['mp4_16x9', 'mp4_9x16', 'postkit', 'srt', 'thumb_jpg']);
+  assert.equal(norm.mp4_9x16, false);
+  assert.equal(norm.thumb_jpg, false);
+  assert.equal('cover_9x16' in norm, false);
+  assert.equal('cover_16x9' in norm, false);
+
+  // thumbConfig sanitizes ratio, style, flip, and numeric badges safely
+  const tc = api.sanitizeThumbConfig({ ratio: '9:16', style: 'vs', flip: 1, ep: 12, part: '3', title: 'Test', scopeKey: 'ep1' });
+  assert.equal(tc.ratio, '9:16');
+  assert.equal(tc.style, 'vs');
+  assert.equal(tc.flip, true);
+  assert.equal(tc.ep, 12);
+  assert.equal(tc.part, 3);
+  const bad = api.sanitizeThumbConfig({ ratio: '4:3', style: 'hack', ep: 99999 });
+  assert.equal(bad.ratio, 'auto');
+  assert.equal(bad.style, 'classic');
+  assert.equal(bad.ep, 999);
+
+  // Removed from Brand Preset checkboxes and Batch Export steps
+  assert.ok(!bpSrc.includes('cover_9x16') && !bpSrc.includes('cover_16x9'), 'brand-presets-ui must remove cover_9x16 and cover_16x9');
+  assert.ok(!bpSrc.includes("['thumb_jpg',"), 'Thumbnail JPG checkbox must move outside Brand Preset cfg box');
+  assert.ok(!batchSrc.includes('cover_9x16') && !batchSrc.includes('cover_16x9'), 'batch-export must remove cover_9x16 and cover_16x9');
+
+  // Outside Thumbnail button + Save-to-Batch + Export modal control exist
+  assert.ok(/<button id="thumb"[^>]*>/.test(htmlSrc) && !/<button id="thumb"[^>]*\bhidden\b/.test(htmlSrc), '#thumb must be visible on top bar');
+  assert.ok(htmlSrc.includes('id="thumbSaveBatch"'), '#thumbSaveBatch button must exist in Thumbnail modal');
+  assert.ok(batchSrc.includes("'kasExpThumbBox'") && batchSrc.includes('id="kasExpThumbOn"') && batchSrc.includes('id="kasExpThumbCfg"'), 'Export modal must host outside Thumbnail Batch controls');
+});
+
+test('All export pipelines use Eco pacing, 5s GOP, 8MB chunks, bounded VRAM cache, and cleanup between items', () => {
+  const expSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/export.js'), 'utf8');
+  const perfSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/perf-tabs.js'), 'utf8');
+  const stageSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/stage.js'), 'utf8');
+  const batchSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/batch-export.js'), 'utf8');
+  const queueSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/export-queue-ui.js'), 'utf8');
+  const qcSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/retention-qc.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(process.cwd(), 'public/index.html'), 'utf8');
+
+  assert.ok(expSrc.includes('KEYFRAME_INTERVAL = FPS * 5'), 'export.js must use 5s GOP');
+  assert.ok(expSrc.includes('8 * 1024 * 1024'), 'export.js must use 8MB stream chunks');
+  assert.ok(expSrc.includes("latencyMode") && expSrc.includes("'quality'"), 'export.js must probe quality latencyMode');
+  assert.ok(expSrc.includes('eco = false') && expSrc.includes('trimAllStageCaches(false)'), 'export.js must support Eco mode and pre-trim VRAM');
+  assert.ok(perfSrc.includes('this.exportMode ? 2 :'), 'perf-tabs.js must cap exportMode cache to 2 scenes');
+  assert.ok(stageSrc.includes('entry[k].width = 0'), 'Stage.reset() must zero offscreen canvas backing stores');
+  assert.ok(htmlSrc.includes('id="exportEco"'), 'Export modal must expose Eco mode toggle');
+  assert.ok(batchSrc.includes('clearThumbWorkCanvases()') && batchSrc.includes('trimAllStageCaches(false)'), 'batch-export must free caches between steps');
+  assert.ok(queueSrc.includes('id="eqQuality"') && queueSrc.includes('id="eqEco"') && queueSrc.includes('clearAudioClipCache()'), 'export-queue must expose quality/eco and free caches per episode');
+  assert.ok(qcSrc.includes('eco: Boolean(st.set?.exportEco)') && qcSrc.includes('quality:'), 'retention-qc teaser must honor quality & eco');
+});

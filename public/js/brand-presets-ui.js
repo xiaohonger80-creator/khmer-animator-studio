@@ -13,23 +13,65 @@ const el = (tag, props = {}, ...kids) => {
 
 const LS_ACTIVE_BRAND = 'kas-active-brand-preset';
 const EXPORT_PROFILE_KEY = 'kas-export-profile-id';
+const LS_THUMB_BATCH_CFG = 'kas-thumb-batch-cfg';
 
 export const DEFAULT_EXPORT_OUTPUTS = {
   mp4_9x16: true,
   mp4_16x9: true,
-  cover_9x16: true,
-  cover_16x9: true,
   thumb_jpg: true,
   srt: true,
   postkit: true,
 };
 
+export const DEFAULT_THUMB_BATCH_CONFIG = {
+  ratio: 'auto',
+  style: 'classic',
+  flip: false,
+  scopeKey: 'all',
+  storyId: '',
+  pickId: '',
+  title: '',
+  sub: '',
+  ep: 0,
+  part: 0,
+};
+
+export function normalizeExportOutputs(raw, fallback = DEFAULT_EXPORT_OUTPUTS) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : DEFAULT_EXPORT_OUTPUTS;
+  const out = {};
+  for (const k of Object.keys(DEFAULT_EXPORT_OUTPUTS)) {
+    out[k] = k in src ? Boolean(src[k]) : Boolean(base[k] ?? DEFAULT_EXPORT_OUTPUTS[k]);
+  }
+  return out;
+}
+
+export function normalizeThumbConfig(raw, fallback = DEFAULT_THUMB_BATCH_CONFIG) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : DEFAULT_THUMB_BATCH_CONFIG;
+  const ratio = ['auto', '16:9', '9:16', '1:1'].includes(src.ratio)
+    ? src.ratio
+    : (['auto', '16:9', '9:16', '1:1'].includes(base.ratio) ? base.ratio : 'auto');
+  const style = ['classic', 'vs', 'closeup'].includes(src.style)
+    ? src.style
+    : (['classic', 'vs', 'closeup'].includes(base.style) ? base.style : 'classic');
+  return {
+    ratio,
+    style,
+    flip: Boolean(src.flip ?? base.flip ?? false),
+    scopeKey: String(src.scopeKey ?? base.scopeKey ?? 'all').slice(0, 32) || 'all',
+    storyId: String(src.storyId ?? base.storyId ?? '').slice(0, 96),
+    pickId: String(src.pickId ?? base.pickId ?? '').slice(0, 96),
+    title: String(src.title ?? base.title ?? '').slice(0, 90),
+    sub: String(src.sub ?? base.sub ?? '').slice(0, 90),
+    ep: Math.max(0, Math.min(999, Math.trunc(Number(src.ep ?? base.ep) || 0))),
+    part: Math.max(0, Math.min(999, Math.trunc(Number(src.part ?? base.part) || 0))),
+  };
+}
+
 const EXPORT_LABELS = [
   ['mp4_9x16', 'វីដេអូ 9:16 (MP4)'],
   ['mp4_16x9', 'វីដេអូ 16:9 (MP4)'],
-  ['cover_9x16', 'Cover បញ្ឈរ 9:16'],
-  ['cover_16x9', 'Cover ផ្តេក 16:9'],
-  ['thumb_jpg', 'Thumbnail JPG'],
   ['srt', 'Captions (.srt)'],
   ['postkit', 'Post Kit (.txt)'],
 ];
@@ -37,6 +79,9 @@ const EXPORT_LABELS = [
 let installed = false;
 let presets = [];
 let activeId = '';
+let localThumbCfg = (() => {
+  try { return normalizeThumbConfig(JSON.parse(localStorage.getItem(LS_THUMB_BATCH_CFG) || '{}')); } catch { return { ...DEFAULT_THUMB_BATCH_CONFIG }; }
+})();
 const listeners = new Set();
 
 function emitChange() {
@@ -59,9 +104,70 @@ export function getActiveBrandPreset() {
   const id = getActiveBrandId();
   const hit = presets.find(x => x.id === id) || null;
   if (hit) {
-    return { ...hit, exportOutputs: { ...DEFAULT_EXPORT_OUTPUTS, ...(hit.exportOutputs || {}) } };
+    return {
+      ...hit,
+      exportOutputs: normalizeExportOutputs(hit.exportOutputs),
+      thumbConfig: normalizeThumbConfig(hit.thumbConfig, localThumbCfg),
+    };
   }
   return null;
+}
+
+export function getActiveThumbConfig() {
+  const preset = getActiveBrandPreset();
+  return normalizeThumbConfig(preset?.thumbConfig, localThumbCfg);
+}
+
+export async function saveBrandThumbSettings({ enabled, thumbConfig } = {}) {
+  const cur = presets.find(x => x.id === activeId) || presets[0] || null;
+  const nextThumb = normalizeThumbConfig(thumbConfig, cur?.thumbConfig || localThumbCfg);
+  localThumbCfg = nextThumb;
+  try { localStorage.setItem(LS_THUMB_BATCH_CFG, JSON.stringify(nextThumb)); } catch { /* ignore */ }
+
+  if (!cur) {
+    emitChange();
+    return { ok: true, localOnly: true, thumbConfig: nextThumb };
+  }
+
+  const nextOut = normalizeExportOutputs({
+    ...normalizeExportOutputs(cur.exportOutputs),
+    ...(typeof enabled === 'boolean' ? { thumb_jpg: enabled } : {}),
+  });
+  cur.exportOutputs = nextOut;
+  cur.thumbConfig = nextThumb;
+  emitChange();
+
+  try {
+    const r = await fetch('/api/brand-presets/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: cur.id,
+        name: cur.name,
+        icon: cur.icon,
+        ratio: cur.ratio || window.studio?.set?.ratio || '9:16',
+        voiceStyle: cur.voiceStyle || 'natural',
+        speedMode: cur.speedMode || 'fast',
+        folderProfile: cur.folderProfile || `brand_${cur.id}`,
+        genreHint: cur.genreHint || '',
+        accent: cur.accent || '#f3c94b',
+        exportOutputs: nextOut,
+        thumbConfig: nextThumb,
+        sponsor: { ...(cur.sponsor || branding.sponsor) },
+        watermark: { ...(cur.watermark || branding.watermark) },
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && Array.isArray(j.presets)) {
+      presets = j.presets;
+      emitChange();
+    } else if (!r.ok) {
+      throw new Error(j.error || `HTTP ${r.status}`);
+    }
+    return { ok: true, preset: j.preset || cur, thumbConfig: nextThumb, exportOutputs: nextOut };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e), localOnly: true, thumbConfig: nextThumb, exportOutputs: nextOut };
+  }
 }
 
 export function initBrandPresetsUi(studioHooks) {
@@ -117,7 +223,7 @@ export function initBrandPresetsUi(studioHooks) {
   function renderCfgBox() {
     const cur = presets.find(x => x.id === activeId) || presets[0];
     if (!cur) { cfgBox.textContent = 'មិនទាន់មាន Preset ទេ — ចុច + ថ្មី ដើម្បីបង្កើត Preset'; return; }
-    const out = { ...DEFAULT_EXPORT_OUTPUTS, ...(cur.exportOutputs || {}) };
+    const out = normalizeExportOutputs(cur.exportOutputs);
     cur.exportOutputs = out;
 
     cfgBox.innerHTML = `
@@ -142,6 +248,7 @@ export function initBrandPresetsUi(studioHooks) {
           </label>
         `).join('')}
       </div>
+      <div style="margin-top:6px;font-size:10.5px;color:#93c5fd;">🖼️ Thumbnail JPG កំណត់ពីខាងក្រៅ (ក្នុងប៊ូតុង Thumbnail ឬផ្ទាំង Export វីដេអូ MP4)</div>
     `;
     cfgBox.querySelector('#kbcTitle').textContent = `⚙️ កំណត់ Preset៖ ${cur.icon || '🏷️'} ${cur.name}`;
     cfgBox.querySelector('#kbcWmTxt').value = branding.watermark.text || '';
@@ -187,7 +294,7 @@ export function initBrandPresetsUi(studioHooks) {
     };
     cfgBox.querySelectorAll('[data-exp-k]').forEach(chk => {
       chk.onchange = () => {
-        cur.exportOutputs = { ...DEFAULT_EXPORT_OUTPUTS, ...(cur.exportOutputs || {}), [chk.dataset.expK]: chk.checked };
+        cur.exportOutputs = normalizeExportOutputs({ ...normalizeExportOutputs(cur.exportOutputs), [chk.dataset.expK]: chk.checked });
         emitChange();
       };
     });
@@ -271,6 +378,7 @@ export function initBrandPresetsUi(studioHooks) {
           speedMode: vp.speedMode,
           folderProfile: `brand_${safeId}`,
           exportOutputs: { ...DEFAULT_EXPORT_OUTPUTS },
+          thumbConfig: getActiveThumbConfig(),
           sponsor: { ...branding.sponsor },
           watermark: { ...branding.watermark },
         }),
@@ -306,7 +414,8 @@ export function initBrandPresetsUi(studioHooks) {
         folderProfile: cur.folderProfile || `brand_${cur.id}`,
         genreHint: cur.genreHint || '',
         accent: cur.accent || '#f3c94b',
-        exportOutputs: { ...DEFAULT_EXPORT_OUTPUTS, ...(cur.exportOutputs || {}) },
+        exportOutputs: normalizeExportOutputs(cur.exportOutputs),
+        thumbConfig: normalizeThumbConfig(cur.thumbConfig, localThumbCfg),
         sponsor: { ...branding.sponsor },
         watermark: { ...branding.watermark },
       };

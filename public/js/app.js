@@ -10,6 +10,8 @@ import { storyPrompt } from './prompt.js';
 import { scopes, thumbTimeline, moments, drawThumb, thumbSize, toJpeg } from './thumb.js';
 import { loadAiAssets, initAiDraw } from './ai-draw-ui.js';
 import { createStoryForMinutes, mountMinutePicker } from './story-minutes.js';
+import { getActiveThumbConfig, saveBrandThumbSettings } from './brand-presets-ui.js';
+import { cinemaConfig, saveCinemaConfig } from './cinema-config.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -375,6 +377,7 @@ $('export').onclick = async () => {
   ensureExportScopeToggle();
   $('exportName').value = `${story.title.km}${epName()} ${set.ratio.replace(':', 'x')} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
   if ($('exportQuality')) $('exportQuality').value = set.exportQuality || '1080p';
+  if ($('exportEco')) $('exportEco').checked = Boolean(set.exportEco);
   try { showFolder(await folderCall()); $('exportBox').showModal(); } catch { notice('ភ្ជាប់ Server មិនបាន។ សូមបើក start-cluster.bat ម្តងទៀត។'); }
 };
 $('pickDir').onclick = async () => {
@@ -387,6 +390,7 @@ $('exportForm').onsubmit = e => {
   e.preventDefault();
   if ($('exportGo').disabled) return;
   if ($('exportQuality')) { set.exportQuality = $('exportQuality').value === '720p' ? '720p' : '1080p'; persist(); }
+  if ($('exportEco')) { set.exportEco = Boolean($('exportEco').checked); persist(); }
   $('exportBox').close();
   runExport($('exportName').value.trim() || slug());
 };
@@ -405,7 +409,7 @@ async function runExport(name) {
   let res = null, doneMeta = null, errObj = null;
   try {
     res = await exportMp4({
-      tl, audio, ratio: set.ratio, subs: set.subs, quality,
+      tl, audio, ratio: set.ratio, subs: set.subs, quality, eco: Boolean(set.exportEco),
       streamSave: { name, headers: exportHeaders() },
       cancelled: () => job.stop,
       onProgress: k => {
@@ -481,11 +485,39 @@ function showCover(key) {
   th.now = th.list.find(s => s.key === key) || th.list[0]; const o = cover(th.now); $('thumbScope').value = th.now.key; $('thumbTitle').value = o.title; $('thumbSub').value = o.sub; $('thumbEp').value = o.ep || ''; $('thumbPart').value = o.part || ''; $('thumbMsg').textContent = ''; showPicks(); paintThumb();
 }
 function thumbRatio(r) { th.ratio = r; radio($('thumbRatio'), [['16:9', '16:9'], ['9:16', '9:16'], ['1:1', '1:1']], r, thumbRatio); for (const b of $('thumbRatio').children) b.type = 'button'; const [w, h] = thumbSize(r); $('thumbCanvas').style.setProperty('--ar', w / h); if (th.now) paintThumb(); }
-$('thumb').onclick = () => {
-  if (!story || busy) return; pause(); th = { tl: thumbTimeline(story, set.lang), list: scopes(story, set.lang), ratio: set.ratio, now: null };
-  $('thumbScope').replaceChildren(...th.list.map(s => el('option', { value: s.key, textContent: s.label }))); $('thumbAll').hidden = th.list.length < 2; $('thumbAll').textContent = `រក្សាទុកទាំងអស់ (${kmNum(th.list.length)} រូប)`;
-  thumbRatio(set.ratio); $('thumbBox').showModal(); const ch = tl.segs.find(s => s.scene && pos < s.t1)?.scene.chapter; showCover(pos > 5 && th.list.some(s => s.key === 'part' + ch) ? 'part' + ch : curEp && th.list.some(s => s.key === 'ep' + curEp) ? 'ep' + curEp : 'all');
-};
+function openThumbModal() {
+  if (!story || busy) return;
+  pause();
+  const savedCfg = getActiveThumbConfig();
+  if (savedCfg.style && cinemaConfig && ['classic', 'vs', 'closeup'].includes(savedCfg.style)) {
+    cinemaConfig.thumbStyle = savedCfg.style;
+    saveCinemaConfig();
+  }
+  const initialRatio = savedCfg.ratio && savedCfg.ratio !== 'auto' ? savedCfg.ratio : set.ratio;
+  th = { tl: thumbTimeline(story, set.lang), list: scopes(story, set.lang), ratio: initialRatio, now: null };
+  $('thumbScope').replaceChildren(...th.list.map(s => el('option', { value: s.key, textContent: s.label })));
+  $('thumbAll').hidden = th.list.length < 2;
+  $('thumbAll').textContent = `រក្សាទុកទាំងអស់ (${kmNum(th.list.length)} រូប)`;
+  const ch = tl?.segs.find(s => s.scene && pos < s.t1)?.scene.chapter;
+  let targetKey = pos > 5 && th.list.some(s => s.key === 'part' + ch) ? 'part' + ch : curEp && th.list.some(s => s.key === 'ep' + curEp) ? 'ep' + curEp : 'all';
+  if (savedCfg.storyId === story.id && th.list.some(s => s.key === savedCfg.scopeKey)) {
+    targetKey = savedCfg.scopeKey;
+    const sc = th.list.find(s => s.key === targetKey);
+    if (sc) {
+      const o = cover(sc);
+      if (savedCfg.title) o.title = savedCfg.title;
+      o.sub = savedCfg.sub || '';
+      o.ep = savedCfg.ep || 0;
+      o.part = savedCfg.part || 0;
+      o.flip = Boolean(savedCfg.flip);
+      if (savedCfg.pickId && o.list.some(m => m.id === savedCfg.pickId)) o.pick = savedCfg.pickId;
+    }
+  }
+  thumbRatio(initialRatio);
+  if (!$('thumbBox').open) $('thumbBox').showModal();
+  showCover(targetKey);
+}
+$('thumb').onclick = openThumbModal;
 $('thumbScope').onchange = e => showCover(e.target.value);
 for (const [id, k] of [['thumbTitle', 'title'], ['thumbSub', 'sub'], ['thumbEp', 'ep'], ['thumbPart', 'part']]) $(id).oninput = e => { const n = k === 'ep' || k === 'part', v = e.target.value; cover(th.now)[k] = n ? Math.max(0, Math.min(999, Math.trunc(+v) || 0)) : v.replace(/\s+/g, ' '); paintSoon(); };
 $('thumbFlip').onclick = () => { const o = cover(th.now); o.flip = !o.flip; showPicks(); paintThumb(); };
@@ -503,6 +535,35 @@ async function saveThumbs(list) {
   } catch (e) { console.error(e); $('thumbMsg').textContent = 'រក្សាទុកមិនបាន៖ ' + e.message; } finally { off(false); }
 }
 $('thumbSave').onclick = () => saveThumbs([th.now]); $('thumbAll').onclick = () => saveThumbs(th.list);
+$('thumbSaveBatch').onclick = async () => {
+  if (!th?.now || !story) return;
+  const o = cover(th.now);
+  const cfg = {
+    ratio: ['16:9', '9:16', '1:1'].includes(th.ratio) ? th.ratio : 'auto',
+    style: cinemaConfig?.thumbStyle || 'classic',
+    flip: Boolean(o.flip),
+    scopeKey: th.now.key || 'all',
+    storyId: story.id || '',
+    pickId: o.pick || '',
+    title: o.title || '',
+    sub: o.sub || '',
+    ep: o.ep || 0,
+    part: o.part || 0,
+  };
+  const b = $('thumbSaveBatch');
+  b.disabled = true;
+  try {
+    const r = await saveBrandThumbSettings({ enabled: true, thumbConfig: cfg });
+    window.dispatchEvent(new CustomEvent('kas-thumb-batch-updated', { detail: cfg }));
+    $('thumbMsg').textContent = r.ok
+      ? `💾 បាន Save ការកំណត់ Thumbnail (${cfg.ratio} · ${cfg.style}) ទៅ Batch រួចរាល់!`
+      : `💾 បាន Save បណ្តោះអាសន្ន (${cfg.ratio} · ${cfg.style}) — ${r.error || 'offline'}`;
+  } catch (e) {
+    $('thumbMsg').textContent = `⚠ Save ទៅ Batch មិនបាន៖ ${e.message}`;
+  } finally {
+    b.disabled = false;
+  }
+};
 $('thumbFolder').onclick = () => fetch('/api/open-exports', { method: 'POST', headers: exportHeaders() });
 
 // ---------- start ----------
@@ -513,5 +574,5 @@ await loadAiAssets();
 let saved = null; try { const s = read('kas-story'); if (s.v) saved = openProject(s); } catch { /* ignore a damaged autosave */ }
 useStory(saved || buildStory({ genre: set.genre === 'ai' ? 'farm' : set.genre, arcs: set.arcs, seed: 7 }));
 watchAi();
-window.studio = { get tl() { return tl; }, get story() { return story; }, get audio() { return audio; }, stage, go, set };
+window.studio = { get tl() { return tl; }, get story() { return story; }, get audio() { return audio; }, stage, go, set, openThumbModal };
 initAiDraw({ getStory: () => story, getSceneIndex: () => curScene, edited, renderScript, readPaste, recompile, paint, drawStrip, useStory, openProject, notice, stage });

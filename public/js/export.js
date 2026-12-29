@@ -6,11 +6,13 @@
 import { Muxer, ArrayBufferTarget, StreamTarget } from '/vendor/mp4-muxer.mjs';
 import { Stage, FULL, SIZES } from './stage.js';
 import { RATE } from './audio.js';
-import { unregisterStage } from './perf-tabs.js';
+import { unregisterStage, trimAllStageCaches } from './perf-tabs.js';
 
 const tick = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+const yieldTask = (ms = 0) => new Promise(r => setTimeout(r, ms));
 const FPS = 30;
-const STREAM_CHUNK_BYTES = 4 * 1024 * 1024;
+const KEYFRAME_INTERVAL = FPS * 5; // 5s GOP cuts heavy I-frame CPU spikes & file size vs 2s GOP
+const STREAM_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_PENDING_UPLOAD_BYTES = 24 * 1024 * 1024;
 
 async function pickVideo(width, height, bitrate) {
@@ -19,9 +21,12 @@ async function pickVideo(width, height, bitrate) {
     ? ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']
     : ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
   for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
-    for (const codec of codecs) {
-      const cfg = { codec, width, height, bitrate, framerate: FPS, hardwareAcceleration, avc: { format: 'avc' } };
-      if ((await VideoEncoder.isConfigSupported(cfg).catch(() => null))?.supported) return cfg;
+    for (const latencyMode of ['quality', null]) {
+      for (const codec of codecs) {
+        const cfg = { codec, width, height, bitrate, framerate: FPS, hardwareAcceleration, avc: { format: 'avc' } };
+        if (latencyMode) cfg.latencyMode = latencyMode;
+        if ((await VideoEncoder.isConfigSupported(cfg).catch(() => null))?.supported) return cfg;
+      }
     }
   }
   return null;
@@ -39,13 +44,13 @@ async function pickAudio() {
 function resolveExportSize(ratio, quality = '1080p') {
   if (quality === '720p') {
     const [w, h] = SIZES[ratio] || SIZES['16:9'];
-    return { width: w, height: h, bitrate: 3_200_000 };
+    return { width: w, height: h, bitrate: 2_400_000 };
   }
   const [w, h] = FULL[ratio] || FULL['16:9'];
-  return { width: w, height: h, bitrate: 5_500_000 };
+  return { width: w, height: h, bitrate: 4_200_000 };
 }
 
-export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', streamSave = null, onProgress, cancelled }) {
+export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco = false, streamSave = null, onProgress, cancelled }) {
   // Fast non-blocking disk space pre-check (fails open if endpoint unreachable)
   try {
     const ctrl = new AbortController();
@@ -145,7 +150,9 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', str
   const ve = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error });
   const ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error });
   const isHw = v.hardwareAcceleration === 'prefer-hardware';
-  const maxQueue = isHw ? 16 : 8;
+  const maxQueue = eco ? (isHw ? 6 : 3) : (isHw ? 16 : 6);
+  const yieldEveryMs = eco ? 40 : 65;
+  try { trimAllStageCaches(false); } catch { /* ignore */ }
 
   if (typeof window !== 'undefined') { window.__KAS_BUSY_EXPORT__ = true; window.__KAS_EXPORT_PCT__ = 0; }
   try {
@@ -186,7 +193,7 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', str
 
       stage.draw(tl, i / FPS, { subs });
       const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
-      ve.encode(frame, { keyFrame: i % 60 === 0 });
+      ve.encode(frame, { keyFrame: i % KEYFRAME_INTERVAL === 0 });
       frame.close();
 
       // Bounded upload backpressure keeps JS memory flat even on 60+ minute videos
@@ -195,16 +202,17 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', str
         if (streamErr) throw streamErr;
       }
       while (ve.encodeQueueSize > maxQueue && !failed && !streamErr && !cancelled()) {
-        await tick();
+        await (eco ? yieldTask(2) : tick());
       }
 
       const now = performance.now();
-      if (now - lastProgressAt >= 110 || i === total - 1) {
+      if (now - lastProgressAt >= yieldEveryMs || i === total - 1) {
         lastProgressAt = now;
         const pct = (i + 1) / total;
         if (typeof window !== 'undefined') window.__KAS_EXPORT_PCT__ = Math.round(pct * 100);
         onProgress?.(pct);
-        await tick();
+        // Macrotask yield lets Windows UI, Cancel button & compositor stay responsive and cool
+        await yieldTask(eco ? 2 : 0);
       }
     }
 

@@ -304,7 +304,17 @@ export class Stage {
     this.canvas.width = Math.round(this.W * pixel / 2) * 2; this.canvas.height = Math.round(this.H * pixel / 2) * 2; this.reset();
   }
   setSize(ratio, w) { this.setRatio(ratio, w / SIZES[ratio][0]); }
-  reset() { this.held = null; this.cache.clear(); this.subs.clear(); }
+  reset() {
+    if (this.held?.img) { this.held.img.width = 0; this.held.img.height = 0; }
+    this.held = null;
+    for (const entry of this.cache.values()) {
+      for (const k of ['img', 'far', 'sky']) {
+        if (entry?.[k]) { entry[k].width = 0; entry[k].height = 0; entry[k] = null; }
+      }
+    }
+    this.cache.clear();
+    this.subs.clear();
+  }
   env(scene, t) {
     const { W, H } = this, tall = H > W * 1.2;
     let n = 0; for (const ch of scene.id) n = (n * 31 + ch.charCodeAt(0)) | 0;
