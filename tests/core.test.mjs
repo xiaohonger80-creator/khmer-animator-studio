@@ -2086,3 +2086,85 @@ test('Web MP4 export fast pipeline: realtime latencyMode, MessageChannel yield, 
   assert.ok(esSrc.includes('renameWithRetry(') && esSrc.includes("open(rec.tmp, 'r+')"));
   assert.ok(!esSrc.includes('const streams = new Map()'), 'Must not rely on per-worker in-memory Map for export streams');
 });
+
+test('Universal prop auto-carry & hand-to-hand passing (fixes stranded bag on stool + animated handoff)', async () => {
+  const { inUse, canHold } = await import('../public/js/names.js');
+  const ph = await import('../public/js/prop-handoff.js');
+  const { ACTIONS } = await import('../public/js/catalog.js');
+  const phSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/prop-handoff.js'), 'utf8');
+  const pasteSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/paste.js'), 'utf8');
+  const rigSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/rig.js'), 'utf8');
+
+  // 1. Expanded IN_USE eliminates duplicate props left on stools
+  assert.equal(inUse('lantern'), 'lantern');
+  assert.equal(inUse('phone'), 'phone');
+  assert.equal(inUse('carry'), 'basket');
+  assert.equal(inUse('give:bag'), 'bag');
+  assert.equal(inUse('receive:bag'), 'bag');
+  assert.equal(canHold('bag'), true);
+  assert.equal(canHold('basket'), true);
+  assert.equal(canHold('flowers'), true);
+  assert.ok('give:bag' in ACTIONS && 'give:lantern' in ACTIONS && 'give:money' in ACTIONS);
+  assert.ok(!/\.shadowBlur\s*=/.test(phSrc));
+  assert.ok(pasteSrc.includes('GIVE_VERB') && pasteSrc.includes("return 'give:' + gv"));
+  assert.ok(rigSrc.includes("holdMode: 'receive'"));
+
+  // 2. Carryability classification
+  assert.equal(ph.isCarryableProp('bag'), true);
+  assert.equal(ph.isCarryableProp('lantern'), true);
+  assert.equal(ph.isCarryableProp('backpack'), true);
+  assert.equal(ph.isCarryableProp('table'), false);
+  assert.equal(ph.isCarryableProp('motorbike'), false);
+  assert.equal(ph.isCarryableProp('dog'), false);
+  assert.equal(ph.defaultCarryAction('bag'), 'hold:bag');
+  assert.equal(ph.defaultCarryAction('backpack'), 'wear:backpack');
+  assert.equal(ph.defaultCarryAction('ricesack'), 'shoulder:ricesack');
+
+  // 3. Screenshot bug fix: stranded pink bag auto-equips to human woman near it (never monkey, never stool!)
+  const cast = {
+    x: { look: 'monkey', name: { km: 'ស្វា' } },
+    h: { look: 'girl', name: { km: 'បុប្ផា' } },
+    f: { look: 'woman', name: { km: 'សុមាលី' } },
+  };
+  const sgAuto = {
+    t0: 0, t1: 9,
+    scene: {
+      place: 'village',
+      actors: [{ role: 'x', x: -0.8 }, { role: 'h', x: -0.1 }, { role: 'f', x: 0.4 }],
+      props: [{ name: 'bag', x: 0.9 }],
+    },
+    tracks: {
+      x: [{ t: 0, te: 3, action: 'idle', x0: -0.8, x1: -0.8 }],
+      h: [{ t: 0, te: 3, action: 'idle', x0: -0.1, x1: -0.1 }],
+      f: [{ t: 0, te: 3, action: 'idle', x0: 0.4, x1: 0.4 }],
+    },
+    beats: [
+      { t0: 0, t1: 3, who: 'f', km: 'តោះទៅផ្ទះវិញ។', acts: [] },
+      { t0: 3, t1: 6, who: 'f', km: 'នាងហុចកាបូបឱ្យបុប្ផា។', acts: [] },
+      { t0: 6, t1: 9, who: 'h', km: 'អរគុណច្រើន!', acts: [] },
+    ],
+  };
+  const plan = ph.computeScenePropPlan(sgAuto, cast);
+  assert.equal(plan.hiddenProps.has('bag'), true, 'bag must be removed from stool');
+  assert.equal(plan.ownerAt('f', 0, 1.0), 'hold:bag', 'Closest human woman must hold bag on beat 0');
+  assert.equal(plan.ownerAt('x', 0, 1.0), null, 'Monkey must not steal the handbag');
+
+  // 4. Hand-to-hand passing transfers ownership smoothly mid-beat and persists on beat 2!
+  const h = plan.handoffAt(1);
+  assert.ok(h, 'Expected handoff on beat 1');
+  assert.equal(h.giver, 'f');
+  assert.equal(h.receiver, 'h');
+  assert.equal(h.item, 'bag');
+  assert.equal(plan.ownerAt('f', 1, 3.2), 'hold:bag', 'Giver still holds bag at start');
+  assert.equal(plan.ownerAt('f', 1, 4.5), null, 'Giver releases bag mid-arc');
+  assert.equal(plan.ownerAt('h', 1, 5.6), 'hold:bag', 'Receiver catches bag by end of handoff');
+  assert.equal(plan.ownerAt('h', 2, 7.0), 'hold:bag', 'Receiver keeps holding bag on beat 2!');
+  assert.equal(plan.ownerAt('f', 2, 7.0), null);
+
+  // 5. Explicit surface anchor keeps prop on stool/table when story says "នៅលើតុ"
+  const sgAnchored = {
+    ...sgAuto,
+    beats: [{ t0: 0, t1: 3, who: 'f', km: 'កាបូបនៅលើតុ។', acts: [] }],
+  };
+  assert.equal(ph.computeScenePropPlan(sgAnchored, cast).hiddenProps.has('bag'), false);
+});

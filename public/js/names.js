@@ -284,8 +284,16 @@ export const BEAST_KM = {
 export const TALKING = new Set(['rabbit', 'monkey', 'tiger', ...Object.keys(BEAST_KM)]);
 
 // Things in someone's hands, on back, on shoulder, or on head are not drawn a second time on the ground.
-const IN_USE = { kick: 'ball', climb: 'ladder', sweep: 'broom', dig: 'hoe', harvest: 'sickle', net: 'fishingnet', water: 'wateringcan', cook: 'pot', wash: 'soap', write: 'pencil', give: 'gift', drink: 'cup', eat: 'plate' };
-export const inUse = action => IN_USE[action] || String(action || '').replace(/^(?:hold|lift|give|wear|shoulder|head):/, '');
+const IN_USE = {
+  kick: 'ball', climb: 'ladder', sweep: 'broom', dig: 'hoe', harvest: 'sickle',
+  net: 'fishingnet', water: 'wateringcan', cook: 'pot', wash: 'soap', write: 'pencil',
+  give: 'gift', drink: 'cup', eat: 'plate', carry: 'basket',
+  flute: 'flute', drum: 'drum', hammer: 'hammer', paint: 'brush', phone: 'phone',
+  read: 'books', lantern: 'lantern', umbrella: 'umbrella', bucket: 'bucket',
+  type: 'computer', fish: 'rod', shovel: 'shovel', kite: 'kite',
+  sword: 'sword', spear: 'spear', bow: 'bow', axe: 'axe', shield: 'shield', slingshot: 'slingshot',
+};
+export const inUse = action => IN_USE[action] || String(action || '').replace(/^(?:hold|lift|give|receive|wear|shoulder|head):/, '');
 export const HELD_TOO = {
   flowers: 'ផ្កា', money: 'លុយ', books: 'សៀវភៅ', trophy: 'ពានរង្វាន់',
   basket: 'កញ្ច្រែង', ricesack: 'បាវអង្ករ', sack: 'បាវជី', jar: 'ពាង/ក្អម',
@@ -320,6 +328,10 @@ export const CARGO_PROPS = new Set([
   'corn', 'pumpkin', 'apple', 'orange', 'mangofruit', 'chili', 'honey', 'bread', 'cake', 'pizza', 'burger', 'boba', 'egg',
 ]);
 export const canHold = key => Boolean(infoOf(key)?.hand || Object.hasOwn(HELD_TOO, key) || Object.hasOwn(WEARABLE, key) || Object.hasOwn(SHOULDERABLE, key) || Object.hasOwn(HEADABLE, key));
+// Mark all 16 core HELD_TOO/WEARABLE/SHOULDERABLE/HEADABLE props as hand-carryable too!
+for (const k of [...Object.keys(HELD_TOO), ...Object.keys(WEARABLE), ...Object.keys(SHOULDERABLE), ...Object.keys(HEADABLE)]) {
+  if (INFO[k]) INFO[k].hand = true;
+}
 
 // Finds the things a text speaks about, in order. Khmer is matched on word edges, so "ទា" is not found inside "ទាំង".
 const seg = new Intl.Segmenter('km', { granularity: 'word' }), KH = /[ក-៿]/;

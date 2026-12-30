@@ -29,12 +29,23 @@ const EMOTION = [[/យំ|សោក|ទឹកភ្នែក|អាណិត|sad
 const JOIN = /^[\s,]*(?:ទាំងពីរ)?\s*(?:និង|ព្រមទាំង|ជាមួយ(?:នឹង)?|,|and|with)?\s*$/i;
 const PROP = [[/ត្រាក់ទ័រ|គោយន្ត|គោយន្ដ|tractor/i, 'tractor'], [/ម៉ូតូ|motorbike/i, 'motorbike'], [/(?:ជិះ|ជិះ​|ឌុប|លើ|ជួសជុល|ទិញ)កង់|កង់(?:ចាស់|ថ្មី|មួយ)|bicycle/i, 'bicycle'], [/តុកតុក|រ៉ឺម៉ក|រឺម៉ក/, 'tuktuk'], [/ឡានដឹក|រថយន្តដឹក|truck/i, 'truck'], [/ឡានក្រុង|រថយន្តក្រុង|\bbus\b/i, 'bus'], [/ឡាន|រថយន្ត|\bcar\b/i, 'car'], [/រទេះគោ/, 'oxcart'], [/យន្តហោះ|airplane/i, 'plane'], [/នំខួបកំណើត|ខួបកំណើត|birthday/i, 'birthday'], [/បាល់|\bball\b/i, 'ball'], [/ជណ្តើរ|ជណ្ដើរ|ladder/i, 'ladder'], [/ទូរទស្សន៍|\btv\b/i, 'tv'], [/កុំព្យូទ័រ|computer/i, 'computer'], [/គ្រែ|\bbed\b/i, 'bed'], [/កៅអី|chair/i, 'chair'], [/ពាង|ក្អម|\bjar\b/i, 'jar'], [/ថ្មធំ|ដុំថ្ម|\brock/i, 'rock'], [/សៀវភៅ|books/i, 'books'], [/លុយ|ប្រាក់|money/i, 'money'], [/ដើមឈើ|\btree/i, 'tree'], [/ហិប/, 'chest'], [/ទូក/, 'boat'], [/ភ្លើងឆេះ|គំនរភ្លើង|ដុតភ្លើង/, 'fire'], [/អណ្តូង|អណ្ដូង/, 'well'], [/កន្ត្រក|កញ្ច្រែង/, 'basket'], [/ស្គរ/, 'drum'], [/ដើមស្វាយ/, 'mango'], [/ផ្លែស្វាយ/, 'mangofruit'], [/វិទ្យុ/, 'radio'], [/រទេះ(?!គោ)/, 'cart'], [/ស្ពាន[^\s។]{0,10}បាក់/, 'brokenbridge'], [/ស្ពាន/, 'bridge'], [/ផ្កា(?!យ)/, 'flowers'], [/ពានរង្វាន់|រង្វាន់/, 'trophy'], [/ចង្កៀង/, 'lamp'], [/ជីកំប៉ុស/, 'compost']];
 // Realistic carrying & wearing modes: wear (ស្ពាយ/ពាក់), head (ទូល), shoulder (លី), hold (កាន់/យួរ/លើក/បេះ)
+const GIVE_VERB = /ហុច|ប្រគល់|ជូន(?:ដល់|ទៅ|មក)?|បោះ(?:ឲ្យ|ឱ្យ)|ឲ្យ(?:គ្នា|ទៅ|មក)|ឱ្យ(?:គ្នា|ទៅ|មក)|\b(?:hands?|passes?|gives?|gave|offers?)\b(?:\s+over)?/gi;
 const WEAR_VERB = /ស្ពាយ|ពាក់(?!ព័ន្ធ)|បំពាក់|\b(?:wears?|wearing|wore|slings?|slinging|straps?|strapped|strapping)\b/gi;
 const HEAD_VERB = /ទូល|\b(?:balanc(?:e|es|ing)|carr(?:y|ies|ying))\s+[^.!?]{0,18}\bon\s+(?:his|her|their|the)\s+head\b/gi;
 const SHOULDER_VERB = /លីសែង|សែង|លើស្មា|(?<!ម៉ា|វ៉ា|ប៉ូ|ធូ|គូ|នា|លា|ផា|សា|កា|រ៉ា|ណា)លី(?!ង|ស)|\bshoulder(?:s|ing)?\b/gi;
-const HOLD_VERB = /កាន់|យួរ|លើក(?!ទឹកចិត្ត|លែង)|ដក(?!ដង្ហើម)|រើស|បេះ|ហុច|យក(?!ចិត្ត)|ឱប|\b(?:holds?|holding|held|carr(?:y|ies|ying)|picks? up|takes? out|grabs?)\b/gi;
-const EXTRA_CARRY = [[/កន្ត្រក|កញ្ច្រែង/, 'basket'], [/បាវជី/, 'sack'], [/បាវ(?:អង្ករ|ស្រូវ)?/, 'ricesack'], [/ហិប/, 'chest'], [/ពាង|ក្អម/, 'jar'], [/ផ្លែស្វាយ|ស្វាយទុំ|ស្វាយខ្ចី|(?<!ដើម)ស្វាយ/, 'mangofruit'], [/ផ្កា(?!យ)/, 'flowers'], [/សៀវភៅ/, 'books'], [/លុយ|ប្រាក់/, 'money'], [/ពានរង្វាន់/, 'trophy'], [/នំខួបកំណើត/, 'birthday'], [/វិទ្យុ/, 'radio'], [/បាល់/, 'ball'], [/ផ្លែឈើ/, 'basket']];
-const WEAK = new Set([null, 'walk', 'carry', 'pick', 'sneak', 'run']);
+const HOLD_VERB = /កាន់|យួរ|លើក(?!ទឹកចិត្ត|លែង)|ដក(?!ដង្ហើម)|រើស|បេះ|យក(?!ចិត្ត)|ឱប|\b(?:holds?|holding|held|carr(?:y|ies|ying)|picks? up|takes? out|grabs?)\b/gi;
+const EXTRA_CARRY = [
+  [/កាបូបធ្វើការ|briefcase/i, 'briefcase'], [/ថង់ទិញទំនិញ|កាបូបផ្សារ|shopping ?bag/i, 'shoppingbag'],
+  [/កាតាប|កាបូបស្ពាយ|backpack/i, 'backpack'], [/វ៉ាលី|suitcase|luggage/i, 'suitcase'], [/កាបូប|bag|purse|handbag|wallet/i, 'bag'],
+  [/ចង្កៀង|lantern/i, 'lantern'], [/ឆ័ត្រ|umbrella/i, 'umbrella'], [/ទូរស័ព្ទ|phone/i, 'phone'],
+  [/សំបុត្រ|letter/i, 'letter'], [/កូនសោ|សោ|key/i, 'key'], [/កាមេរ៉ា|camera/i, 'camera'],
+  [/ថ្នាំ|medicine/i, 'medicine'], [/កាដូ|អំណោយ|gift|present/i, 'gift'], [/ប្រអប់|box/i, 'box'],
+  [/ពែង|កែវទឹក|cup|mug/i, 'cup'], [/ដប|bottle/i, 'bottle'], [/ចាន|plate|bowl/i, 'plate'], [/ថាស|tray/i, 'tray'],
+  [/កន្ត្រក|កញ្ច្រែង/, 'basket'], [/បាវជី/, 'sack'], [/បាវ(?:អង្ករ|ស្រូវ)?/, 'ricesack'], [/ហិប/, 'chest'], [/ពាង|ក្អម/, 'jar'],
+  [/ផ្លែស្វាយ|ស្វាយទុំ|ស្វាយខ្ចី|(?<!ដើម)ស្វាយ/, 'mangofruit'], [/ផ្កា(?!យ)/, 'flowers'], [/សៀវភៅ/, 'books'],
+  [/លុយ|ប្រាក់/, 'money'], [/ពានរង្វាន់/, 'trophy'], [/នំខួបកំណើត/, 'birthday'], [/វិទ្យុ/, 'radio'], [/បាល់/, 'ball'], [/ផ្លែឈើ/, 'basket'],
+];
+const WEAK = new Set([null, 'walk', 'carry', 'pick', 'sneak', 'run', 'give']);
 function findCarryItem(part, pred) {
   const hits = [...findThings(part), ...EXTRA_CARRY.map(([re, k]) => [part.search(re), k]).filter(h => h[0] >= 0)].sort((a, b) => a[0] - b[0]);
   return hits.find(([, k]) => pred(k))?.[1] || null;
@@ -53,6 +64,8 @@ function scanCarry(text, re, pred, fallback) {
   return null;
 }
 function carryIn(text) {
+  const gv = scanCarry(text, GIVE_VERB, k => canHold(k), null);
+  if (gv) return 'give:' + gv;
   const w = scanCarry(text, WEAR_VERB, k => Object.hasOwn(WEARABLE, k), v => /ស្ពាយ/.test(v) ? 'backpack' : null);
   if (w) return 'wear:' + w;
   const hd = scanCarry(text, HEAD_VERB, k => Object.hasOwn(HEADABLE, k) || canHold(k), 'basket');

@@ -296,11 +296,25 @@ const heading = (name, t) => P({
   prop: 'head:' + name,
 });
 
+function receiving(t) {
+  const reach = sin(min(1, t * 1.6) * PI * 0.5) + sin(t * 2.4) * 0.06;
+  return P({
+    bob: sin(t * 2.2) * 1.2,
+    lean: 0.08 + reach * 0.04,
+    head: 0.04,
+    hR: [36 + reach * 8, 15 + sin(t * 2.2) * 2],
+    hL: [24 + reach * 6, 19 + sin(t * 2.2) * 2],
+    holdMode: 'receive',
+    emo: 'happy',
+  });
+}
+
 export const poseAt = (action, t) => {
   const p = action.startsWith('hold:') ? holding(action.slice(5), t)
     : action.startsWith('lift:') ? lifting(action.slice(5), t)
     : action.startsWith('give:') ? giving(action.slice(5), t)
     : action === 'give' ? giving('gift', t)
+    : action === 'receive' || action.startsWith('receive:') ? receiving(t)
     : action.startsWith('wear:') ? wearing(action.slice(5), t)
     : action.startsWith('shoulder:') ? shouldering(action.slice(9), t)
     : action.startsWith('head:') ? heading(action.slice(5), t)
@@ -707,8 +721,8 @@ function drawHandGlow(c, x, y, name, t, r = 34) {
 
 // Expressive gripping hand (palm shadow + thumb wrap + curled fingers) instead of a plain flat dot
 function drawHandGrip(c, x, y, skin, mode = '', prop = '') {
-  const isGrip = Boolean(prop && prop !== 'zzz');
-  const openPalm = mode === 'give' || mode === 'cradle' || mode === 'lift-medium' || mode === 'lift-heavy' || String(prop).startsWith('head:');
+  const isGrip = Boolean(prop && prop !== 'zzz') || mode === 'receive';
+  const openPalm = mode === 'give' || mode === 'receive' || mode === 'cradle' || mode === 'lift-medium' || mode === 'lift-heavy' || String(prop).startsWith('head:');
   c.save();
   c.translate(x, y);
   if (!isGrip) {

@@ -52,6 +52,7 @@ export const ACTIONS = {
   ...Object.fromEntries(Object.entries(SHOULDERABLE).map(([k, km]) => ['shoulder:' + k, 'លី' + km])),
   ...Object.fromEntries(Object.entries(HEADABLE).map(([k, km]) => ['head:' + k, 'ទូល' + km])),
   ...Object.fromEntries([...Object.entries(INFO).filter(([, o]) => o.hand).map(([k, o]) => [k, o.km[0]]), ...Object.entries(HELD_TOO)].map(([k, km]) => ['hold:' + k, 'កាន់' + km])),
+  ...Object.fromEntries([...Object.entries(HELD_TOO), ['bag', 'កាបូប'], ['lantern', 'ចង្កៀង'], ['phone', 'ទូរស័ព្ទ'], ['letter', 'សំបុត្រ'], ['key', 'កូនសោ'], ['gift', 'កាដូ'], ['cup', 'ពែង'], ['bottle', 'ដប'], ['plate', 'ចាន'], ['medicine', 'ថ្នាំ'], ['umbrella', 'ឆ័ត្រ'], ['backpack', 'កាតាប'], ['suitcase', 'វ៉ាលី'], ['sword', 'ដាវ']].map(([k, km]) => ['give:' + k, 'ហុច/ឱ្យ' + km])),
 };
 export const ROLES = ['h', 'f', 'e', 'x', 'a', 'b', 'c', 'd', 'g', 'k']; // up to ten people in a story
 // How a scene begins: at once, after time has passed, somewhere else at the same time, or as a new part.

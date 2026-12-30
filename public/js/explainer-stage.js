@@ -457,12 +457,26 @@ export function installExplainerStage() {
     const A = pick(cards.a), B = cards.b.length ? pick(cards.b) : null;
     if (!A) return;
     const lh = main === 'km' ? px * 1.62 : px * 1.3, lh2 = px * 0.84;
-    const marginShift = ((Number(getSubtitleStylePrefs()?.safeMarginPct) || 0) / 100) * H;
+    const subPrefs = getSubtitleStylePrefs();
+    const marginShift = ((Number(subPrefs?.safeMarginPct) || 0) / 100) * H;
     let y = H * (tall ? 0.80 : 0.86) - marginShift - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
     c.save();
     c.textBaseline = 'alphabetic';
     c.globalAlpha = ease((t - A.t0) / 0.10);
     c.font = this.font(px);
+    // Honor TikTok Box / Comic Bubble subtitle presets while preserving Khmer keyword colors!
+    if (subPrefs?.preset === 'tiktok' || subPrefs?.preset === 'comic') {
+      const padX = 18 * u, padY = 8 * u;
+      const maxW = max(40, ...A.lines.map(l => c.measureText(l).width)) + padX * 2;
+      const topY = y - px * 0.95 - padY;
+      const boxH = A.lines.length * lh + (B ? B.lines.length * lh2 + 6 * u : 0) + padY * 1.6 - (lh - px * 1.15);
+      roundRectPath(c, (W - maxW) / 2, topY, maxW, max(px * 1.5, boxH), subPrefs.preset === 'comic' ? 18 * u : 12 * u);
+      c.fillStyle = subPrefs.preset === 'comic' ? 'rgba(23,16,28,0.88)' : 'rgba(15,12,24,0.80)';
+      c.fill();
+      c.lineWidth = (subPrefs.preset === 'comic' ? 3.5 : 2.2) * u;
+      c.strokeStyle = subPrefs.preset === 'comic' ? '#facc15' : 'rgba(255,255,255,0.28)';
+      c.stroke();
+    }
     for (const l of A.lines) {
       drawColoredSubtitleLine(this, c, l, W / 2, y, px, activeExplainerMode);
       y += lh;
@@ -487,15 +501,22 @@ export function installExplainerStage() {
       activeExplainerMode = prevMode;
     }
     if (!exp || opts.plain) return sg;
-    try {
-      const c = this.c;
-      c.setTransform(this.px, 0, 0, this.px, 0, 0);
-      const fakeTl = tl.story.explainer ? tl : { ...tl, story: { ...tl.story, explainer: exp } };
-      if (exp.mode === 'midnight') drawMidnightOverlay(this, c, sg, t, fakeTl, opts);
-      else if (exp.mode === 'cartoon_web') drawCartoonWebOverlay(this, c, sg, t, fakeTl, opts);
-    } catch (e) {
-      console.warn('[explainer-stage]', e.message || e);
-    }
+    drawExplainerOverlayOnly(this, tl, t, sg, opts);
     return sg;
   };
+}
+
+export function drawExplainerOverlayOnly(stage, tl, t, sg, opts = {}) {
+  const exp = tl?.story?.explainer || loadExplainerOverlay(tl?.story);
+  if (!exp || opts.plain || !sg) return false;
+  try {
+    const c = stage.c;
+    c.setTransform(stage.px, 0, 0, stage.px, 0, 0);
+    const fakeTl = tl.story?.explainer ? tl : { ...tl, story: { ...tl.story, explainer: exp } };
+    if (exp.mode === 'midnight') { drawMidnightOverlay(stage, c, sg, t, fakeTl, opts); return true; }
+    if (exp.mode === 'cartoon_web') { drawCartoonWebOverlay(stage, c, sg, t, fakeTl, opts); return true; }
+  } catch (e) {
+    console.warn('[explainer-stage]', e.message || e);
+  }
+  return false;
 }

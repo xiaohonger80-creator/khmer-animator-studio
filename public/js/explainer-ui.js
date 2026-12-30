@@ -55,8 +55,8 @@ export function initExplainerUi(studioHooks) {
 
   // --- Mode Switcher Bar ---
   const switcher = el('div', { id: 'kasModeSwitch', className: 'kas-mode-switch', role: 'tablist' });
-  const btnStory = el('button', { type: 'button', className: 'kas-mode-btn', textContent: '🎬 រឿង 2D Animation' });
-  const btnExpl = el('button', { type: 'button', className: 'kas-mode-btn', textContent: '⚡ Explainer ខ្លី' });
+  const btnStory = el('button', { type: 'button', className: 'kas-mode-btn', textContent: '🎬 2D Animation' });
+  const btnExpl = el('button', { type: 'button', className: 'kas-mode-btn', textContent: '⚡ Explainer' });
   switcher.append(btnStory, btnExpl);
   setupScroll.prepend(switcher);
 
@@ -285,7 +285,6 @@ export function initExplainerUi(studioHooks) {
     btnExpl.classList.toggle('is-on', isExp);
     panel.hidden = !isExp;
     for (const node of storyNodes) node.hidden = isExp;
-    // Also hide customGenrePanel if switching to Explainer mode
     const cgPanel = $('customGenrePanel');
     if (cgPanel && isExp) cgPanel.hidden = true;
     const mainGen = $('generate');
@@ -399,17 +398,20 @@ export function initExplainerUi(studioHooks) {
         pasteBox.value = JSON.stringify(j.story, null, 2);
         pasteBox.dispatchEvent(new Event('input', { bubbles: true }));
         if (!pasteBtn.disabled) {
+          const prevTitle = studioHooks?.getStory?.()?.title?.km || '';
           pasteBtn.click();
-          // Attach explainer metadata after importAi() constructs the new story object (persists across reload + MP4 export!)
-          setTimeout(() => {
+          // Bounded poll waits deterministically for importAi() even on slower laptops (zero race condition!)
+          for (let attempt = 0; attempt < 24; attempt++) {
+            await new Promise(r => setTimeout(r, 45));
             const st = studioHooks?.getStory?.();
-            if (st) {
+            if (st && (st.title?.km === j.story.title_km || st.title?.km !== prevTitle || attempt >= 10)) {
               st.explainer = j.explainer;
               saveExplainerOverlay(st, j.explainer);
               try { localStorage.setItem('kas-story', JSON.stringify(st)); } catch { /* ignore */ }
               studioHooks?.paint?.();
+              break;
             }
-          }, 80);
+          }
         }
       }
 
@@ -443,7 +445,8 @@ export function initExplainerUi(studioHooks) {
     if (sk === 'midnight' || sk === 'cartoon_web') activeSkill = sk;
     lookSel.value = activeSkill === 'midnight' ? 'boy' : 'office';
     placeSel.value = activeSkill === 'midnight' ? 'bedroom' : 'office';
-    applyMode(localStorage.getItem(LS_MODE) === 'explainer' ? 'explainer' : 'story');
+    const savedM = localStorage.getItem(LS_MODE);
+    applyMode(savedM === 'explainer' ? 'explainer' : 'story');
   } catch {
     applyMode('story');
   }

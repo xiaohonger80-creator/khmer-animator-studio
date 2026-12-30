@@ -517,18 +517,20 @@
 .kas-cg-recent summary { cursor: pointer; }
 .kas-cg-recent ul { margin: 4px 0 0; padding-left: 16px; display: grid; gap: 2px; max-height: 95px; overflow-y: auto; }
 
-/* Mode Switcher: 2D Animation Story vs Short Explainer Video */
+/* Mode Switcher: 2D Animation & Explainer */
 .kas-mode-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 5px;
   padding: 5px;
   margin-bottom: 10px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, .14);
   background: rgba(12, 10, 20, .65);
+  box-sizing: border-box;
 }
 .kas-mode-btn {
+  min-width: 0;
   padding: 8px 6px;
   border-radius: 7px;
   border: 1px solid transparent;
@@ -538,6 +540,8 @@
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .kas-mode-btn.is-on {
   border-color: rgba(243, 201, 75, .75);

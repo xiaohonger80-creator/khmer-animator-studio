@@ -625,5 +625,5 @@ await loadAiAssets();
 let saved = null; try { const s = read('kas-story'); if (s.v) saved = openProject(s); } catch { /* ignore a damaged autosave */ }
 useStory(saved || buildStory({ genre: set.genre === 'ai' ? 'farm' : set.genre, arcs: set.arcs, seed: 7 }));
 watchAi();
-window.studio = { get tl() { return tl; }, get story() { return story; }, get audio() { return audio; }, stage, go, set, openThumbModal };
+window.studio = { get tl() { return tl; }, get story() { return story; }, get audio() { return audio; }, stage, go, set, paint, drawStrip, openThumbModal };
 initAiDraw({ getStory: () => story, getSceneIndex: () => curScene, edited, renderScript, readPaste, recompile, paint, drawStrip, useStory, openProject, notice, stage });

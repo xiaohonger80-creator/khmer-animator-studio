@@ -8,6 +8,7 @@ import { PLACES, TIMES } from './catalog.js';
 import { planShots, spokenWeight } from './shots.js';
 import { drawSwimWaterBack, drawSwimWaterFront } from './riding-animals-pack.js';
 import { drawStyledSubtitle } from './subtitle-styles-ui.js';
+import { computeScenePropPlan, actorHandWorld, drawActiveHandoff } from './prop-handoff.js';
 export { spokenWeight };
 const { sin, cos, PI, abs, max, min, floor } = Math;
 const clamp = (v, a, b) => max(a, min(b, v)), lerp = (a, b, k) => a + (b - a) * k, ease = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
@@ -384,7 +385,10 @@ export class Stage {
     S.lights = scene.place === 'festival' && scene.time === 'night' ? [[W / 2, S.g - 230 * S.u, 480 * S.u]] : [];
     for (const q of scene.props) { if (q.name === 'fire') S.lights.push([X(q.x) - trav, S.g - 60 * S.u, 330 * S.u]); if (q.name === 'candle') S.lights.push([X(q.x) - trav, S.g - 110 * S.u, 260 * S.u]); if (q.name === 'lamp') S.lights.push([X(q.x) - trav, S.g - 220 * S.u, 330 * S.u]); if (q.name === 'streetlight') S.lights.push([X(q.x) - trav + 40 * S.u, S.g - 260 * S.u, 340 * S.u]); }
     const depth = q => S.g - ({ mango: 44, tent: 40, well: 30, drum: 18, table: 22, cart: 24, compost: 14, ship: 40, bus: 50, house: 60, tree: 44, plane: 60, bed: 30, tv: 34, computer: 26, car: 40, truck: 44, tuktuk: 38, tractor: 38, oxcart: 40, motorbike: 26, bicycle: 24, bridge: 46, brokenbridge: 22 }[q.name] ?? (infoOf(q.name)?.back ? 44 : infoOf(q.name)?.h > 100 ? 26 : 12)) * S.u;
-    const used = new Set([...scene.actors.flatMap(a => sg.tracks[a.role].map(s => inUse(s.action))), ...(anyRide ? cargo.cargoNames : [])]), bed = scene.props.find(q => q.name === 'bed');
+    const propPlan = sg._propPlan || (sg._propPlan = computeScenePropPlan(sg, tl.story.cast));
+    const handoff = propPlan.handoffAt(bi);
+    const handWorld = {};
+    const used = new Set([...scene.actors.flatMap(a => sg.tracks[a.role].map(s => inUse(s.action))), ...propPlan.hiddenProps, ...(anyRide ? cargo.cargoNames : [])]), bed = scene.props.find(q => q.name === 'bed');
     for (const q of scene.props) if (!FRONT_PROPS.has(q.name) && !used.has(q.name) && abs(X(q.x) - trav - W / 2) < W) drawProp(c, q.name, X(q.x) - trav, depth(q), S.u * 1.45, lt, { wet: scene.place === 'river' || scene.place === 'lake', seed: q.x * 3 + S.seed });
     // a vehicle waits where its driver will get on, and stays where the driver got off
     for (const a of scene.actors) { const { tr, i, s } = st[a.role]; if (rides(scene, s.action)) continue; let j = i; while (j >= 0 && !rides(scene, tr[j].action)) j--; const was = j >= 0; if (!was) { j = i; while (j < tr.length && !rides(scene, tr[j].action)) j++; } if (j < 0 || j >= tr.length) continue; const x = was ? tr[j].x1 : tr[j].x0; if (abs(x) > 1.6) continue; c.save(); c.translate(0, -20 * S.u); this.drawRide(S, tr[j].action, far(x) - trav + (was ? sample(sg.trip.d, tr[j + 1].t - sg.t0 + .9) * scale : 0), was ? facing(tr, j) : facing([tr[j]], 0), tl.story.cast[a.role].look, null, null, { roll: 0, go: 0, t: lt, parked: 1, riders: 0, trailer: cargo.trailer, cargoItems: cargo.cargoItems }, []); c.restore(); }
@@ -395,6 +399,21 @@ export class Stage {
       const { s, prev, x, moving, end, tr, i: at } = st[a.role]; if (abs(x) > 1.6 || aboard.includes(a)) continue;
       const cast = tl.story.cast[a.role], talk = speaking === a.role, since = t - s.t, off = a.role.charCodeAt(0) % 7 * .37;
       let act = moving || s.action !== 'talk' ? s.action : 'idle'; if (MOVERS.has(act) && !moving) act = s.t < sg.t0 || s.x0 !== s.x1 ? 'idle' : act; if (act === 'idle' && talk) act = 'talk';
+      // Universal Auto-Carry & Hand-to-Hand Passing (`ហុចឲ្យគ្នា`):
+      //   - Stranded carryable props (`bag`, `lantern`, `phone`, etc.) are automatically held/worn by closest actor
+      //   - During handoff beats, giver reaches out, receiver opens hands, item flies smoothly palm-to-palm,
+      //     and receiver keeps holding it on subsequent beats!
+      const isGiver = Boolean(handoff && a.role === handoff.giver);
+      const isReceiver = Boolean(handoff && a.role === handoff.receiver);
+      const handoffK = handoff ? clamp((t - handoff.t0) / max(0.8, handoff.t1 - handoff.t0), 0, 1) : 0;
+      const autoCarry = propPlan.ownerAt(a.role, bi, t);
+      if (isGiver && !rides(scene, s.action) && s.action !== 'sleep' && s.action !== 'swim') {
+        act = handoffK < 0.28 ? `give:${handoff.item}` : 'receive';
+      } else if (isReceiver && !rides(scene, s.action) && s.action !== 'sleep' && s.action !== 'swim') {
+        act = handoffK >= 0.72 ? handoff.carryAction : 'receive';
+      } else if (autoCarry && !rides(scene, s.action) && s.action !== 'sleep' && s.action !== 'swim' && propPlan.isFreeForAutoCarry(act)) {
+        act = autoCarry;
+      }
       const local = act === 'idle' || act === 'talk' ? lt + off : since;
       let pose = poseAt(act, local);
       if (act.startsWith('wear:') && moving) {
@@ -414,8 +433,11 @@ export class Stage {
         else if (s.emo === 'sad') pose = { ...pose, lean: pose.lean + .07, head: pose.head + .11 };
         else if (s.emo === 'happy' && talk) pose = { ...pose, bob: pose.bob - abs(sin(lt * 5.2 + off)) * 2.4 };
       }
-      if (since < .38 && prev) { let pa = prev.action === 'talk' ? 'idle' : prev.action; pose = blendPose(poseAt(pa, s.t - prev.t + since), pose, since / .38); }
-      let dir; if (moving || (MOVERS.has(act) && s.x1 !== s.x0)) dir = s.x1 >= s.x0 ? 1 : -1;
+      if (since < .38 && prev && !isGiver && !isReceiver) { let pa = prev.action === 'talk' ? 'idle' : prev.action; pose = blendPose(poseAt(pa, s.t - prev.t + since), pose, since / .38); }
+      let dir;
+      if (isGiver && st[handoff.receiver]) dir = st[handoff.receiver].x >= x ? 1 : -1;
+      else if (isReceiver && st[handoff.giver]) dir = st[handoff.giver].x >= x ? 1 : -1;
+      else if (moving || (MOVERS.has(act) && s.x1 !== s.x0)) dir = s.x1 >= s.x0 ? 1 : -1;
       else { let m = 0, n = 0; for (const b of scene.actors) if (b.role !== a.role && abs(st[b.role].x) < 1.2) { if (beat?.who === b.role) { m = st[b.role].x; n = 1; break; } m += st[b.role].x; n++; } if (s.action === 'run' || s.action === 'push') dir = 1; else dir = n ? (m / n >= x ? 1 : -1) : x <= .12 ? 1 : -1; }
       const voice = beat?.clip ? beat.clip.env[floor((t - beat.v0) * 50)] || 0 : abs(sin(t * 11)) * abs(sin(t * 4.1 + 1)) * .7, mouth = talk ? voice : 0;
       const ghostFade = cast.look === 'ghost' && s.action === 'wave' ? max(0, 1 - since / max(1, end - s.t - 1)) : undefined;
@@ -461,7 +483,11 @@ export class Stage {
       this._beforeActor?.(c, a, pose, ax, ay, dir, scale * crowd, cast.look, lt + off, actCtx);
       c.save(); c.translate(ax, ay); drawActor(c, { pose, look: cast.look, dir, scale: scale * crowd, emo: s.emo, mouth, t: lt + off, seed: off, alpha: ghostFade }); c.restore();
       this._afterActor?.(c, a, pose, ax, ay, dir, scale * crowd, cast.look, lt + off, actCtx);
-      if (pose.prop === 'lantern') S.lights.push([X(x) + dir * 60 * S.u, S.g - 190 * S.u, 360 * S.u]);
+      if (isGiver || isReceiver) handWorld[a.role] = actorHandWorld(ax, ay, pose, cast.look, dir, scale * crowd);
+      if (pose.prop === 'lantern' || pose.prop === 'hold:lantern') S.lights.push([X(x) + dir * 60 * S.u, S.g - 190 * S.u, 360 * S.u]);
+    }
+    if (handoff && handWorld[handoff.giver] && handWorld[handoff.receiver]) {
+      drawActiveHandoff(c, handoff, handWorld[handoff.giver], handWorld[handoff.receiver], t, scale * crowd, PROP);
     }
     for (const q of scene.props) if (FRONT_PROPS.has(q.name)) drawProp(c, q.name, X(q.x) - trav, S.g + 12 * S.u, S.u * 1.45, lt, { wet: scene.place === 'river' || scene.place === 'lake' });
     if (SETS[scene.place].front) this.tiles(trav * 1.25, () => SETS[scene.place].front(c, S));
