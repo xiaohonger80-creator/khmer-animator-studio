@@ -163,55 +163,130 @@ function clipCacheKey(req, emoTag, look, provider = 'auto') {
   });
 }
 
-// Zero-socket-hold async TTS fetch: frees Chrome's 6-connection HTTP/1.1 limit immediately!
-// Even 50-100 tabs generating voices concurrently never hang new tabs or UI actions.
-async function fetchVoxAudio(payload, cancelled = null) {
-  let r = await fetch('/api/tts-async', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-  // Fallback if an older server instance lacks /api/tts-async
-  if (r.status === 404) {
-    r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Gemini TTS HTTP ' + r.status);
-    const eng = r.headers?.get?.('X-TTS-Engine') || '';
-    return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng };
+// Cancellable wait helper: exits immediately when user clicks Cancel (បោះបង់).
+async function sleepCancellable(ms, cancelled = null) {
+  const end = Date.now() + Math.max(0, ms);
+  while (Date.now() < end) {
+    if (cancelled?.()) return false;
+    await new Promise(res => setTimeout(res, Math.min(150, end - Date.now())));
   }
-  if (r.status === 200) {
-    const eng = r.headers?.get?.('X-TTS-Engine') || '';
-    const fallbackUsed = r.headers?.get?.('X-TTS-Fallback') === '1';
-    return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng, fallbackUsed };
-  }
-  if (r.status !== 202) {
-    throw new Error((await r.json().catch(() => ({}))).error || 'Gemini TTS HTTP ' + r.status);
-  }
-  const { jobId } = await r.json();
-  if (!jobId) throw new Error('Server returned no TTS jobId');
+  return !cancelled?.();
+}
 
-  const deadline = Date.now() + 180_000;
-  let pollMs = 60;
-  while (Date.now() < deadline) {
-    if (cancelled?.()) {
-      fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' }).catch(() => {});
-      throw new Error('cancelled');
+export function isTransientTtsError(msg = '', status = 0) {
+  if ([408, 425, 429, 500, 502, 503, 504].includes(Number(status))) {
+    return !/អស់ Quota ប្រចាំថ្ងៃ/i.test(String(msg || ''));
+  }
+  return /សំណើច្រើនពេក|too many|rate.?limit|busy|queue|timeout|timed out|failed to fetch|network|econnreset|etimedout|socket|502|503|504|429/i.test(String(msg || ''))
+    && !/អស់ Quota ប្រចាំថ្ងៃ/i.test(String(msg || ''));
+}
+
+// Zero-socket-hold async TTS fetch with automatic wait & retry on transient/429 errors:
+// frees Chrome's 6-connection HTTP/1.1 limit immediately and ONLY stops when cancelled by the user!
+async function fetchVoxAudio(payload, cancelled = null, onWait = null) {
+  let attempt = 0;
+  while (!cancelled?.()) {
+    let r;
+    try {
+      r = await fetch('/api/tts-async', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      // Fallback if an older server instance lacks /api/tts-async
+      if (r.status === 404) {
+        r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (!r.ok) {
+          const errJson = await r.json().catch(() => ({}));
+          const msg = errJson.error || 'TTS HTTP ' + r.status;
+          if (isTransientTtsError(msg, r.status)) {
+            attempt++;
+            const waitMs = min(12_000, max(1200, (Number(r.headers?.get?.('Retry-After')) * 1000) || Number(errJson.retryAfterMs) || (1500 * attempt)));
+            onWait?.(`⏳ ${msg} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញស្វ័យប្រវត្តិ (លើកទី ${attempt})`);
+            if (!(await sleepCancellable(waitMs, cancelled))) throw new Error('cancelled');
+            continue;
+          }
+          throw new Error(msg);
+        }
+        const eng = r.headers?.get?.('X-TTS-Engine') || '';
+        return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng };
+      }
+      if (r.status === 200) {
+        const eng = r.headers?.get?.('X-TTS-Engine') || '';
+        const fallbackUsed = r.headers?.get?.('X-TTS-Fallback') === '1';
+        return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng, fallbackUsed };
+      }
+      if (r.status !== 202) {
+        const errJson = await r.json().catch(() => ({}));
+        const msg = errJson.error || 'TTS HTTP ' + r.status;
+        if (isTransientTtsError(msg, r.status)) {
+          attempt++;
+          const waitMs = min(12_000, max(1200, (Number(r.headers?.get?.('Retry-After')) * 1000) || Number(errJson.retryAfterMs) || (1500 * attempt)));
+          onWait?.(`⏳ ${msg} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញស្វ័យប្រវត្តិ (លើកទី ${attempt})`);
+          if (!(await sleepCancellable(waitMs, cancelled))) throw new Error('cancelled');
+          continue;
+        }
+        throw new Error(msg);
+      }
+    } catch (netErr) {
+      if (netErr?.message === 'cancelled' || cancelled?.()) throw new Error('cancelled');
+      const msg = netErr?.message || String(netErr);
+      if (isTransientTtsError(msg, 0)) {
+        attempt++;
+        const waitMs = min(12_000, 1500 * attempt);
+        onWait?.(`⏳ កំពុងរង់ចាំការភ្ជាប់សម្លេង ${Math.ceil(waitMs / 1000)}s... (លើកទី ${attempt})`);
+        if (!(await sleepCancellable(waitMs, cancelled))) throw new Error('cancelled');
+        continue;
+      }
+      throw netErr;
     }
-    await new Promise(res => setTimeout(res, pollMs));
-    pollMs = min(320, Math.round(pollMs * 1.25));
-    const jr = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
-    if (!jr.ok) continue;
-    const { job } = await jr.json().catch(() => ({}));
-    if (!job) continue;
-    if (job.status === 'done') {
-      const audioUrl = job.result?.audioUrl;
-      if (!audioUrl) throw new Error('TTS job completed without audioUrl');
-      const ar = await fetch(audioUrl);
-      if (!ar.ok) throw new Error('Failed to download cached TTS audio HTTP ' + ar.status);
-      const eng = job.result?.engineUsed || ar.headers?.get?.('X-TTS-Engine') || '';
-      const fallbackUsed = Boolean(job.result?.fallbackUsed);
-      return { pcm: (await decoder.decodeAudioData(await ar.arrayBuffer())).getChannelData(0), engineUsed: eng, fallbackUsed };
+
+    const { jobId } = await r.json();
+    if (!jobId) throw new Error('Server returned no TTS jobId');
+
+    const deadline = Date.now() + 180_000;
+    let pollMs = 60;
+    let timedOut = false;
+    while (Date.now() < deadline) {
+      if (cancelled?.()) {
+        fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' }).catch(() => {});
+        throw new Error('cancelled');
+      }
+      await new Promise(res => setTimeout(res, pollMs));
+      pollMs = min(320, Math.round(pollMs * 1.25));
+      let jr;
+      try { jr = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`); } catch { continue; }
+      if (!jr.ok) continue;
+      const { job } = await jr.json().catch(() => ({}));
+      if (!job) continue;
+      if (job.status === 'done') {
+        const audioUrl = job.result?.audioUrl;
+        if (!audioUrl) throw new Error('TTS job completed without audioUrl');
+        const ar = await fetch(audioUrl);
+        if (!ar.ok) {
+          if (isTransientTtsError('', ar.status)) { timedOut = true; break; }
+          throw new Error('Failed to download cached TTS audio HTTP ' + ar.status);
+        }
+        const eng = job.result?.engineUsed || ar.headers?.get?.('X-TTS-Engine') || '';
+        const fallbackUsed = Boolean(job.result?.fallbackUsed);
+        return { pcm: (await decoder.decodeAudioData(await ar.arrayBuffer())).getChannelData(0), engineUsed: eng, fallbackUsed };
+      }
+      if (job.status === 'failed' || job.status === 'cancelled') {
+        const msg = job.error || 'TTS job failed';
+        if (isTransientTtsError(msg, 0)) {
+          attempt++;
+          const waitMs = min(12_000, 1800 * attempt);
+          onWait?.(`⏳ ${msg.slice(0, 80)} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញ`);
+          if (!(await sleepCancellable(waitMs, cancelled))) throw new Error('cancelled');
+          timedOut = true;
+          break;
+        }
+        throw new Error(msg);
+      }
     }
-    if (job.status === 'failed' || job.status === 'cancelled') {
-      throw new Error(job.error || 'Gemini TTS job failed');
+    if (!timedOut) {
+      attempt++;
+      onWait?.(`⏳ TTS job យឺត — កំពុងសាកម្តងទៀតស្វ័យប្រវត្តិ (លើកទី ${attempt})`);
+      if (!(await sleepCancellable(2000, cancelled))) throw new Error('cancelled');
     }
   }
-  throw new Error('Gemini TTS job timed out');
+  throw new Error('cancelled');
 }
 
 async function fetchVoxPcm(payload, cancelled = null) {
@@ -289,7 +364,7 @@ function persistSplitSliceAsync(req, pcm, provider = 'gemini') {
   } catch { /* non-fatal */ }
 }
 
-async function loadClip(req, emo = null, look = null, { forceFresh = false, stepsOverride = null, cancelled = null, provider = 'auto' } = {}) {
+async function loadClip(req, emo = null, look = null, { forceFresh = false, stepsOverride = null, cancelled = null, provider = 'auto', onStatus = null } = {}) {
   const isNarrator = Boolean(req.isNarrator);
   const emoTag = !isNarrator && funnySettings.emotionVoice ? (emo || '') : '';
   const key = clipCacheKey(req, emoTag, look, provider);
@@ -323,7 +398,7 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
     rateOffset: Number(req.rateOffset) || 0,
     pitchOffset: Number(req.pitchOffset) || 0,
     useCache: !forceFresh,
-  }, cancelled);
+  }, cancelled, onStatus);
   let a = res.pcm;
   let engineUsed = String(res.engineUsed || '');
   let fallbackUsed = Boolean(res.fallbackUsed);
@@ -339,7 +414,7 @@ async function loadClip(req, emo = null, look = null, { forceFresh = false, step
       languageCode: req.languageCode || 'km-KH',
       model: 'gemini-3.8-flash-tts',
       useCache: false,
-    }, cancelled);
+    }, cancelled, onStatus);
     a = retryRes.pcm;
     engineUsed = String(retryRes.engineUsed || engineUsed);
     fallbackUsed = Boolean(retryRes.fallbackUsed);
@@ -584,7 +659,7 @@ async function detectTransportInfo(speedProfile) {
   return { concurrency: max(4, min(10, Number(speedProfile?.maxParallelLocal) || 8)), voxOnline: false, isBuiltin: true, isVoxCpm: false, isHybrid: false, provider: 'edge', keyCount: 0 };
 }
 
-export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
+export async function loadVoices(story, lang, narrator, onProgress, cancelled, onStatus = null) {
   const clips = new Map();
   const prefs = getStoryVoicePrefs();
   const profile = prefs.speedProfile || { steps: 5, batchMaxBeats: 20, batchMaxChars: 1400, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 8 };
@@ -872,7 +947,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
       const it = batch[0];
       const itemProvider = it.req.provider === 'voxcpm' ? 'voxcpm' : 'edge';
       try {
-        const clip = await loadClip(it.req, it.emo, it.look, { cancelled, provider: itemProvider });
+        const clip = await loadClip(it.req, it.emo, it.look, { cancelled, provider: itemProvider, onStatus });
         clips.set(it.b.id, clip);
         onProgress(min(1, ++done / total), min(done, total), total);
         if (itemProvider === 'voxcpm' && !voxSwitchedToEdge) {
@@ -882,7 +957,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
       } catch (e) {
         if (e?.message === 'cancelled') return;
         lastError = e?.message || String(e || 'TTS error');
-        if (/អស់ Quota ប្រចាំថ្ងៃ|HTTP 429|RESOURCE_EXHAUSTED/i.test(lastError)) quotaExhausted = true;
+        if (/អស់ Quota ប្រចាំថ្ងៃ/i.test(lastError)) quotaExhausted = true;
         console.warn('[tts]', it.b.id, lastError);
         failed.push(it);
       }
@@ -907,7 +982,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
         stylePrompt: '',
         languageCode: batchSpec.languageCode || 'km-KH',
         model: batchSpec.model || 'auto',
-      }, cancelled);
+      }, cancelled, onStatus);
       // Safety net: if Gemini hit 429 mid-flight and server auto-fell back to Built-In Unlimited TTS,
       // NEVER slice the multi-line Built-In audio! Switch to pure 1-beat-per-call + re-sync narrator immediately.
       if (/^builtin-|^tts-cache-mp3/i.test(String(engineUsed || ''))) {
@@ -943,7 +1018,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
     } catch (e) {
       lastError = e?.message || String(e || 'Batch TTS error');
       console.warn('[tts:batch]', lastError);
-      if (/អស់ Quota ប្រចាំថ្ងៃ|HTTP 429|RESOURCE_EXHAUSTED/i.test(lastError)) {
+      if (/អស់ Quota ប្រចាំថ្ងៃ/i.test(lastError)) {
         // Daily Free Tier quota exhausted: stop immediately instead of spamming dozens of doomed fallback calls!
         quotaExhausted = true;
         failed.push(...batch);
@@ -1036,10 +1111,24 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled) {
     await runPool(individualFallback.map(it => [it]), edgeConcurrency);
   }
 
-  // Retry transient failures (up to 2 gentle rounds — NEVER spam on daily 429 quota!)
-  for (let round = 0; round < 2 && failed.length && failed.length < total && !cancelled() && !quotaExhausted; round++) {
+  // Persistent auto-wait & retry loop: NEVER stops early on transient / 429 / network glitches!
+  // Keeps retrying failed beats smoothly (preserving every completed clip!) until ALL finish,
+  // or until the user explicitly clicks Cancel (បោះបង់).
+  const retryDelays = [3000, 5000, 8000, 12_000, 15_000];
+  let round = 0;
+  while (failed.length && !cancelled() && !quotaExhausted) {
+    round++;
+    const waitMs = retryDelays[min(round - 1, retryDelays.length - 1)];
+    const remCount = failed.length;
+    for (let s = Math.ceil(waitMs / 1000); s > 0; s--) {
+      if (cancelled()) break;
+      onStatus?.(`⏳ នៅខ្វះ ${remCount} ប្រយោគ — រង់ចាំ ${s}s រួចបន្តបញ្ចូលស្វ័យប្រវត្តិ (ជុំទី ${round} · ចុច «បោះបង់» ដើម្បីឈប់)`);
+      if (!(await sleepCancellable(1000, cancelled))) break;
+    }
+    if (cancelled()) break;
+    onStatus?.(`🎙️ កំពុងបន្តបញ្ចូល ${remCount} ប្រយោគដែលនៅសល់ (ជុំទី ${round})...`);
     const retry = failed.splice(0).map(it => [it]);
-    await runPool(retry, max(1, min(2, edgeConcurrency)));
+    await runPool(retry, max(1, min(3, edgeConcurrency)));
   }
 
   // Also include any unstarted batches when daily quota exhausted so UI count is 100% honest

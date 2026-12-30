@@ -101,6 +101,108 @@ def apply_rollback_if_requested(data_dir: Path) -> None:
         req_file.unlink(missing_ok=True)
 
 
+def _append_update_log(data_dir: Path, message: str) -> None:
+    try:
+        log_file = data_dir / "update.log"
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with log_file.open("a", encoding="utf-8") as fh:
+            fh.write(f"[{stamp}] {message}\n")
+    except Exception:
+        pass
+
+
+def _launch_detached_installer(exe_path: Path, app_exe: Path, data_dir: Path) -> bool:
+    """Spawn Inno Setup installer completely outside KhmerAnimatorStudio.exe's process tree, wait, and relaunch."""
+    updates_dir = data_dir / "updates"
+    updates_dir.mkdir(parents=True, exist_ok=True)
+    if sys.platform != "win32":
+        try:
+            subprocess.Popen([str(exe_path)], cwd=str(exe_path.parent), close_fds=True)
+            return True
+        except Exception as exc:
+            _append_update_log(data_dir, f"Non-Windows installer spawn failed: {exc}")
+            return False
+
+    def _ps_esc(s: str) -> str:
+        return s.replace("'", "''")
+
+    script_path = updates_dir / "apply-update.ps1"
+    log_path = data_dir / "update.log"
+    inno_log = data_dir / "inno-install.log"
+    app_dir = app_exe.parent
+    ps_body = "\r\n".join([
+        '$ErrorActionPreference = "SilentlyContinue"',
+        f"$logFile = '{_ps_esc(str(log_path))}'",
+        'function Write-UpdLog($m) { try { Add-Content -LiteralPath $logFile -Value ("[" + (Get-Date -Format "yyyy-MM-dd HH:mm:ss") + "] " + $m) -Encoding UTF8 } catch {} }',
+        f'Write-UpdLog "=== Python detached updater start: {_ps_esc(str(exe_path))} ==="',
+        '$deadline = (Get-Date).AddSeconds(6)',
+        'while ((Get-Process -Name KhmerAnimatorStudio -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }',
+        'if (Get-Process -Name KhmerAnimatorStudio -ErrorAction SilentlyContinue) {',
+        '  Write-UpdLog "Force stopping lingering KhmerAnimatorStudio.exe"',
+        '  & taskkill.exe /F /IM KhmerAnimatorStudio.exe 2>$null | Out-Null',
+        '  Start-Sleep -Milliseconds 600',
+        '}',
+        f"$appDirPrefix = '{_ps_esc(str(app_dir))}'.TrimEnd('\\') + '\\'",
+        'Get-CimInstance Win32_Process -Filter "Name=\'node.exe\'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($appDirPrefix, [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object {',
+        '  Write-UpdLog ("Stopping app-local node.exe PID=" + $_.ProcessId)',
+        '  Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue',
+        '}',
+        'Start-Sleep -Milliseconds 600',
+        f"$argsList = @('/SP-','/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS','/KAS_NO_RELAUNCH','/LOG={_ps_esc(str(inno_log))}')",
+        'Write-UpdLog "Launching installer..."',
+        f"$p = Start-Process -FilePath '{_ps_esc(str(exe_path))}' -ArgumentList $argsList -WorkingDirectory '{_ps_esc(str(exe_path.parent))}' -Wait -PassThru",
+        '$exitCode = if ($p) { $p.ExitCode } else { -1 }',
+        'Write-UpdLog ("Installer exited with code=" + $exitCode)',
+        'Start-Sleep -Milliseconds 700',
+        f"$targetExe = '{_ps_esc(str(app_exe))}'",
+        'if (-not (Test-Path -LiteralPath $targetExe)) { $fallbackExe = Join-Path $env:LOCALAPPDATA "Programs\\KhmerAnimatorStudio\\KhmerAnimatorStudio.exe"; if (Test-Path -LiteralPath $fallbackExe) { $targetExe = $fallbackExe } }',
+        'if ((Test-Path -LiteralPath $targetExe) -and -not (Get-Process -Name KhmerAnimatorStudio -ErrorAction SilentlyContinue)) {',
+        '  Write-UpdLog ("Relaunching app: " + $targetExe)',
+        "  Start-Process -FilePath $targetExe -ArgumentList @('--wait-lock') -WorkingDirectory (Split-Path -Parent $targetExe)",
+        '} else {',
+        '  Write-UpdLog ("Skip relaunch (exists=" + (Test-Path -LiteralPath $targetExe) + ")")',
+        '}',
+        f"Remove-Item -LiteralPath '{_ps_esc(str(script_path))}' -Force -ErrorAction SilentlyContinue",
+    ]) + "\r\n"
+    script_path.write_text(ps_body, encoding="utf-8")
+
+    escaped_script = str(script_path).replace("'", "''")
+    ps_cmd = (
+        "try { "
+        "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ "
+        f"CommandLine = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{escaped_script}\"' "
+        "}; if ($r.ReturnValue -ne 0) { exit 2 } } catch { exit 1 }"
+    )
+    try:
+        res = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=8,
+            check=False,
+        )
+        if res.returncode == 0:
+            _append_update_log(data_dir, "Launched apply-update.ps1 via WMI")
+            return True
+    except Exception as exc:
+        _append_update_log(data_dir, f"WMI launch failed: {exc}")
+
+    # Fallback: detached cmd /c start so installer still runs outside Python shutdown
+    try:
+        subprocess.Popen(
+            ["cmd.exe", "/c", "start", "", "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script_path)],
+            cwd=str(updates_dir),
+            close_fds=True,
+            creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
+        _append_update_log(data_dir, "Launched apply-update.ps1 via cmd fallback")
+        return True
+    except Exception as exc:
+        _append_update_log(data_dir, f"Fallback installer launch failed: {exc}")
+        return False
+
+
 def apply_staged_update(data_dir: Path) -> None:
     """Atomically activate a downloaded in-place app-server update before backend starts."""
     ready_file = data_dir / "staged-ready.json"
@@ -116,7 +218,9 @@ def apply_staged_update(data_dir: Path) -> None:
             override_dir.rename(prev_dir)
         staged_dir.rename(override_dir)
         ready_file.unlink(missing_ok=True)
-    except Exception:
+        _append_update_log(data_dir, "Applied staged in-place update successfully")
+    except Exception as exc:
+        _append_update_log(data_dir, f"Failed to apply staged in-place update: {exc}")
         # Roll back gracefully if rename failed
         if not override_dir.exists() and prev_dir.exists():
             try:
@@ -1041,7 +1145,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     lock = SingleInstanceLock(data_dir / "desktop.lock")
-    lock_wait = 6.0 if args.wait_lock else 0.8
+    lock_wait = 12.0 if args.wait_lock else 0.8
     if not lock.acquire(wait_seconds=lock_wait):
         if not _focus_existing_window("Khmer Animator AI Studio"):
             _show_native_error(
@@ -1195,29 +1299,24 @@ def main(argv: list[str] | None = None) -> int:
         try:
             exe_path = Path(pending_installer["path"])
             if exe_path.is_file():
-                flags = 0
-                if sys.platform == "win32":
-                    flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-                subprocess.Popen(
-                    [str(exe_path), "/SILENT", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS"],
-                    cwd=str(exe_path.parent),
-                    close_fds=True,
-                    creationflags=flags,
-                )
-        except Exception:
-            pass
+                target_app_exe = Path(sys.executable).resolve() if is_frozen() else (Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "KhmerAnimatorStudio" / "KhmerAnimatorStudio.exe")
+                _launch_detached_installer(exe_path, target_app_exe, data_dir)
+        except Exception as exc:
+            _append_update_log(data_dir, f"pending_installer error: {exc}")
     elif relaunch_flag["yes"]:
         try:
+            time.sleep(0.35)
             cmd = [sys.executable, "--wait-lock"] if is_frozen() else [sys.executable, str(Path(__file__).resolve()), "--wait-lock"]
-            flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+            flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if sys.platform == "win32" else 0
             subprocess.Popen(
                 cmd,
                 cwd=str(Path(sys.executable).resolve().parent if is_frozen() else app_root),
                 close_fds=True,
                 creationflags=flags,
             )
-        except Exception:
-            pass
+            _append_update_log(data_dir, "Relaunched app after in-place update")
+        except Exception as exc:
+            _append_update_log(data_dir, f"In-place relaunch failed: {exc}")
     return 0
 
 

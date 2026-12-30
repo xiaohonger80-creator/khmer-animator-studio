@@ -111,7 +111,15 @@ async function remix() {
 async function produce() {
   pause(); notice(''); const job = startBusy('កំពុងបង្កើតសម្លេងនិយាយ');
   try {
-    const v = await loadVoices(view(), set.lang, set.narrator, (k, a, b) => step(`កំពុងបង្កើតសម្លេងនិយាយ ${kmNum(a)}/${kmNum(b)}`, k * .75), () => job.stop);
+    let lastVoiceK = 0;
+    const v = await loadVoices(
+      view(),
+      set.lang,
+      set.narrator,
+      (k, a, b) => { lastVoiceK = k * .75; step(`កំពុងបង្កើតសម្លេងនិយាយ ${kmNum(a)}/${kmNum(b)}`, lastVoiceK); },
+      () => job.stop,
+      msg => step(msg, lastVoiceK),
+    );
     if (job.stop) return false;
     clips = v.clips; failedVoices = v.failed.length; recompile();
     if (failedVoices > 0) {

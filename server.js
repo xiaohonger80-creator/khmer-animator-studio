@@ -102,7 +102,10 @@ const server = http.createServer(async (req, res) => {
     if (handled) return;
 
     if (req.method === 'POST' && p === '/api/tts-async') {
-      if (!checkRateLimit(req, 'tts', { max: 120 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
+      if (!checkRateLimit(req, 'tts', { max: 600 })) {
+        res.setHeader('Retry-After', '3');
+        return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច', retryAfterMs: 3000 });
+      }
       try {
         const payload = await body(req, 26_000_000);
         const useVox = isVoxCpmRequest(payload);
@@ -172,7 +175,10 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (req.method === 'POST' && p === '/api/tts') {
-      if (!checkRateLimit(req, 'tts', { max: 90 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
+      if (!checkRateLimit(req, 'tts', { max: 600 })) {
+        res.setHeader('Retry-After', '3');
+        return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច', retryAfterMs: 3000 });
+      }
       try {
         const payload = await body(req, 26_000_000);
         const useVox = isVoxCpmRequest(payload);

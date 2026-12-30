@@ -1,5 +1,21 @@
 [
   {
+    "version": "1.1.9",
+    "date": "2026-12-29",
+    "title": "ជួសជុល Auto-Update បើកវិញស្វ័យប្រវត្តិ + Story Motion FX (ព្រះអាទិត្យរះ/លិច & ពពកការគិតវីដេអូ)",
+    "added": [
+      "បន្ថែម Story Motion FX៖ ព្រះអាទិត្យរះ/លិចតាមខ្សែកោងមេឃ + god-rays + ផ្កាយព្រិច + ផ្កាយធ្លាក់ + ហ្វូងបក្សី",
+      "បន្ថែមពពកការគិត (Thought Bubble) មានវីដេអូឈុតរឿងពិតលេងផ្ទាល់ខាងក្នុង + សញ្ញាអារម្មណ៍ vector (💡 ❤️ ? 💢 💧 ⚡ $ ✨)",
+      "បន្ថែម Floating Emotion Pops (💢 ! ❤️ 💧 ♪ ♫), អំពិលអំពែកយប់, ផ្ការសាត់ និងបន្ទាត់ល្បឿន anime",
+      "បន្ថែមម៉ឺនុយ «✨ ចលនា Story Motion FX» ក្នុងផ្ទាំង Setup និងកំណត់ហេតុ update.log សម្រាប់ពិនិត្យបញ្ហា Update"
+    ],
+    "fixed": [
+      "ជួសជុលបញ្ហា Desktop App មិនបានបន្ត Update និងមិនបានបើកឡើងវិញក្រោយ Update (ប្តូរទៅ detached WMI apply-update.ps1 + -Wait + fallback cmd)",
+      "លុប taskkill /T ដែលអាចបិទកម្មវិធីដំឡើងខ្លួនឯង ហើយបិទតែ KhmerAnimatorStudio.exe និង node.exe ក្នុង folder កម្មវិធី",
+      "បន្ថែម /SP-, /SUPPRESSMSGBOXES, /NORESTART, /LOG=inno-install.log, /KAS_NO_RELAUNCH និង relaunch ជាមួយ --wait-lock (12s) ការពារជាប់ lock"
+    ]
+  },
+  {
     "version": "1.1.8",
     "date": "2026-12-29",
     "title": "សមរភូមិអង្គរ • ហោះលើមេឃ • នាគ/Kaiju/វីរបុរស • ទីតាំងថ្មី ៧ • SFX & ម៉ូតអក្សររត់",

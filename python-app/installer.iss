@@ -56,24 +56,51 @@ begin
     RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver);
 end;
 
-procedure CloseRunningStudio();
+function IsNoRelaunch(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), '/KAS_NO_RELAUNCH') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+procedure CloseRunningStudio(CheckAppDir: Boolean);
 var
   ResultCode: Integer;
+  AppPrefix: String;
+  PsCmd: String;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM KhmerAnimatorStudio.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM KhmerAnimatorStudio.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if CheckAppDir then
+  begin
+    AppPrefix := ExpandConstant('{app}');
+    if AppPrefix <> '' then
+    begin
+      PsCmd := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Get-Process -Name node -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith(''' + AppPrefix + '\'', [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force"';
+      Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    end;
+  end;
   Sleep(700);
 end;
 
 function InitializeSetup(): Boolean;
 begin
   SilentInstallOk := False;
-  CloseRunningStudio();
+  // {app} is NOT initialized yet during InitializeSetup()!
+  CloseRunningStudio(False);
   Result := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  CloseRunningStudio();
+  CloseRunningStudio(True);
   Result := '';
 end;
 
@@ -97,9 +124,9 @@ procedure DeinitializeSetup();
 var
   ResultCode: Integer;
 begin
-  if WizardSilent() and SilentInstallOk then
+  if WizardSilent() and SilentInstallOk and (not IsNoRelaunch()) then
   begin
-    Exec(ExpandConstant('{app}\KhmerAnimatorStudio.exe'), '', '', SW_SHOW, ewNoWait, ResultCode);
+    Exec(ExpandConstant('{app}\KhmerAnimatorStudio.exe'), '--wait-lock', ExpandConstant('{app}'), SW_SHOW, ewNoWait, ResultCode);
   end;
 end;
 

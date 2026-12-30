@@ -156,7 +156,9 @@ export function initExportQueueUi(studioHooks) {
         row._st.style.color = '#fde68a';
         const v = await loadVoices(epStory, lang, narrator, (_k, a, b) => {
           row._st.textContent = `🎙️ ${kmNum(a)}/${kmNum(b)}`;
-        }, () => stopReq);
+        }, () => stopReq, msg => {
+          row._st.textContent = msg;
+        });
         if (stopReq) break;
         if (v.failed?.length) {
           row._st.textContent = `⚠ ខ្វះសម្លេង ${kmNum(v.failed.length)}`;

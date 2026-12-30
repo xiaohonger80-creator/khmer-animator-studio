@@ -1812,8 +1812,8 @@ test('Sky flying action (fly): pose lift, shrunk ground shadow, paste auto-detec
 test('Changelog / What\'s New release notes sanitize dev links and serve cleanly', async () => {
   const { readLocalChangelog, sanitizePublicNotes, formatChangelogEntryText } = await import('../lib/updater.js');
   const cl = readLocalChangelog();
-  assert.ok(cl.length >= 4 && cl[0].version === '1.1.8', 'Expected 1.1.8 as newest changelog entry');
-  assert.ok(cl[0].added.length >= 5 && cl[0].fixed.length >= 3);
+  assert.ok(cl.length >= 5 && cl.some(e => e.version === '1.1.8') && cl[0].version === '1.1.9', 'Expected 1.1.9 as newest changelog entry');
+  assert.ok(cl[0].added.length >= 3 && cl[0].fixed.length >= 3);
   const txt = formatChangelogEntryText(cl[0]);
   assert.ok(txt.includes('បន្ថែមថ្មី') && txt.includes('កែសម្រួល'));
 
@@ -1851,4 +1851,58 @@ test('Story Motion FX: sunrise/sunset sky arc, thought-bubble video cue, emotion
   const placesSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/places.js'), 'utf8');
   assert.ok(!/\.shadowBlur\s*=/.test(fxSrc) && !/\.shadowBlur\s*=/.test(uiSrc), 'Motion modules must stay zero shadowBlur');
   assert.ok(stageSrc.includes('this._afterSky?.(') && placesSrc.includes('__KAS_DYNAMIC_SKY__'));
+});
+
+test('Desktop auto-updater v1.1.9: detached WMI script waits, avoids blind /T kill, logs, and guarantees --wait-lock relaunch', async () => {
+  const { launchDetachedWindowsInstaller, readLocalChangelog } = await import('../lib/updater.js');
+  assert.equal(readLocalChangelog()[0].version, '1.1.9');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-upd-test-'));
+  try {
+    const fakeExe = path.join(tmpDir, 'Khmer-animator-studio.exe');
+    fs.writeFileSync(fakeExe, 'MZ');
+    const res = launchDetachedWindowsInstaller(fakeExe, tmpDir, {
+      dryRun: true,
+      appExePath: 'C:\\Apps\\KhmerAnimatorStudio\\KhmerAnimatorStudio.exe',
+    });
+    assert.ok(res.psBody.includes('/SP-') && res.psBody.includes('/SUPPRESSMSGBOXES') && res.psBody.includes('/NORESTART'));
+    assert.ok(res.psBody.includes('/KAS_NO_RELAUNCH') && res.psBody.includes('-Wait -PassThru'));
+    assert.ok(res.psBody.includes('--wait-lock') && res.psBody.includes('update.log') && res.psBody.includes('inno-install.log'));
+    assert.ok(!res.psBody.includes('taskkill.exe /F /T'), 'Updater must never blindly /T-kill process trees');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  const pySrc = fs.readFileSync(path.join(process.cwd(), 'python-app/app.py'), 'utf8');
+  const issSrc = fs.readFileSync(path.join(process.cwd(), 'python-app/installer.iss'), 'utf8');
+  assert.ok(pySrc.includes('def _launch_detached_installer(') && pySrc.includes('lock_wait = 12.0 if args.wait_lock'));
+  assert.ok(issSrc.includes('IsNoRelaunch()') && issSrc.includes("'--wait-lock'") && !issSrc.includes('/F /T /IM KhmerAnimatorStudio.exe'));
+  assert.ok(issSrc.includes('CloseRunningStudio(False);') && issSrc.includes('CloseRunningStudio(True);'), 'InitializeSetup must not expand {app} before initialization');
+});
+
+test('500+ line TTS never hits local 429 and auto-waits/retries until complete or user Cancel', async () => {
+  const { checkRateLimit } = await import('../lib/perf-scale.js');
+  const localReq = { headers: {}, socket: { remoteAddress: '127.0.0.1' } };
+  for (let i = 0; i < 2000; i++) {
+    assert.equal(checkRateLimit(localReq, 'tts', { max: 120 }), true, `Local TTS blocked at req #${i}`);
+  }
+  const prevOAC = globalThis.OfflineAudioContext;
+  if (!prevOAC) globalThis.OfflineAudioContext = class {};
+  let isTransientTtsError;
+  try {
+    ({ isTransientTtsError } = await import('../public/js/audio.js'));
+  } finally {
+    if (prevOAC === undefined) delete globalThis.OfflineAudioContext;
+    else globalThis.OfflineAudioContext = prevOAC;
+  }
+  assert.equal(isTransientTtsError('សំណើច្រើនពេក សូមរង់ចាំបន្តិច', 429), true);
+  assert.equal(isTransientTtsError('HTTP 502 Bad Gateway', 502), true);
+  assert.equal(isTransientTtsError('Failed to fetch', 0), true);
+  assert.equal(isTransientTtsError('អស់ Quota ប្រចាំថ្ងៃ', 429), false);
+
+  const audioSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/audio.js'), 'utf8');
+  const srvSrc = fs.readFileSync(path.join(process.cwd(), 'server.js'), 'utf8');
+  assert.ok(!audioSrc.includes('failed.length < total'), 'Must retry even when all lines hit transient error');
+  assert.ok(audioSrc.includes('while (failed.length && !cancelled() && !quotaExhausted)') && audioSrc.includes('sleepCancellable('));
+  assert.ok(srvSrc.includes("res.setHeader('Retry-After', '3')"));
 });
