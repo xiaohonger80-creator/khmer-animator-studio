@@ -58,7 +58,8 @@ export function drawStyledSubtitle(stage, b, A, B, px, lh, lh2, u, main) {
   const c = stage.c, W = stage.W, H = stage.H, tall = H > W * 1.2;
   const prefs = getSubtitleStylePrefs();
   const marginShift = (prefs.safeMarginPct / 100) * H;
-  const baseBottom = H * (tall ? 0.86 : 0.945) - marginShift;
+  // Clear popping black player control bars (16:9 ~14% bottom clearance, 9:16 ~20% TikTok/Reels clearance)
+  const baseBottom = H * (tall ? 0.80 : 0.86) - marginShift;
   let y = baseBottom - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
   const preset = prefs.preset || 'classic';
   const fillCol = b.who === 'n' ? '#fff' : '#ffe27a';

@@ -131,15 +131,21 @@ export function sliceTimelineAndAudio(tl, audioBuf, t0, t1) {
   const sr = audioBuf.sampleRate || 48000;
   const s0 = floor(t0 * sr);
   const n = max(1, min(audioBuf.length - s0, floor(lenSec * sr)));
-  const L0 = audioBuf.getChannelData(0);
-  const R0 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : L0;
   const L = new Float32Array(n);
   const R = new Float32Array(n);
+  if (audioBuf.isVirtualAudio && typeof audioBuf.renderRange === 'function') {
+    audioBuf.renderRange(s0, n, L, R);
+  } else {
+    const L0 = audioBuf.getChannelData(0);
+    const R0 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : L0;
+    L.set(L0.subarray(s0, s0 + n));
+    R.set(R0.subarray(s0, s0 + n));
+  }
   const fade = min(floor(sr * 0.2), floor(n / 4));
   for (let i = 0; i < n; i++) {
     const f = fade > 0 ? min(1, i / fade, (n - 1 - i) / fade) : 1;
-    L[i] = L0[s0 + i] * f;
-    R[i] = R0[s0 + i] * f;
+    L[i] *= f;
+    R[i] *= f;
   }
   const subAudio = {
     sampleRate: sr,
@@ -173,7 +179,7 @@ export async function exportViralTeaser(seconds = 15, { onProgress, cancelled } 
   const { exportMp4 } = await import('./export.js');
   const res = await exportMp4({
     tl: subTl, audio: subAudio, ratio: '9:16', subs: st.set?.subs || 'km',
-    quality: st.set?.exportQuality === '720p' ? '720p' : '1080p',
+    quality: ['1080p', '1080p24', '720p', '720p24'].includes(st.set?.exportQuality) ? st.set.exportQuality : '1080p',
     eco: Boolean(st.set?.exportEco),
     streamSave: { name, headers: getExportHeaders() },
     cancelled: cancelled || (() => false),

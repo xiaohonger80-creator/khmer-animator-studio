@@ -3,6 +3,8 @@
 // Enhances playback & MP4 export via non-destructive hooks with recursion-safe WeakSet tracking.
 import { cinemaConfig, getManualSfx } from './cinema-config.js';
 import { INDOOR } from './places.js';
+import { getSoundLibraryPrefs, matchSoundPairForSegment, synthesizeLibraryLoop } from './music-ambience-library.js';
+import { HORROR_SFX_LIST, synthHorrorStereo, synthHorrorMono } from './horror-sfx-cinema.js';
 
 const { sin, cos, exp, abs, min, max, pow, sqrt, PI, floor } = Math;
 const TAU = PI * 2;
@@ -29,6 +31,7 @@ export const SFX_BOARD_ITEMS = [
   { key: 'ghost_wind',    icon: '🌬️', km: 'ខ្យល់យប់ខ្មោច (Wind)' },
   { key: 'ghost_shimmer', icon: '👻', km: 'សំឡេងរន្ធត់ (Ghost)' },
   { key: 'laser_blast',   icon: '⚡', km: 'ថាមពលវីរបុរស (Beam)' },
+  ...HORROR_SFX_LIST,
 ];
 
 const memo = new Map();
@@ -156,8 +159,11 @@ export function synthSfx(key) {
         const f = 540 * exp(-t * 3.2) + 64;
         return (sin(TAU * f * t) * 0.52 + sin(TAU * f * 2.5 * t) * 0.22 + noise() * 0.18 * exp(-t * 8)) * exp(-t * 3.4) * 0.5;
       }));
-    default:
+    default: {
+      const hPcm = synthHorrorMono(key, 101);
+      if (hPcm) return hPcm;
       return cache('s_pop', () => synth(0.12, t => sin(TAU * 600 * t) * exp(-t * 26) * 0.25));
+    }
   }
 }
 
@@ -246,25 +252,48 @@ export async function playSfxPreview(key) {
 // ---------- Main AudioBuffer Enhancer (Playback + MP4 Export) ----------
 const cinemaInjected = new WeakSet();
 
-export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelData(i)) {
-  if (!cinemaConfig.enabled || !audioBuf || !tl || cinemaInjected.has(audioBuf)) return false;
-  cinemaInjected.add(audioBuf);
+export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelData(i), opts = {}) {
+  if (!cinemaConfig.enabled || !audioBuf || !tl) return false;
+  const isWin = Boolean(opts.isWindow);
+  if (!isWin) {
+    if (cinemaInjected.has(audioBuf)) return false;
+    cinemaInjected.add(audioBuf);
+  }
 
   const L = getCh(audioBuf, 0);
   const R = audioBuf.numberOfChannels > 1 ? getCh(audioBuf, 1) : L;
   const totalN = L.length;
   if (!totalN) return false;
+  const winStart = isWin ? max(0, floor(Number(opts.offsetSamples) || 0)) : 0;
+  const winStartSec = winStart / RATE;
+  const winEndSec = (winStart + totalN) / RATE;
+  const winEnd = winStart + totalN;
 
   const mix = (pcm, atSec, gain = 0.45, pan = 0) => {
     if (!pcm || !pcm.length) return;
-    const s = floor(max(0, atSec) * RATE);
-    const end = min(pcm.length, totalN - s);
-    if (end <= 0) return;
+    const sLocal = floor(max(0, atSec) * RATE) - winStart;
+    if (sLocal >= totalN || sLocal + pcm.length <= 0) return;
+    const i0 = max(0, -sLocal);
+    const end = min(pcm.length, totalN - sLocal);
+    if (end <= i0) return;
     const gl = gain * min(1, 1 - pan), gr = gain * min(1, 1 + pan);
-    for (let i = 0; i < end; i++) {
-      const idx = s + i;
+    for (let i = i0; i < end; i++) {
+      const idx = sLocal + i;
       L[idx] += pcm[i] * gl;
       if (R !== L) R[idx] += pcm[i] * gr;
+    }
+  };
+
+  const mixStereo = (st, atSec, gain = 0.34) => {
+    if (!st || !st.length) return;
+    const sLocal = floor(max(0, atSec) * RATE) - winStart;
+    if (sLocal >= totalN || sLocal + st.length <= 0) return;
+    const i0 = max(0, -sLocal);
+    const end = min(st.length, totalN - sLocal);
+    for (let i = i0; i < end; i++) {
+      const idx = sLocal + i;
+      L[idx] += st.L[i] * gain;
+      if (R !== L) R[idx] += st.R[i] * gain;
     }
   };
 
@@ -278,34 +307,89 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
     return false;
   };
 
-  // #13 Subtle Per-Mood Auto-Switching BGM Bed (crossfades smoothly when calm → tense → epic → happy!)
-  const musicSlider = typeof window !== 'undefined' && window?.studio?.set?.music != null ? window.studio.set.music : 0.8;
+  // #13 1,000-Entry Music & Ambience Auto-Matched Library + fallback per-mood BGM bed
+  const musicSlider = opts.music != null ? opts.music : (typeof window !== 'undefined' && window?.studio?.set?.music != null ? window.studio.set.music : 0.8);
+  const sfxSlider = opts.sfx != null ? opts.sfx : (typeof window !== 'undefined' && window?.studio?.set?.sfx != null ? window.studio.set.sfx : 0.8);
   const moodSegs = (tl.segs || []).filter(s => s.scene && s.mood);
+  const libPrefs = getSoundLibraryPrefs();
+  const hasLibOverrides = Boolean(libPrefs.lockedMusicId || libPrefs.lockedAmbienceId || Object.keys(libPrefs.sceneOverrides || {}).length);
+  const useSoundLib = (libPrefs.autoMatch !== false || hasLibOverrides) && (musicSlider > 0.02 || sfxSlider > 0.02);
+  let libMusicApplied = false;
+
+  if (useSoundLib && moodSegs.length) {
+    const fadeN = floor(0.55 * RATE);
+    const storySeed = tl.story?.seed || 1;
+    const mBase = max(0, min(0.7, Number(libPrefs.musicGain ?? 0.28))) * musicSlider;
+    const aBase = max(0, min(0.7, Number(libPrefs.ambienceGain ?? 0.22))) * sfxSlider;
+    for (const sg of moodSegs) {
+      if (isWin && (sg.t1 < winStartSec || sg.t0 > winEndSec)) continue;
+      const pair = matchSoundPairForSegment(sg, storySeed);
+      const sgS0 = floor(max(0, sg.t0) * RATE);
+      const sgS1 = floor(sg.t1 * RATE);
+      const loopS0 = max(winStart, sgS0);
+      const loopS1 = min(winEnd, isWin ? sgS1 : min(totalN, sgS1));
+      if (loopS1 <= loopS0) continue;
+
+      const musLoop = (pair.music && mBase > 0.008 && (cinemaConfig.bgmStyle === 'roneat' || libPrefs.lockedMusicId || libPrefs.sceneOverrides?.[String(sg.index)]?.musicId))
+        ? synthesizeLibraryLoop(pair.music, 6)
+        : null;
+      const ambLoop = (pair.ambience && aBase > 0.008) ? synthesizeLibraryLoop(pair.ambience, 6) : null;
+      if (musLoop) libMusicApplied = true;
+      if (!musLoop && !ambLoop) continue;
+
+      let curDuck = isSpeakingAt(loopS0 / RATE) ? 0.30 : 1.0;
+      for (let gIdx = loopS0; gIdx < loopS1; gIdx++) {
+        if ((gIdx - sgS0) % 4800 === 0) curDuck = isSpeakingAt(gIdx / RATE) ? 0.30 : 1.0;
+        const f = min(1, (gIdx - sgS0) / max(1, fadeN), (sgS1 - gIdx) / max(1, fadeN));
+        const i = gIdx - winStart;
+        if (musLoop) {
+          const mp = (gIdx - sgS0) % musLoop.length;
+          const mg = mBase * f * curDuck;
+          L[i] += musLoop.L[mp] * mg;
+          if (R !== L) R[i] += musLoop.R[mp] * mg;
+        }
+        if (ambLoop) {
+          const ap = (gIdx - sgS0) % ambLoop.length;
+          const ag = aBase * f * (0.65 + 0.35 * curDuck);
+          L[i] += ambLoop.L[ap] * ag;
+          if (R !== L) R[i] += ambLoop.R[ap] * ag;
+        }
+      }
+    }
+  }
+
   const hasMoodVariety = new Set(moodSegs.map(s => s.mood)).size > 1;
-  if (cinemaConfig.bgmStyle && cinemaConfig.bgmStyle !== 'roneat' && (cinemaConfig.bgmBedLevel || 0) > 0.02) {
+  if (!libMusicApplied && cinemaConfig.bgmStyle && cinemaConfig.bgmStyle !== 'roneat' && (cinemaConfig.bgmBedLevel || 0) > 0.02) {
     const bar = renderBgmBar(cinemaConfig.bgmStyle);
     const bedLvl = min(0.55, cinemaConfig.bgmBedLevel) * musicSlider;
     if (bedLvl > 0.01 && bar.length) {
-      let curDuck = 1.0;
+      let curDuck = isSpeakingAt(winStartSec) ? 0.3 : 1.0;
       for (let i = 0; i < totalN; i++) {
-        if (i % 4800 === 0) curDuck = isSpeakingAt(i / RATE) ? 0.3 : 1.0;
-        const v = bar[i % bar.length] * bedLvl * curDuck;
+        const gIdx = winStart + i;
+        if (gIdx % 4800 === 0) curDuck = isSpeakingAt(gIdx / RATE) ? 0.3 : 1.0;
+        const v = bar[gIdx % bar.length] * bedLvl * curDuck;
         L[i] += v;
         if (R !== L) R[i] += v;
       }
     }
-  } else if (hasMoodVariety && musicSlider > 0.05) {
+  } else if (!libMusicApplied && hasMoodVariety && musicSlider > 0.05) {
     const fadeN = floor(0.45 * RATE);
     for (const sg of moodSegs) {
+      if (isWin && (sg.t1 < winStartSec || sg.t0 > winEndSec)) continue;
       const style = MOOD_TO_BGM[sg.mood] || 'calm';
       const bar = renderBgmBar(style);
-      const s0 = floor(max(0, sg.t0) * RATE), s1 = min(totalN, floor(sg.t1 * RATE));
+      const sgS0 = floor(max(0, sg.t0) * RATE);
+      const sgS1 = isWin ? min(winEnd, floor(sg.t1 * RATE)) : min(totalN, floor(sg.t1 * RATE));
+      const loopS0 = max(winStart, sgS0);
+      const loopS1 = min(winEnd, sgS1);
+      if (loopS1 <= loopS0) continue;
       const lvl = 0.28 * musicSlider;
-      let curDuck = 1.0;
-      for (let i = s0; i < s1; i++) {
-        if ((i - s0) % 4800 === 0) curDuck = isSpeakingAt(i / RATE) ? 0.32 : 1.0;
-        const f = min(1, (i - s0) / max(1, fadeN), (s1 - i) / max(1, fadeN));
-        const v = bar[(i - s0) % bar.length] * lvl * f * curDuck;
+      let curDuck = isSpeakingAt(loopS0 / RATE) ? 0.32 : 1.0;
+      for (let gIdx = loopS0; gIdx < loopS1; gIdx++) {
+        if ((gIdx - sgS0) % 4800 === 0) curDuck = isSpeakingAt(gIdx / RATE) ? 0.32 : 1.0;
+        const f = min(1, (gIdx - sgS0) / max(1, fadeN), (floor(sg.t1 * RATE) - gIdx) / max(1, fadeN));
+        const v = bar[(gIdx - sgS0) % bar.length] * lvl * f * curDuck;
+        const i = gIdx - winStart;
         L[i] += v;
         if (R !== L) R[i] += v;
       }
@@ -314,23 +398,42 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
 
   // #5 Khmer Cultural, Battle, Horror & Hero Ambient Beds / SFX
   if (cinemaConfig.culturalAmbience) {
-    const SCARY_SET = new Set(['haunted', 'cemetery', 'banyan', 'bananatree', 'crypt', 'asylum', 'well_yard', 'attic']);
+    const SCARY_SET = new Set(['haunted', 'cemetery', 'banyan', 'bananatree', 'crypt', 'asylum', 'well_yard', 'attic', 'egypt_pyramid']);
+    const HORROR_TXT_RE = /ខ្មោច|អាប|ព្រាយ|មាំមី|រន្ធត់|ទីស្មសាន|ghost|horror|mummy|zombie|vampire|witch|haunted/i;
+    const HORROR_SCATTER = ['dog_bark', 'ghost_laugh', 'dog_howl', 'owl_hoot', 'door_creak', 'ghost_cry', 'crow_caw', 'whisper_swirl', 'chain_rattle', 'footsteps_creak'];
     for (const sg of tl.segs || []) {
       if (!sg.scene) continue;
+      if (isWin && (sg.t1 < winStartSec - 5 || sg.t0 > winEndSec + 1)) continue;
       const { place, time } = sg.scene;
       const out = !INDOOR?.has?.(place);
+      const segText = (sg.beats || []).map(x => `${x.km || ''} ${x.en || ''}`).join(' ');
+      const isHorrorScene = SCARY_SET.has(place) || (sg.mood === 'tense' && HORROR_TXT_RE.test(segText));
       if (sg.index > 0 && sg.t0 > 0.4) {
         mix(synthSfx(sg.mood === 'epic' || place === 'battlefield' ? 'war_drum' : sg.mood === 'tense' ? 'drum' : sg.mood === 'funny' ? 'pop' : 'whoosh'), max(0, sg.t0 - 0.22), 0.28, 0);
       }
       if (place === 'battlefield') {
         mix(synthSfx('war_drum'), sg.t0 + 0.15, 0.34, 0);
         if (sg.mood !== 'happy' && time !== 'dawn') {
-          for (let t = sg.t0 + 1.2; t < sg.t1 - 0.6; t += 3.6) mix(synthSfx('arrow_fire'), t, 0.24, t % 7 < 3.5 ? -0.35 : 0.35);
+          for (let t = sg.t0 + 1.2; t < sg.t1 - 0.6; t += 3.6) {
+            if (isWin && (t < winStartSec - 3 || t > winEndSec + 0.5)) continue;
+            mix(synthSfx('arrow_fire'), t, 0.24, t % 7 < 3.5 ? -0.35 : 0.35);
+          }
         }
       }
-      if (SCARY_SET.has(place)) {
-        mix(synthSfx('ghost_wind'), sg.t0 + 0.2, 0.28, 0);
-        mix(synthSfx('ghost_shimmer'), sg.t0 + 1.1, 0.22, 0.25);
+      if (isHorrorScene) {
+        mix(synthSfx('ghost_wind'), sg.t0 + 0.2, 0.26, 0);
+        // Cinema-realistic stereo horror layers: dog bark, wolf howl, echoing ghost laugh, door creak, owl, whispers, chains, crow!
+        const si = sg.index || 0;
+        const firstKey = HORROR_SCATTER[si % HORROR_SCATTER.length];
+        mixStereo(synthHorrorStereo(firstKey, 101 + si * 7), sg.t0 + 0.6, 0.34);
+        let slot = 0;
+        for (let t = sg.t0 + 4.8; t < sg.t1 - 1.2; t += 5.8) {
+          slot++;
+          if (isWin && (t < winStartSec - 4.5 || t > winEndSec + 0.5)) continue;
+          const k = HORROR_SCATTER[(si + slot * 3) % HORROR_SCATTER.length];
+          const g = k === 'ghost_laugh' || k === 'ghost_cry' ? 0.30 : k === 'dog_bark' || k === 'dog_howl' ? 0.32 : 0.26;
+          mixStereo(synthHorrorStereo(k, 211 + si * 11 + slot * 5), t, g);
+        }
       }
       if (place === 'volcano' || place === 'kaiju_city') {
         mix(synthSfx('war_drum'), sg.t0 + 0.1, 0.26, 0);
@@ -343,6 +446,7 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
       }
       if (out && time === 'night' && !SCARY_SET.has(place) && place !== 'battlefield') {
         for (let t = sg.t0 + 1.4; t < sg.t1 - 0.8; t += 4.2) {
+          if (isWin && (t < winStartSec - 2 || t > winEndSec + 0.5)) continue;
           mix(synthSfx('frog'), t, 0.16, t % 8 < 4 ? -0.4 : 0.4);
         }
       }
@@ -350,6 +454,7 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
     // Action-synced Battle / Ride / Hero Attack SFX
     const castMap = tl.story?.cast || {};
     for (const b of tl.beats || []) {
+      if (isWin && (b.t1 < winStartSec - 4 || b.t0 > winEndSec + 1)) continue;
       const acts = b.acts || [];
       if (acts.some(a => a.action === 'sword' || a.action === 'spear' || a.action === 'shield')) {
         mix(synthSfx('sword_clash'), max(0, b.v0 + 0.12), 0.28, 0.15);
@@ -366,6 +471,9 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
       if (acts.some(a => /^(godzilla|hero_iron|hero_thor|hero_saiyan|hero_ultra)$/.test(castMap[a.role]?.look || '') && /angry|point|cheer/.test(a.action))) {
         mix(synthSfx('laser_blast'), max(0, b.v0 + 0.14), 0.25, 0);
       }
+      if (acts.some(a => a.action === 'shock' || a.emo === 'scared') && HORROR_TXT_RE.test(`${b.km || ''} ${b.en || ''}`)) {
+        mixStereo(synthHorrorStereo('horror_sting', 909), max(0, b.v0 - 0.08), 0.28);
+      }
     }
   }
 
@@ -373,15 +481,18 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
   if (cinemaConfig.silenceDrop) {
     const PUNCH_RE = /ហា៎\?!|អុញ|ប៉ុន្តែ|ស្រាប់តែ|ការពិតគឺ|ភ្ញាក់ផ្អើល|wait what|suddenly|plot twist|shock|joke/i;
     for (const b of tl.beats || []) {
+      if (isWin && (b.v0 < winStartSec - 1 || b.v0 > winEndSec + 1)) continue;
       const txt = `${b.km || ''} ${b.en || ''}`;
       const isPunch = PUNCH_RE.test(txt) || (b.acts || []).some(a => a.action === 'shock' || a.emo === 'surprised');
       if (!isPunch || b.v0 < 0.5) continue;
-      const dropStart = max(0, floor((b.v0 - 0.44) * RATE));
-      const dropEnd = min(totalN, floor((b.v0 - 0.03) * RATE));
+      const gStart = max(0, floor((b.v0 - 0.44) * RATE));
+      const gEnd = floor((b.v0 - 0.03) * RATE);
       const ramp = floor(0.05 * RATE);
-      for (let i = dropStart; i < dropEnd; i++) {
-        const edge = min(1, (i - dropStart) / max(1, ramp), (dropEnd - i) / max(1, ramp));
+      const lStart = max(winStart, gStart), lEnd = min(winEnd, gEnd);
+      for (let gIdx = lStart; gIdx < lEnd; gIdx++) {
+        const edge = min(1, (gIdx - gStart) / max(1, ramp), (gEnd - gIdx) / max(1, ramp));
         const att = 1 - 0.86 * edge;
+        const i = gIdx - winStart;
         L[i] *= att;
         if (R !== L) R[i] *= att;
       }
@@ -398,27 +509,35 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
   if (cinemaConfig.liveSoundscapes) {
     const loopBed = (pcm, t0, t1, gain) => {
       if (!pcm?.length) return;
-      const s0 = floor(max(0, t0) * RATE), s1 = min(totalN, floor(t1 * RATE));
+      const sgS0 = floor(max(0, t0) * RATE), sgS1 = floor(t1 * RATE);
+      const s0 = max(winStart, sgS0), s1 = min(winEnd, sgS1);
+      if (s1 <= s0) return;
       const fade = floor(0.35 * RATE);
-      for (let i = s0; i < s1; i++) {
-        const f = min(1, (i - s0) / max(1, fade), (s1 - i) / max(1, fade));
-        const v = pcm[(i - s0) % pcm.length] * gain * f;
+      for (let gIdx = s0; gIdx < s1; gIdx++) {
+        const f = min(1, (gIdx - sgS0) / max(1, fade), (sgS1 - gIdx) / max(1, fade));
+        const v = pcm[(gIdx - sgS0) % pcm.length] * gain * f;
+        const i = gIdx - winStart;
         L[i] += v;
         if (R !== L) R[i] += v;
       }
     };
     for (const sg of tl.segs || []) {
       if (!sg.scene) continue;
+      if (isWin && (sg.t1 < winStartSec - 3 || sg.t0 > winEndSec + 1)) continue;
       const pl = sg.scene.place || '';
       if (pl === 'market' || pl === 'nightmarket' || pl === 'school') {
         loopBed(synthSfx('chatter'), sg.t0, sg.t1, pl === 'school' ? 0.16 : 0.22);
       } else if (pl === 'city' || pl === 'street' || pl === 'town') {
         loopBed(synthSfx('traffic'), sg.t0, sg.t1, 0.2);
       } else if (pl === 'river' || pl === 'lake') {
-        for (let t = sg.t0 + 0.5; t < sg.t1 - 0.8; t += 2.2) mix(synthSfx('oar'), t, 0.18, 0);
+        for (let t = sg.t0 + 0.5; t < sg.t1 - 0.8; t += 2.2) {
+          if (isWin && (t < winStartSec - 2 || t > winEndSec + 0.5)) continue;
+          mix(synthSfx('oar'), t, 0.18, 0);
+        }
       }
     }
     for (const b of tl.beats || []) {
+      if (isWin && (b.t1 < winStartSec - 3 || b.t0 > winEndSec + 1)) continue;
       const acts = b.acts || [];
       if (acts.some(a => a.action === 'walk' || a.action === 'run')) {
         const stepEvery = acts.some(a => a.action === 'run') ? 0.3 : 0.52;
@@ -430,6 +549,7 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
   // #8 Quiz Countdown 3-2-1 tick-tick-tick-ding!
   if (cinemaConfig.quizCountdown) {
     for (const b of tl.beats || []) {
+      if (isWin && (b.t1 < winStartSec - 3 || b.t0 > winEndSec + 1)) continue;
       if (b.who === '-' || (b.t1 - b.t0) < 2.4) continue;
       if (!/\?|តើ|ទាយ|ចម្លើយ|ប៉ុន្មាន|quiz|guess/i.test(`${b.km || ''} ${b.en || ''}`)) continue;
       mix(synthSfx('tick'), max(0, b.v0 + 0.02), 0.22, 0);
@@ -441,12 +561,13 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
   // #21 Manual SFX Board cues attached to individual beats
   const manualVol = min(1.0, cinemaConfig.sfxBoardVol || 0.85) * 0.65;
   for (const b of tl.beats || []) {
+    if (isWin && (b.t1 < winStartSec - 4 || b.t0 > winEndSec + 1)) continue;
     const key = getManualSfx(b.id);
     if (key) mix(synthSfx(key), max(0, b.v0 - 0.05), manualVol, 0);
   }
 
-  // #13 Safe Peak & Loudness Normalization (~-14 LUFS feel)
-  if (cinemaConfig.loudnessNorm) {
+  // #13 Safe Peak & Loudness Normalization (~-14 LUFS feel; skipped on streaming windows to prevent pumping!)
+  if (cinemaConfig.loudnessNorm && !opts.skipLoudnessNorm) {
     normalizeChannelsLoudness(L, R, 0.19, 0.90);
   }
   return true;

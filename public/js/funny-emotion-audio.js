@@ -448,24 +448,33 @@ export async function playEmotionPreview(key) {
 // ---------- Inject Beat-Synced Emotional & Comedy SFX into Studio AudioBuffer (Preview + MP4 Export!) ----------
 const injectedBuffers = new WeakSet();
 
-export function injectEmotionAudio(audioBuf, tl) {
-  if (!audioBuf || !tl || !funnySettings.emotionSfx || injectedBuffers.has(audioBuf)) return;
-  injectedBuffers.add(audioBuf);
-  const lvl = (window.studio?.set?.sfx ?? 0.8) * (funnySettings.sfxLevel ?? 0.9);
+export function injectEmotionAudio(audioBuf, tl, opts = {}) {
+  if (!audioBuf || !tl || !funnySettings.emotionSfx) return;
+  const isWin = Boolean(opts.isWindow);
+  if (!isWin) {
+    if (injectedBuffers.has(audioBuf)) return;
+    injectedBuffers.add(audioBuf);
+  }
+  const lvl = (typeof window !== 'undefined' ? (window.studio?.set?.sfx ?? 0.8) : 0.8) * (funnySettings.sfxLevel ?? 0.9);
   if (lvl <= 0.01) return;
 
   const L = audioBuf.getChannelData(0);
   const R = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : L;
   const totalN = L.length;
+  const winStart = isWin ? Math.max(0, floor(Number(opts.offsetSamples) || 0)) : 0;
+  const winStartSec = winStart / RATE;
+  const winEndSec = (winStart + totalN) / RATE;
 
   const mixSample = (pcm, atSec, gain = 0.55, pan = 0) => {
-    if (!pcm) return;
-    const s = floor(max(0, atSec) * RATE);
+    if (!pcm || !pcm.length) return;
+    const sLocal = floor(max(0, atSec) * RATE) - winStart;
+    if (sLocal >= totalN || sLocal + pcm.length <= 0) return;
     const gl = gain * lvl * min(1, 1 - pan);
     const gr = gain * lvl * min(1, 1 + pan);
-    const end = min(pcm.length, totalN - s);
-    for (let i = 0; i < end; i++) {
-      const idx = s + i;
+    const i0 = max(0, -sLocal);
+    const end = min(pcm.length, totalN - sLocal);
+    for (let i = i0; i < end; i++) {
+      const idx = sLocal + i;
       const nl = L[idx] + pcm[i] * gl;
       const nr = R[idx] + pcm[i] * gr;
       // Soft peak limiter (honors sound-design.md true peak <= -1 dBFS)
@@ -477,17 +486,21 @@ export function injectEmotionAudio(audioBuf, tl) {
   let lastEmo = null, lastAt = -10;
   for (const sg of tl.segs || []) {
     if (!sg.scene) continue;
+    if (isWin && (sg.t1 < winStartSec - 4 || sg.t0 > winEndSec + 1)) continue;
     for (const b of sg.beats || []) {
+      if (isWin && (b.t1 < winStartSec - 4 || b.t0 > winEndSec + 1)) continue;
       const emo = detectBeatEmotion(b, sg.scene);
       const extras = detectExtraSfx(b);
       const pan = b.who === 'h' ? -0.18 : b.who === 'f' ? 0.18 : 0;
       // Never fire loud synthetic emotional SFX on top of the locked narrator or whispered dialogue!
       if (b.who !== 'n' && emo && emo !== 'whisper' && EMO_SFX[emo] && (emo !== lastEmo || b.v0 - lastAt > 1.8)) {
         const at = emo === 'laugh' || emo === 'cry' || emo === 'dizzy' ? max(b.t0, b.v0 + 0.04) : max(b.t0, b.v0 - 0.10);
-        const sfxPcm = emotionSfxForLook(emo, tl.story?.cast?.[b.who]?.look);
-        // Subtle background balance so natural human character voices remain crystal clear!
-        const gain = emo === 'surprised' || emo === 'angry' ? 0.42 : emo === 'sad' || emo === 'relieved' ? 0.32 : 0.36;
-        mixSample(sfxPcm, at, gain, pan);
+        if (!isWin || (at <= winEndSec + 0.2 && at >= winStartSec - 4)) {
+          const sfxPcm = emotionSfxForLook(emo, tl.story?.cast?.[b.who]?.look);
+          // Subtle background balance so natural human character voices remain crystal clear!
+          const gain = emo === 'surprised' || emo === 'angry' ? 0.42 : emo === 'sad' || emo === 'relieved' ? 0.32 : 0.36;
+          mixSample(sfxPcm, at, gain, pan);
+        }
         lastEmo = emo;
         lastAt = b.v0;
       }

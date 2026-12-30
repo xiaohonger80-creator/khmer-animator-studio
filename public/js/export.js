@@ -14,16 +14,19 @@ const FPS = 30;
 const KEYFRAME_INTERVAL = FPS * 5; // 5s GOP cuts heavy I-frame CPU spikes & file size vs 2s GOP
 const STREAM_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_PENDING_UPLOAD_BYTES = 24 * 1024 * 1024;
+const FAST_PENDING_UPLOAD_BYTES = 48 * 1024 * 1024;
 
-async function pickVideo(width, height, bitrate) {
+async function pickVideo(width, height, bitrate, fps = FPS, eco = false) {
   if (typeof VideoEncoder === 'undefined') return null;
   const codecs = width <= 1280 && height <= 1280
     ? ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']
     : ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
+  // On Web Chrome/Edge, latencyMode:'realtime' avoids heavy B-frame lookahead stalls (~1.5x-3x faster!)
+  const modes = eco ? ['quality', null] : ['realtime', 'quality', null];
   for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
-    for (const latencyMode of ['quality', null]) {
+    for (const latencyMode of modes) {
       for (const codec of codecs) {
-        const cfg = { codec, width, height, bitrate, framerate: FPS, hardwareAcceleration, avc: { format: 'avc' } };
+        const cfg = { codec, width, height, bitrate, framerate: fps, hardwareAcceleration, avc: { format: 'avc' } };
         if (latencyMode) cfg.latencyMode = latencyMode;
         if ((await VideoEncoder.isConfigSupported(cfg).catch(() => null))?.supported) return cfg;
       }
@@ -42,12 +45,20 @@ async function pickAudio() {
 }
 
 function resolveExportSize(ratio, quality = '1080p') {
+  if (quality === '720p24') {
+    const [w, h] = SIZES[ratio] || SIZES['16:9'];
+    return { width: w, height: h, bitrate: 2_100_000, fps: 24 };
+  }
   if (quality === '720p') {
     const [w, h] = SIZES[ratio] || SIZES['16:9'];
-    return { width: w, height: h, bitrate: 2_400_000 };
+    return { width: w, height: h, bitrate: 2_400_000, fps: FPS };
+  }
+  if (quality === '1080p24') {
+    const [w, h] = FULL[ratio] || FULL['16:9'];
+    return { width: w, height: h, bitrate: 3_800_000, fps: 24 };
   }
   const [w, h] = FULL[ratio] || FULL['16:9'];
-  return { width: w, height: h, bitrate: 4_200_000 };
+  return { width: w, height: h, bitrate: 4_200_000, fps: FPS };
 }
 
 export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco = false, streamSave = null, onProgress, cancelled }) {
@@ -65,8 +76,9 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
     }
   } catch { /* fail open */ }
 
-  const { width, height, bitrate } = resolveExportSize(ratio, quality);
-  const [v, a] = await Promise.all([pickVideo(width, height, bitrate), pickAudio()]);
+  const { width, height, bitrate, fps } = resolveExportSize(ratio, quality);
+  const keyframeInterval = fps * 5;
+  const [v, a] = await Promise.all([pickVideo(width, height, bitrate, fps, eco), pickAudio()]);
   if (!v || !a) throw new Error('កម្មវិធីអ៊ីនធឺណិតនេះមិនអាច Export MP4 បានទេ។ សូមបើក Studio ក្នុង Chrome ឬ Edge ជំនាន់ថ្មី។');
 
   // Optional direct-to-disk streaming target (eliminates giant JS ArrayBuffer growth on long videos)
@@ -108,6 +120,8 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
   stage.exportMode = true;
   stage.setSize(ratio, width);
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+  // Cel-shaded 2D cartoons render sharper and faster without expensive bicubic smoothing passes
+  if (stage.c && 'imageSmoothingQuality' in stage.c && !eco) stage.c.imageSmoothingQuality = 'low';
 
   const arrayTarget = useStream ? null : new ArrayBufferTarget();
   const target = useStream
@@ -141,7 +155,7 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
   const muxer = new Muxer({
     target,
     fastStart: useStream ? false : 'in-memory',
-    video: { codec: 'avc', width, height, frameRate: FPS },
+    video: { codec: 'avc', width, height, frameRate: fps },
     audio: { codec: a.name, numberOfChannels: 2, sampleRate: RATE },
   });
 
@@ -150,20 +164,27 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
   const ve = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error });
   const ae = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error });
   const isHw = v.hardwareAcceleration === 'prefer-hardware';
-  const maxQueue = eco ? (isHw ? 6 : 3) : (isHw ? 16 : 6);
-  const yieldEveryMs = eco ? 40 : 65;
+  // Deeper non-eco encoder queue overlaps CPU canvas draw & GPU encode with zero stalls
+  const maxQueue = eco ? (isHw ? 6 : 3) : (isHw ? 32 : 12);
+  const maxPendingUpload = eco ? MAX_PENDING_UPLOAD_BYTES : FAST_PENDING_UPLOAD_BYTES;
+  const yieldEveryMs = eco ? 40 : 110;
   try { trimAllStageCaches(false); } catch { /* ignore */ }
 
   if (typeof window !== 'undefined') { window.__KAS_BUSY_EXPORT__ = true; window.__KAS_EXPORT_PCT__ = 0; }
   try {
     ve.configure(v);
     ae.configure(a.cfg);
-    const total = Math.max(1, Math.floor(tl.dur * FPS));
-    const L = audio.getChannelData(0);
-    const R = audio.getChannelData(1);
-    const len = Math.min(L.length, Math.round(total / FPS * RATE));
+    const total = Math.max(1, Math.floor(tl.dur * fps));
+    const frameDurUs = Math.round(1e6 / fps);
+    const isVirtualAudio = Boolean(audio?.isVirtualAudio && typeof audio.renderRange === 'function');
+    const L = isVirtualAudio ? null : audio.getChannelData(0);
+    const R = isVirtualAudio ? null : audio.getChannelData(1);
     const chunk = RATE;
+    const vL = isVirtualAudio ? new Float32Array(chunk) : null;
+    const vR = isVirtualAudio ? new Float32Array(chunk) : null;
+    const len = Math.min(isVirtualAudio ? audio.length : L.length, Math.round(total / fps * RATE));
     const reusablePcm = new Float32Array(chunk * 2);
+    const startedAt = performance.now();
     let pos = 0;
     let lastProgressAt = 0;
 
@@ -173,11 +194,18 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
       if (streamErr) throw streamErr;
 
       // Keep audio slightly ahead of video so the MP4 stays interleaved
-      while (pos < len && pos / RATE <= i / FPS + 0.5) {
+      const curSec = i / fps;
+      while (pos < len && pos / RATE <= curSec + 0.75) {
         const n = Math.min(chunk, len - pos);
         const data = n === chunk ? reusablePcm : new Float32Array(n * 2);
-        data.set(L.subarray(pos, pos + n), 0);
-        data.set(R.subarray(pos, pos + n), n);
+        if (isVirtualAudio) {
+          audio.renderRange(pos, n, vL, vR);
+          data.set(vL.subarray(0, n), 0);
+          data.set(vR.subarray(0, n), n);
+        } else {
+          data.set(L.subarray(pos, pos + n), 0);
+          data.set(R.subarray(pos, pos + n), n);
+        }
         const ad = new AudioData({
           format: 'f32-planar',
           sampleRate: RATE,
@@ -191,13 +219,13 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
         pos += n;
       }
 
-      stage.draw(tl, i / FPS, { subs });
-      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
-      ve.encode(frame, { keyFrame: i % KEYFRAME_INTERVAL === 0 });
+      stage.draw(tl, curSec, { subs });
+      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: frameDurUs });
+      ve.encode(frame, { keyFrame: i % keyframeInterval === 0 });
       frame.close();
 
       // Bounded upload backpressure keeps JS memory flat even on 60+ minute videos
-      if (useStream && pendingBytes >= MAX_PENDING_UPLOAD_BYTES) {
+      if (useStream && pendingBytes >= maxPendingUpload) {
         await writeChain;
         if (streamErr) throw streamErr;
       }
@@ -209,10 +237,13 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
       if (now - lastProgressAt >= yieldEveryMs || i === total - 1) {
         lastProgressAt = now;
         const pct = (i + 1) / total;
+        const elapsedSec = Math.max(0.05, (now - startedAt) / 1000);
+        const encFps = Math.round((i + 1) / elapsedSec);
+        const etaSec = pct > 0.02 ? Math.max(0, (elapsedSec / pct) * (1 - pct)) : 0;
         if (typeof window !== 'undefined') window.__KAS_EXPORT_PCT__ = Math.round(pct * 100);
-        onProgress?.(pct);
-        // Macrotask yield lets Windows UI, Cancel button & compositor stay responsive and cool
-        await yieldTask(eco ? 2 : 0);
+        onProgress?.(pct, { fps: encFps, etaSec, encoder: isHw ? 'HW' : 'SW', targetFps: fps });
+        // MessageChannel yield avoids Chrome's 4ms/1000ms setTimeout clamp on Web & background tabs!
+        await (eco ? yieldTask(2) : tick());
       }
     }
 

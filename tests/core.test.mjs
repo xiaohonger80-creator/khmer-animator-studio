@@ -1906,3 +1906,183 @@ test('500+ line TTS never hits local 429 and auto-waits/retries until complete o
   assert.ok(audioSrc.includes('while (failed.length && !cancelled() && !quotaExhausted)') && audioSrc.includes('sleepCancellable('));
   assert.ok(srvSrc.includes("res.setHeader('Retry-After', '3')"));
 });
+
+test('2h47m+ VirtualAudioTrack eliminates AudioBuffer createBuffer OOM/limit crashes', async () => {
+  const prevOAC = globalThis.OfflineAudioContext;
+  const prevAB = globalThis.AudioBuffer;
+  if (!prevOAC) globalThis.OfflineAudioContext = class {};
+  // Simulate Chromium refusing giant contiguous AudioBuffer allocations (> 12 min)
+  globalThis.AudioBuffer = class {
+    constructor({ length, numberOfChannels = 2, sampleRate = 48000 }) {
+      if (length > 48000 * 60 * 10) {
+        throw new RangeError(`Failed to construct 'AudioBuffer': createBuffer(${numberOfChannels}, ${length}, ${sampleRate}) failed.`);
+      }
+      this.length = length;
+      this.numberOfChannels = numberOfChannels;
+      this.sampleRate = sampleRate;
+      this.duration = length / sampleRate;
+      this._ch = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+    }
+    getChannelData(i) { return this._ch[i]; }
+  };
+  let audioMod, qcMod, proMod;
+  try {
+    audioMod = await import('../public/js/audio.js');
+    qcMod = await import('../public/js/retention-qc.js');
+    proMod = await import('../public/js/studio-pro-tools.js');
+  } finally {
+    if (prevOAC === undefined) delete globalThis.OfflineAudioContext; else globalThis.OfflineAudioContext = prevOAC;
+    if (prevAB === undefined) delete globalThis.AudioBuffer; else globalThis.AudioBuffer = prevAB;
+  }
+
+  // Exact duration from user screenshot: 480,882,436 samples @ 48kHz (~2h47m!)
+  const dur = 480882436 / 48000;
+  const pcm = new Float32Array(48000);
+  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(2 * Math.PI * 220 * i / 48000) * 0.4;
+  const clips = new Map([['b1', { pcm }]]);
+  const tl = {
+    dur,
+    story: { seed: 7, cast: { h: { look: 'boy' } } },
+    segs: [
+      { index: 0, t0: 0, t1: 5000, mood: 'epic', scene: { place: 'battlefield', time: 'dusk', weather: 'wind', beats: [{}] }, beats: [{ id: 'b1', who: 'h', km: 'វាយលុក!', t0: 3.5, t1: 5.5, v0: 3.5, v1: 4.5, seg: 0 }] },
+      { index: 1, t0: 5000, t1: dur, mood: 'tense', scene: { place: 'haunted', time: 'night', weather: 'storm', beats: [{}] }, beats: [] },
+    ],
+    beats: [{ id: 'b1', who: 'h', km: 'វាយលុក!', t0: 3.5, t1: 5.5, v0: 3.5, v1: 4.5, seg: 0 }],
+    sounds: [],
+  };
+
+  const track = await audioMod.mixAudio(tl, clips, { music: 0.7, sfx: 0.7 });
+  assert.equal(track.isVirtualAudio, true);
+  assert.equal(track.length, 480882436);
+
+  // Render across a 4s block boundary (3.5s..5.5s spans 4.0s chunk seam!)
+  const n = 96000;
+  const outL = new Float32Array(n), outR = new Float32Array(n);
+  track.renderRange(Math.floor(3.5 * 48000), n, outL, outR);
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    assert.ok(Number.isFinite(outL[i]) && Number.isFinite(outR[i]));
+    const m = Math.max(Math.abs(outL[i]), Math.abs(outR[i]));
+    if (m > peak) peak = m;
+  }
+  assert.ok(peak > 0.1 && peak <= 1.0, `Expected non-silent bounded audio, got peak=${peak}`);
+
+  const qc = proMod.analyzeAudioBufferQc(track, tl);
+  assert.equal(qc.ok, true);
+  const norm = proMod.normalizeAudioBufferLufs(track, -14);
+  assert.equal(norm.ok, true);
+  const sliced = qcMod.sliceTimelineAndAudio(tl, track, 4999, 5002);
+  assert.equal(sliced.subAudio.length, 3 * 48000);
+
+  // Ensure app.js & export.js stream VirtualAudioTrack cleanly
+  const appSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/app.js'), 'utf8');
+  const expSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/export.js'), 'utf8');
+  assert.ok(appSrc.includes('audio.isVirtualAudio') && appSrc.includes('audio.createAudioBuffer('));
+  assert.ok(expSrc.includes('audio?.isVirtualAudio') && expSrc.includes('audio.renderRange('));
+});
+
+test('1,000-entry Music & Ambience Sound Library: 500+500 unique tracks, auto-match, lock, override & 48kHz synthesis', async () => {
+  const lib = await import('../public/js/music-ambience-library.js');
+  assert.equal(lib.SOUND_LIBRARY.length, 1000);
+  assert.equal(lib.MUSIC_LIBRARY.length, 500);
+  assert.equal(lib.AMBIENCE_LIBRARY.length, 500);
+  assert.equal(new Set(lib.SOUND_LIBRARY.map(e => e.id)).size, 1000, 'All 1,000 IDs must be unique');
+  for (const c of lib.SOUND_CATEGORIES) {
+    assert.equal(lib.SOUND_LIBRARY.filter(e => e.category === c.key).length, 100, `Category ${c.key} must have 100 items`);
+  }
+
+  // Story-aware matching: Horror, Happy, Battle!
+  const horrorPair = lib.matchSoundPairForSegment({ index: 0, mood: 'tense', scene: { place: 'haunted', time: 'night', weather: 'storm' }, beats: [{ km: 'ខ្មោចអាបចេញមក!' }] }, 11);
+  assert.equal(horrorPair.music.category, 'horror');
+  assert.equal(horrorPair.ambience.category, 'scary_amb');
+
+  const happyPair = lib.matchSoundPairForSegment({ index: 1, mood: 'happy', scene: { place: 'khmer_wedding', time: 'day', weather: 'clear' }, beats: [{ km: 'សប្បាយណាស់ រាំវង់!' }] }, 12);
+  assert.equal(happyPair.music.category, 'happy');
+  assert.equal(happyPair.ambience.category, 'village_city');
+
+  const battlePair = lib.matchSoundPairForSegment({ index: 2, mood: 'epic', scene: { place: 'battlefield', time: 'dusk', weather: 'wind' }, beats: [{ km: 'កងទ័ពដំរីប្រយុទ្ធ!' }] }, 13);
+  assert.equal(battlePair.music.category, 'battle');
+  assert.equal(battlePair.ambience.category, 'battle_amb');
+
+  // Lock & per-scene override work cleanly
+  lib.setSceneSoundOverride(2, { musicId: 'mus_sad_005' });
+  assert.equal(lib.matchSoundPairForSegment({ index: 2, mood: 'epic', scene: { place: 'battlefield' }, beats: [] }, 13).music.id, 'mus_sad_005');
+  lib.setSoundLibraryPrefs({ lockedMusicId: '', lockedAmbienceId: '', sceneOverrides: {} });
+
+  // Synthesize seamless stereo 48kHz loops for music + ambience (finite, non-silent, bounded!)
+  for (const sample of [horrorPair.music, happyPair.music, battlePair.music, horrorPair.ambience, battlePair.ambience]) {
+    const loop = lib.synthesizeLibraryLoop(sample, 3);
+    assert.equal(loop.length, 3 * 48000);
+    let pk = 0;
+    for (let i = 0; i < loop.length; i += 16) {
+      assert.ok(Number.isFinite(loop.L[i]) && Number.isFinite(loop.R[i]));
+      pk = Math.max(pk, Math.abs(loop.L[i]), Math.abs(loop.R[i]));
+    }
+    assert.ok(pk > 0.05 && pk <= 0.9, `Unexpected peak ${pk} for ${sample.id}`);
+  }
+  assert.ok(lib.searchSoundLibrary({ query: 'រន្ធត់' }).length >= 100);
+  lib.clearSoundLibraryCache();
+
+  // Wired into cinema-audio.js and studio-plus-init.js
+  const caSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/cinema-audio.js'), 'utf8');
+  const spSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/studio-plus-init.js'), 'utf8');
+  assert.ok(caSrc.includes('matchSoundPairForSegment') && caSrc.includes('synthesizeLibraryLoop'));
+  assert.ok(spSrc.includes('initMusicAmbienceUi'));
+});
+
+test('Cinema horror SFX pack: 12 stereo echoing horror sounds (dog bark/howl, ghost laugh/cry, door, owl, whispers, chains, crow, sting)', async () => {
+  const hs = await import('../public/js/horror-sfx-cinema.js');
+  assert.equal(hs.HORROR_SFX_LIST.length, 12);
+  for (const item of hs.HORROR_SFX_LIST) {
+    const st = hs.synthHorrorStereo(item.key, 333);
+    assert.ok(st && st.length > 48000, `Expected >1s stereo audio for ${item.key}`);
+    let pk = 0, diff = 0;
+    for (let i = 0; i < st.length; i += 24) {
+      assert.ok(Number.isFinite(st.L[i]) && Number.isFinite(st.R[i]));
+      pk = Math.max(pk, Math.abs(st.L[i]), Math.abs(st.R[i]));
+      diff += Math.abs(st.L[i] - st.R[i]);
+    }
+    assert.ok(pk > 0.2 && pk <= 0.9, `Expected strong bounded peak for ${item.key}, got ${pk}`);
+    if (item.key !== 'heartbeat_deep') assert.ok(diff > 1, `Expected stereo echo depth for ${item.key}`);
+  }
+  const lib = await import('../public/js/music-ambience-library.js');
+  assert.ok(lib.searchSoundLibrary({ query: 'ឆ្កែព្រុស' }).length >= 10);
+  assert.ok(lib.searchSoundLibrary({ query: 'សើចឡងៗ' }).length >= 10);
+  const caSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/cinema-audio.js'), 'utf8');
+  assert.ok(caSrc.includes('HORROR_SFX_LIST') && caSrc.includes('synthHorrorStereo'));
+
+  // Ghost character voice processor: echoing ("ឡងៗ") + breathy/raspy ("ខ្សាវៗ") stereo tail!
+  assert.equal(hs.isGhostVoiceRole('ap'), true);
+  assert.equal(hs.isGhostVoiceRole('mummy_queen'), true);
+  assert.equal(hs.isGhostVoiceRole('boy', { name: { km: 'ខ្មោចកុមារ' } }), true);
+  assert.equal(hs.isGhostVoiceRole('boy', { name: { km: 'សុខា' } }), false);
+  const dryVoice = new Float32Array(48000);
+  for (let i = 0; i < dryVoice.length; i++) dryVoice[i] = Math.sin(2 * Math.PI * 240 * i / 48000) * 0.5;
+  const gw = hs.processGhostVoiceStereo(dryVoice, 'ap');
+  const gd = hs.processGhostVoiceStereo(dryVoice, 'mummy');
+  assert.ok(gw.length > dryVoice.length + 48000, 'Ghost voice must have >1s echoing tail');
+  assert.ok(gd.length > dryVoice.length + 48000);
+  let tailEnergy = 0, stereoDiff = 0;
+  for (let i = dryVoice.length + 4000; i < gw.length; i += 16) {
+    tailEnergy += Math.abs(gw.L[i]) + Math.abs(gw.R[i]);
+    stereoDiff += Math.abs(gw.L[i] - gw.R[i]);
+  }
+  assert.ok(tailEnergy > 10 && stereoDiff > 5, `Expected strong stereo echoing tail, got tail=${tailEnergy}, diff=${stereoDiff}`);
+  const auSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/audio.js'), 'utf8');
+  assert.ok(auSrc.includes('isGhostVoiceRole') && auSrc.includes('processGhostVoiceStereo'));
+});
+
+test('Web MP4 export fast pipeline: realtime latencyMode, MessageChannel yield, deeper HW queue & 24fps Turbo presets', () => {
+  const expSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/export.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(process.cwd(), 'public/index.html'), 'utf8');
+  const esSrc = fs.readFileSync(path.join(process.cwd(), 'lib/export-stream.js'), 'utf8');
+  assert.ok(expSrc.includes("'realtime'") && expSrc.includes('isHw ? 32 : 12'), 'Fast Web export must prefer realtime encode & deeper HW queue');
+  assert.ok(expSrc.includes('eco ? yieldTask(2) : tick()'), 'Non-eco export must use MessageChannel tick() to avoid background setTimeout clamp');
+  assert.ok(expSrc.includes("imageSmoothingQuality = 'low'"));
+  assert.ok(expSrc.includes('1080p24') && expSrc.includes('720p24') && htmlSrc.includes('value="1080p24"') && htmlSrc.includes('value="720p24"'));
+  assert.ok(expSrc.includes('encoder: isHw ? \'HW\' : \'SW\''));
+  // Cluster-safe SQLite WAL export stream state (survives WEB_CONCURRENCY=8 worker hops!)
+  assert.ok(esSrc.includes("KV_PREFIX = 'exp_stream:'") && esSrc.includes('dbGetKv(') && esSrc.includes('dbSetKv('));
+  assert.ok(esSrc.includes('renameWithRetry(') && esSrc.includes("open(rec.tmp, 'r+')"));
+  assert.ok(!esSrc.includes('const streams = new Map()'), 'Must not rely on per-worker in-memory Map for export streams');
+});

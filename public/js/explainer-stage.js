@@ -6,6 +6,7 @@
 //      top topic pill, thin yellow bottom progress bar.
 // Reuses 100% of existing 2D Animation characters, expressions, places, voices, and MP4 export!
 import { Stage, subtitleCards } from './stage.js';
+import { getSubtitleStylePrefs } from './subtitle-styles-ui.js';
 
 const { sin, cos, max, min, PI } = Math;
 const clamp = (v, a, b) => max(a, min(b, v));
@@ -456,7 +457,8 @@ export function installExplainerStage() {
     const A = pick(cards.a), B = cards.b.length ? pick(cards.b) : null;
     if (!A) return;
     const lh = main === 'km' ? px * 1.62 : px * 1.3, lh2 = px * 0.84;
-    let y = H * (tall ? 0.86 : 0.945) - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
+    const marginShift = ((Number(getSubtitleStylePrefs()?.safeMarginPct) || 0) / 100) * H;
+    let y = H * (tall ? 0.80 : 0.86) - marginShift - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
     c.save();
     c.textBaseline = 'alphabetic';
     c.globalAlpha = ease((t - A.t0) / 0.10);

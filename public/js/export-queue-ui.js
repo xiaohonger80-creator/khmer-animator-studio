@@ -93,8 +93,10 @@ export function initExportQueueUi(studioHooks) {
           <label class="kas-exp-field">
             <span>គុណភាព & ល្បឿន</span>
             <select id="eqQuality" class="kas-cg-input">
-              <option value="720p">720p HD (លឿន ~2x · ស្រាល)</option>
-              <option value="1080p">1080p Full HD (ច្បាស់បំផុត)</option>
+              <option value="720p24">720p Turbo 24fps (លឿនបំផុត ~3.5x)</option>
+              <option value="720p">720p HD 30fps (លឿន ~2.5x · ស្រាល)</option>
+              <option value="1080p24">1080p Turbo 24fps (លឿន +25%)</option>
+              <option value="1080p">1080p Full HD 30fps (ច្បាស់បំផុត)</option>
             </select>
           </label>
           <label class="hint" style="display:flex;gap:7px;align-items:center;padding-top:18px;cursor:pointer;">
@@ -174,14 +176,15 @@ export function initExportQueueUi(studioHooks) {
           if (stopReq) break;
           const rTag = ratio.replace(':', 'x');
           const base = `${row._label} ${rTag}`.replace(/[\\/:*?"<>|]+/g, ' ').trim();
-          const quality = $('eqQuality')?.value === '1080p' ? '1080p' : '720p';
+          const rawQ = $('eqQuality')?.value || '720p';
+          const quality = ['1080p', '1080p24', '720p', '720p24'].includes(rawQ) ? rawQ : '720p';
           const eco = Boolean($('eqEco')?.checked);
           row._st.textContent = `🎬 ${ratio} ${quality}${eco ? ' Eco' : ''} (0%)`;
           const res = await exportMp4({
             tl, audio, ratio, subs, quality, eco,
             streamSave: { name: base, headers: getExportHeaders() },
             cancelled: () => stopReq,
-            onProgress: k => { row._st.textContent = `🎬 ${ratio} ${quality} (${Math.round(k * 100)}%)`; },
+            onProgress: (k, meta) => { row._st.textContent = `🎬 ${ratio} ${quality} (${Math.round(k * 100)}%${meta?.fps ? ` · ${meta.fps}fps` : ''})`; },
           });
           if (!res || stopReq) break;
           if (!res.streamed) {

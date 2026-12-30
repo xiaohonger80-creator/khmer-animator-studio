@@ -18,6 +18,7 @@ import {
   drawSpeakerSpotlight, drawReactionBurst, drawSceneNumberPill, drawEngagementCta,
 } from './engagement-plus.js';
 import { drawColdOpenTeaser } from './scene-wardrobe.js';
+import { getSubtitleStylePrefs } from './subtitle-styles-ui.js';
 import {
   drawAnamorphicScope, drawViralKeywordPop, drawWatchMomentum, drawHookFlashFrame,
 } from './viral-boost-fx.js';
@@ -1034,9 +1035,12 @@ export function installCinemaStage() {
     if (!cinemaConfig.enabled || mode === 'off') return origSubs.call(this, b, t, mode, S);
     const tl = _activeDiag.tl;
     const isExplainer = Boolean(tl?.story?.explainer?.mode);
+    const subPrefs = getSubtitleStylePrefs();
+    let badgeAnchorTop = null;
     if (!isExplainer && cinemaConfig.bigSubs) {
       try {
         const c = this.c, { W, H } = this, u = S.u, tall = H > W * 1.2;
+        const marginShift = ((Number(subPrefs?.safeMarginPct) || 0) / 100) * H;
         const main = mode === 'en' ? 'en' : 'km';
         const px = (tall ? 46 : 42) * u;
         const width = W * (tall ? 0.90 : 0.84);
@@ -1054,14 +1058,10 @@ export function installCinemaStage() {
         const A = pick(cards.a), B = cards.b.length ? pick(cards.b) : null;
         if (A) {
           const lh = main === 'km' ? px * 1.54 : px * 1.26, lh2 = px * 0.8;
-          let y = H * (tall ? 0.85 : 0.935) - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
-          c.save();
-          // High-contrast backing pill for elders & mobile viewers
+          let y = H * (tall ? 0.79 : 0.855) - marginShift - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
           const topY = y - px * 1.05;
-          const totalH = A.lines.length * lh + (B ? B.lines.length * lh2 + 8 * u : 0) + 16 * u;
-          c.fillStyle = 'rgba(15, 10, 22, 0.52)';
-          rrect(c, W * 0.08, topY, W * 0.84, totalH, 16 * u);
-          c.fill();
+          badgeAnchorTop = topY;
+          c.save();
           c.textAlign = 'center'; c.textBaseline = 'alphabetic';
           c.globalAlpha = ease((t - A.t0) / 0.10);
           c.font = this.font(px, 700);
@@ -1087,6 +1087,7 @@ export function installCinemaStage() {
     } else if (!isExplainer && cinemaConfig.karaokeSubs) {
       try {
         const c = this.c, { W, H } = this, u = S.u, tall = H > W * 1.2;
+        const marginShift = ((Number(subPrefs?.safeMarginPct) || 0) / 100) * H;
         const main = mode === 'en' ? 'en' : 'km';
         const px = (tall ? 38 : 34) * u;
         const width = W * (tall ? 0.88 : 0.8);
@@ -1104,7 +1105,8 @@ export function installCinemaStage() {
         const A = pick(cards.a), B = cards.b.length ? pick(cards.b) : null;
         if (A) {
           const lh = main === 'km' ? px * 1.62 : px * 1.3, lh2 = px * 0.84;
-          let y = H * (tall ? 0.86 : 0.945) - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
+          let y = H * (tall ? 0.80 : 0.86) - marginShift - (B ? B.lines.length * lh2 + 4 * u : 0) - (A.lines.length - 1) * lh;
+          badgeAnchorTop = y - px * 1.02;
           const kp = karaokeProgressForCard(b, A, t);
           c.save();
           c.textBaseline = 'alphabetic';
@@ -1132,6 +1134,7 @@ export function installCinemaStage() {
     if (cinemaConfig.speakerBadges && b.who && b.who !== '-') {
       try {
         const c = this.c, { W, H } = this, u = S.u, tall = H > W * 1.2;
+        const marginShift = ((Number(subPrefs?.safeMarginPct) || 0) / 100) * H;
         const lang = tl?.lang || (mode === 'en' ? 'en' : 'km');
         const label = safeName(tl?.story?.cast?.[b.who], b.who, lang);
         const col = speakerColor(b.who);
@@ -1142,7 +1145,9 @@ export function installCinemaStage() {
         const tw = min(W * 0.52, measureCached(c, badgeFont, label) + 30 * u);
         const bh = px * 1.65;
         const bx = (W - tw) / 2;
-        const by = H * (tall ? 0.72 : 0.79) - (cinemaConfig.bigSubs && !isExplainer ? 26 * u : 0);
+        const by = badgeAnchorTop !== null
+          ? max(H * 0.08, badgeAnchorTop - bh - 12 * u)
+          : H * (tall ? 0.66 : 0.72) - marginShift - (cinemaConfig.bigSubs && !isExplainer ? 26 * u : 0);
         c.globalAlpha = ease((t - (b.t0 ?? b.v0 - 0.12)) / 0.10);
         c.fillStyle = 'rgba(18, 12, 26, 0.88)';
         c.strokeStyle = col; c.lineWidth = 2.2 * u;

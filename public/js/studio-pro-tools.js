@@ -28,24 +28,41 @@ export function setBeatTune(beatId, tune) {
   saveBeatTunes(all);
 }
 
-// Compute peak, RMS, clipping count & estimated integrated loudness (approx LUFS) on an AudioBuffer
+// Compute peak, RMS, clipping count & estimated integrated loudness (approx LUFS) on an AudioBuffer or VirtualAudioTrack
 export function analyzeAudioBufferQc(audioBuf, tl = null) {
   if (!audioBuf || !audioBuf.length) {
     return { ok: false, error: 'មិនទាន់មាន Audio — សូមចុចចាក់រឿងដើម្បី Generate សម្លេងជាមុនសិន!' };
   }
-  const ch0 = audioBuf.getChannelData(0);
-  const ch1 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : ch0;
-  let peak = 0, sumSq = 0, clips = 0;
-  const step = Math.max(1, Math.floor(ch0.length / 250000));
-  let count = 0;
-  for (let i = 0; i < ch0.length; i += step) {
-    const l = Math.abs(ch0[i]);
-    const r = Math.abs(ch1[i]);
-    const m = Math.max(l, r);
-    if (m > peak) peak = m;
-    if (m >= 0.99) clips++;
-    sumSq += (l * l + r * r) * 0.5;
-    count++;
+  let peak = 0, sumSq = 0, clips = 0, count = 0;
+  if (audioBuf.isVirtualAudio && typeof audioBuf.renderRange === 'function') {
+    const sr = audioBuf.sampleRate || 48000;
+    const winN = Math.min(sr, audioBuf.length);
+    const windows = Math.min(12, Math.max(1, Math.floor(audioBuf.length / winN)));
+    const wL = new Float32Array(winN), wR = new Float32Array(winN);
+    for (let w = 0; w < windows; w++) {
+      const s0 = Math.floor((w / Math.max(1, windows)) * Math.max(0, audioBuf.length - winN));
+      audioBuf.renderRange(s0, winN, wL, wR);
+      for (let i = 0; i < winN; i += 4) {
+        const l = Math.abs(wL[i]), r = Math.abs(wR[i]), m = Math.max(l, r);
+        if (m > peak) peak = m;
+        if (m >= 0.99) clips++;
+        sumSq += (l * l + r * r) * 0.5;
+        count++;
+      }
+    }
+  } else {
+    const ch0 = audioBuf.getChannelData(0);
+    const ch1 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : ch0;
+    const step = Math.max(1, Math.floor(ch0.length / 250000));
+    for (let i = 0; i < ch0.length; i += step) {
+      const l = Math.abs(ch0[i]);
+      const r = Math.abs(ch1[i]);
+      const m = Math.max(l, r);
+      if (m > peak) peak = m;
+      if (m >= 0.99) clips++;
+      sumSq += (l * l + r * r) * 0.5;
+      count++;
+    }
   }
   const rms = Math.sqrt(sumSq / Math.max(1, count));
   const peakDb = peak > 0 ? 20 * Math.log10(peak) : -99;
@@ -71,13 +88,17 @@ export function analyzeAudioBufferQc(audioBuf, tl = null) {
   };
 }
 
-// Softly normalize a stereo AudioBuffer toward target LUFS (-14 LUFS for YouTube/TikTok/Reels) with peak limiting
+// Softly normalize a stereo AudioBuffer or VirtualAudioTrack toward target LUFS (-14 LUFS for YouTube/TikTok/Reels) with peak limiting
 export function normalizeAudioBufferLufs(audioBuf, targetLufs = -14) {
   if (!audioBuf || !audioBuf.length) return { ok: false, gainDb: 0 };
   const qc = analyzeAudioBufferQc(audioBuf);
   if (!qc.ok || qc.approxLufs <= -65) return { ok: false, gainDb: 0 };
   const diffDb = Math.max(-12, Math.min(12, targetLufs - qc.approxLufs));
   const gain = Math.pow(10, diffDb / 20);
+  if (audioBuf.isVirtualAudio) {
+    audioBuf.gainScale = Math.max(0.2, Math.min(4, (Number(audioBuf.gainScale) || 1) * gain));
+    return { ok: true, gainDb: Number(diffDb.toFixed(1)) };
+  }
   const ceil = 0.94;
   for (let ch = 0; ch < audioBuf.numberOfChannels; ch++) {
     const data = audioBuf.getChannelData(ch);

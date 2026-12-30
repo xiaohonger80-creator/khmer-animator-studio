@@ -90,7 +90,8 @@ function buttons() {
   }
   for (const x of document.querySelectorAll('#scenes select,#scenes textarea,#scenes button,#eps button')) x.disabled = !!busy;
   const bp = $('bigPlay');
-  bp.hidden = !!busy || !!playing || !story;
+  // Hide the center red play button once voices are ready so the stage stays completely unobstructed
+  bp.hidden = !!busy || !!playing || !story || ready;
   bp.classList.toggle('is-locked-voice', Boolean(story && !ready));
   bp.title = ready ? 'ចាក់រឿង' : (failedVoices ? `បញ្ចូលសម្លេងឲ្យចប់សិន (ខ្វះ ${kmNum(failedVoices)} ប្រយោគ)` : 'បញ្ចូលសម្លេងឲ្យចប់សិន');
   bp.setAttribute('aria-label', bp.title);
@@ -166,10 +167,49 @@ async function play(from = pos) {
   if ((!audio || dirty || failedVoices > 0) && !(await produce())) return;
   if (failedVoices > 0 || !audio) return;
   pause(); ctx ||= new AudioContext(); await ctx.resume(); if (from >= tl.dur - .1) from = 0;
-  const src = ctx.createBufferSource(); src.buffer = audio; src.connect(ctx.destination); src.start(0, from); playing = { src, t0: ctx.currentTime - from }; pos = from; buttons(); $('play').innerHTML = ICON.pause;
-  const run = playing; const frame = () => { if (playing !== run) return; pos = ctx.currentTime - run.t0; if (pos >= tl.dur) { pause(); pos = 0; paint(); return; } paint(); requestAnimationFrame(frame); }; frame();
+  pos = from; buttons(); $('play').innerHTML = ICON.pause;
+  let run;
+  if (audio.isVirtualAudio && typeof audio.createAudioBuffer === 'function') {
+    const sr = audio.sampleRate || 48000;
+    const chunkFrames = sr * 4;
+    const sources = new Set();
+    run = { mode: 'stream', t0: ctx.currentTime - from, nextSample: Math.max(0, Math.floor(from * sr)), sources, stopped: false, timer: null };
+    const pump = () => {
+      if (playing !== run || run.stopped) return;
+      const nowElapsed = ctx.currentTime - run.t0;
+      const aheadSec = 6;
+      while (run.nextSample < audio.length && run.nextSample / sr < nowElapsed + aheadSec) {
+        const frames = Math.min(chunkFrames, audio.length - run.nextSample);
+        const buf = audio.createAudioBuffer(run.nextSample, frames, ctx);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        const when = Math.max(ctx.currentTime, run.t0 + run.nextSample / sr);
+        sources.add(src);
+        src.onended = () => sources.delete(src);
+        src.start(when);
+        run.nextSample += frames;
+      }
+      if (run.nextSample < audio.length) run.timer = setTimeout(pump, 350);
+    };
+    playing = run;
+    pump();
+  } else {
+    const src = ctx.createBufferSource(); src.buffer = audio; src.connect(ctx.destination); src.start(0, from);
+    run = { src, t0: ctx.currentTime - from };
+    playing = run;
+  }
+  const frame = () => { if (playing !== run) return; pos = ctx.currentTime - run.t0; if (pos >= tl.dur) { pause(); pos = 0; paint(); return; } paint(); requestAnimationFrame(frame); }; frame();
 }
-function pause() { if (playing) { const p = playing; playing = null; try { p.src.stop(); } catch { /* already ended */ } } $('play').innerHTML = ICON.play; buttons(); }
+function pause() {
+  if (playing) {
+    const p = playing; playing = null; p.stopped = true;
+    if (p.timer) clearTimeout(p.timer);
+    if (p.sources) { for (const s of p.sources) { try { s.stop(); } catch { /* already ended */ } } p.sources.clear(); }
+    if (p.src) { try { p.src.stop(); } catch { /* already ended */ } }
+  }
+  $('play').innerHTML = ICON.play; buttons();
+}
 const toggle = () => playing ? (pause(), paint()) : play();
 $('play').onclick = $('bigPlay').onclick = toggle; $('stage').onclick = () => { if (playing) toggle(); };
 $('seek').oninput = e => { if (!isPlaybackReady()) return; const t = e.target.value * tl.dur; if (playing) play(t); else { pos = t; paint(); } };
@@ -414,7 +454,7 @@ function releaseDoneVideo() {
 async function runExport(name) {
   if ((!audio || dirty) && !(await produce())) return; pause();
   if (failedVoices) return; // the notice already offers a retry; never export a film with missing voices
-  const quality = set.exportQuality === '720p' ? '720p' : '1080p';
+  const quality = ['1080p', '1080p24', '720p', '720p24'].includes(set.exportQuality) ? set.exportQuality : '1080p';
   const job = startBusy(`កំពុង Export វីដេអូ (${quality})`), started = performance.now();
   let res = null, doneMeta = null, errObj = null;
   try {
@@ -422,9 +462,10 @@ async function runExport(name) {
       tl, audio, ratio: set.ratio, subs: set.subs, quality, eco: Boolean(set.exportEco),
       streamSave: { name, headers: exportHeaders() },
       cancelled: () => job.stop,
-      onProgress: k => {
-        const left = k > .03 ? (performance.now() - started) / k * (1 - k) / 1000 : 0;
-        step(`កំពុង Export ${quality} · ${kmNum(Math.round(k * 100))}%${left ? ` · នៅសល់ ${fmt(left)}` : ''}`, k);
+      onProgress: (k, meta) => {
+        const left = meta?.etaSec || (k > .03 ? (performance.now() - started) / k * (1 - k) / 1000 : 0);
+        const speed = meta?.fps ? ` · ${meta.fps} fps (${meta.encoder})` : '';
+        step(`កំពុង Export ${quality} · ${kmNum(Math.round(k * 100))}%${speed}${left ? ` · នៅសល់ ${fmt(left)}` : ''}`, k);
       },
     });
     if (!res) return;

@@ -119,7 +119,7 @@ export async function runBatchExport({ onStatus, cancelled }) {
     stepNo++;
 
     const rawQuality = $('exportQuality')?.value || st.set?.exportQuality || '1080p';
-    const quality = rawQuality === '720p' ? '720p' : '1080p';
+    const quality = ['1080p', '1080p24', '720p', '720p24'].includes(rawQuality) ? rawQuality : '1080p';
     const eco = Boolean($('exportEco')?.checked || st.set?.exportEco);
 
     if (kind === 'mp4_16x9') {

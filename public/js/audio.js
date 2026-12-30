@@ -2,6 +2,8 @@
 import { rng } from './story.js';
 import { INDOOR } from './places.js';
 import { detectBeatEmotion, applyVoiceEmotionDsp, emotionDuckFactor, injectEmotionAudio, funnySettings } from './funny-emotion-audio.js';
+import { injectCinemaAudio } from './cinema-audio.js';
+import { isGhostVoiceRole, processGhostVoiceStereo } from './horror-sfx-cinema.js';
 import { getStoryVoicePrefs, geminiVoiceSpecFor, getActiveTtsProvider } from './gemini-tts-studio.js';
 
 export const RATE = 48000;
@@ -1191,12 +1193,12 @@ const MOOD = {
   sad: { bpm: 64, scale: [0, 3, 5, 7, 10], ch: [0, 8, 3, 10], lead: 'flute', dens: .34, drum: 0, root: 57, minor: 1 },
   epic: { bpm: 100, scale: [0, 2, 4, 7, 9], ch: [0, 9, 5, 7], lead: 'flute', dens: .55, drum: 3, root: 62, arp: 1 },
 };
-function score(seg, seed, put) {
+function score(seg, seed, put, win0 = -Infinity, win1 = Infinity) {
   const M = MOOD[seg.mood], beat = 60 / M.bpm, r = rng(seed), bar = beat * 4;
   const deg = k => M.root + 12 * floor(k / 5) + M.scale[((k % 5) + 5) % 5];
   const motif = []; let k = 5; for (let i = 0; i < 16; i++) { if (i % 4 === 0 || r() < M.dens) { k = max(2, min(10, k + floor(r() * 5) - 2)); motif.push([i, k]); } }
-  let n = 0;
-  for (let t = seg.t0; t < seg.t1; t += bar, n++) {
+  const firstN = win0 > seg.t0 ? max(0, floor((win0 - bar - 2.0 - seg.t0) / bar)) : 0;
+  for (let n = firstN, t = seg.t0 + firstN * bar; t < seg.t1 && t <= win1 + 0.05; t += bar, n++) {
     const ch = M.ch[n % 4], lift = n % 8 > 5 ? 1 : 0, third = M.minor ? (ch === 0 ? 3 : 4) : (ch === 9 ? 3 : 4), lo = M.root + ch - (ch > 6 ? 12 : 0);
     const P = (b, at, g, pan = 0) => { if (at < seg.t1 - .05) put(b, at, g, pan, seg); };
     for (const x of [0, third, 7]) P(I.pad(lo + x, bar), t, .34, x / 14 - .25);
@@ -1215,80 +1217,303 @@ function score(seg, seed, put) {
 
 const yieldNow = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 
-// Produces one 48kHz stereo AudioBuffer used for both playback and MP4 export.
-export async function mixAudio(tl, clips, { music = .8, sfx = .8, song = null }, onProgress = () => {}) {
-  const n = Math.ceil(tl.dur * RATE), V = [new Float32Array(n), new Float32Array(n)], M = [new Float32Array(n), new Float32Array(n)], F = [new Float32Array(n), new Float32Array(n)];
-  const add = (bus, b, at, g, pan = 0, seg) => {
-    const s = floor(at * RATE), gl = g * min(1, 1 - pan), gr = g * min(1, 1 + pan), L = bus[0], R = bus[1], e = min(b.length, n - s), start = seg ? seg.t0 * RATE : 0, end = seg ? seg.t1 * RATE : 0, fi = RATE * .95, fo = RATE * 1.1;
-    for (let i = max(0, -s); i < e; i++) {
-      let k = b[i];
-      if (seg) {
-        const pos = s + i;
-        const qOut = (end - pos) / fo;
-        if (qOut <= 0) break;
-        if (qOut < 1) k *= qOut;
-        const qIn = (pos - start) / fi;
-        if (qIn >= 0 && qIn < 1) k *= qIn;
+// Videos longer than 12 min stream stereo audio in 4s windows (zero multi-GB AudioBuffer crashes!).
+export const MAX_SINGLE_AUDIO_BUFFER_SAMPLES = RATE * 60 * 12;
+
+function createMixEngine(tl, clips, { music = .8, sfx = .8, song = null } = {}) {
+  const totalSamples = max(1, Math.ceil(max(0.05, Number(tl?.dur) || 0) * RATE));
+  const preRoll = floor(RATE * 0.35); // Covers 0.23s stereo music delay + warms up duck/limiter envelopes
+  const delaySamples = floor(RATE * 0.23);
+  const runs = [];
+  for (const s of tl.segs || []) {
+    const p = runs.at(-1);
+    if (p && s.scene?.cut && s.cut !== 'iris' && p.mood === s.mood) p.t1 = s.t1;
+    else runs.push({ t0: s.t0, t1: s.t1, mood: s.mood });
+  }
+  const beatDucks = (tl.beats || []).map(b => {
+    const sg = tl.segs?.[b.seg];
+    return {
+      s0: floor(b.v0 * RATE),
+      s1: floor(b.v1 * RATE),
+      t0: b.v0,
+      t1: b.v1,
+      duck: emotionDuckFactor(detectBeatEmotion(b, sg?.scene)),
+    };
+  });
+  const songL = song ? song.getChannelData(0) : null;
+  const songR = song ? (song.numberOfChannels > 1 ? song.getChannelData(1) : songL) : null;
+  const at = 1 - exp(-1 / (RATE * .012));
+  const rel = 1 - exp(-1 / (RATE * .5));
+  const duckAt = 1 - exp(-1 / (RATE * .08));
+  const lr = 1 - exp(-1 / (RATE * .18));
+
+  // Reusable scratch buses (max ~9 MB even for a 10-hour video!)
+  let cap = 0;
+  let V0, V1, M0, M1, F0, F1;
+  const ensureCap = len => {
+    if (len <= cap) return;
+    cap = len;
+    V0 = new Float32Array(cap); V1 = new Float32Array(cap);
+    M0 = new Float32Array(cap); M1 = new Float32Array(cap);
+    F0 = new Float32Array(cap); F1 = new Float32Array(cap);
+  };
+
+  const renderCore = (outStart, outLen, outL, outR) => {
+    const win0 = max(0, outStart - preRoll);
+    const winEnd = min(totalSamples, outStart + outLen);
+    const winLen = winEnd - win0;
+    const win0Sec = win0 / RATE;
+    const winEndSec = winEnd / RATE;
+    ensureCap(winLen);
+    V0.fill(0, 0, winLen); V1.fill(0, 0, winLen);
+    M0.fill(0, 0, winLen); M1.fill(0, 0, winLen);
+    F0.fill(0, 0, winLen); F1.fill(0, 0, winLen);
+
+    const add = (B0, B1, b, atSec, g, pan = 0, seg) => {
+      if (!b || !b.length) return;
+      const sLocal = floor(atSec * RATE) - win0;
+      const i0 = max(0, -sLocal);
+      const e = min(b.length, winLen - sLocal);
+      if (e <= i0) return;
+      const gl = g * min(1, 1 - pan), gr = g * min(1, 1 + pan);
+      const start = seg ? seg.t0 * RATE : 0, end = seg ? seg.t1 * RATE : 0, fi = RATE * .95, fo = RATE * 1.1;
+      for (let i = i0; i < e; i++) {
+        let k = b[i];
+        if (seg) {
+          const pos = win0 + sLocal + i;
+          const qOut = (end - pos) / fo;
+          if (qOut <= 0) break;
+          if (qOut < 1) k *= qOut;
+          const qIn = (pos - start) / fi;
+          if (qIn >= 0 && qIn < 1) k *= qIn;
+        }
+        B0[sLocal + i] += k * gl;
+        B1[sLocal + i] += k * gr;
       }
-      L[s + i] += k * gl; R[s + i] += k * gr;
+    };
+    const loop = (b, t0, t1, g, pan = 0) => {
+      if (!b || !b.length) return;
+      const g0 = floor(t0 * RATE), g1 = min(totalSamples, floor(t1 * RATE));
+      const s0 = max(win0, g0), s1 = min(winEnd, g1);
+      if (s1 <= s0) return;
+      const f = RATE * .5;
+      for (let gIdx = s0; gIdx < s1; gIdx++) {
+        const k = b[(gIdx - g0) % b.length] * g * min(1, (gIdx - g0) / f, (g1 - gIdx) / f);
+        const idx = gIdx - win0;
+        F0[idx] += k * (1 - pan);
+        F1[idx] += k * (1 + pan);
+      }
+    };
+
+    // Voices (natural stereo placement + echoing whispery cinema ghost voice + cave air)
+    for (const b of tl.beats || []) {
+      const clip = clips.get(b.id); if (!clip) continue;
+      const castMember = tl.story?.cast?.[b.who];
+      const look = castMember?.look;
+      const isGhost = b.who !== 'n' && isGhostVoiceRole(look, castMember);
+      const endEst = b.v0 + clip.pcm.length / RATE + (isGhost ? 1.85 : 0.4);
+      if (endEst < win0Sec || b.v0 > winEndSec) continue;
+      if (isGhost) {
+        const gSt = processGhostVoiceStereo(clip.pcm, look);
+        if (gSt) {
+          const sLocal = floor(b.v0 * RATE) - win0;
+          const i0 = max(0, -sLocal);
+          const e = min(gSt.length, winLen - sLocal);
+          for (let i = i0; i < e; i++) {
+            V0[sLocal + i] += gSt.L[i] * 1.05;
+            V1[sLocal + i] += gSt.R[i] * 1.05;
+          }
+          continue;
+        }
+      }
+      const pan = b.who === 'h' ? -0.06 : b.who === 'f' ? 0.06 : 0;
+      add(V0, V1, clip.pcm, b.v0, 1, pan);
+      if (tl.segs?.[b.seg]?.scene?.place === 'cave') {
+        add(V0, V1, clip.pcm, b.v0 + .16, .24, -.48);
+        add(V0, V1, clip.pcm, b.v0 + .34, .15, .48);
+        add(V0, V1, clip.pcm, b.v0 + .55, .09, -.35);
+      }
+    }
+
+    // Music
+    if (songL && songL.length) {
+      const fadeEnd = RATE * 2.5;
+      for (let i = 0; i < winLen; i++) {
+        const gIdx = win0 + i;
+        const k = .3 * min(1, gIdx / RATE, (totalSamples - gIdx) / fadeEnd);
+        M0[i] = songL[gIdx % songL.length] * k;
+        M1[i] = songR[gIdx % songR.length] * k;
+      }
+    } else {
+      const baseSeed = tl.story?.seed || 1;
+      for (const s of runs) {
+        if (s.t1 < win0Sec - 2 || s.t0 > winEndSec + 0.1) continue;
+        score(s, baseSeed * 101 + s.mood.length * 7 + s.mood.charCodeAt(0), (b, atSec, g, pan, seg) => add(M0, M1, b, atSec, g * .42, pan, seg), win0Sec, winEndSec);
+      }
+      for (let i = delaySamples; i < winLen; i++) {
+        M0[i] += M1[i - delaySamples] * .2;
+        M1[i] += M0[i - delaySamples] * .2;
+      }
+    }
+
+    // Ambience & timeline effects
+    for (const s of tl.segs || []) {
+      if (!s.scene) continue;
+      if (s.t1 < win0Sec - 4 || s.t0 > winEndSec + 1) continue;
+      const { place, time, weather } = s.scene, r = rng(s.scene.beats.length * 97 + floor(s.t0)), out = !INDOOR.has(place), a = s.scene.cut && s.cut !== 'iris' ? s.t0 - .25 : s.t0, z = s.out && s.out !== 'iris' ? s.t1 + .25 : s.t1;
+      if (weather === 'rain' || weather === 'storm') loop(memo('rain', () => filtered(3, .42, () => .16)), a, z, out ? 1 : .42);
+      if (weather === 'wind' || weather === 'storm' || place === 'mountain') loop(memo('wind', () => filtered(6, t => .018 + .014 * sin(t * TAU / 6), t => .9 + .45 * sin(t * TAU / 3))), a, z, weather === 'storm' ? 1 : .55);
+      if (place === 'river') loop(memo('river', () => filtered(4, .1, t => .3 + .09 * sin(t * TAU * 1.5))), a, z, .6);
+      if (weather === 'storm') for (let t = s.t0; t < s.t1 - 1; t += 5.3) if (t + 3 >= win0Sec && t <= winEndSec) add(F0, F1, fx('thunder'), t + .12, .8);
+      const calm = weather !== 'rain' && weather !== 'storm' && place !== 'planet' && place !== 'cave' && place !== 'lab';
+      if (calm && time === 'night') for (let t = s.t0 + .3; t < s.t1 - .6; t += .62 + r() * .3) { const p = r() * 1.4 - .7; if (t + .6 >= win0Sec && t <= winEndSec) add(F0, F1, fx('cricket'), t, out ? .5 : .2, p); }
+      if (calm && time !== 'night' && out) for (let t = s.t0 + r() * 2; t < s.t1 - .7; t += 1.6 + r() * 3) { const p = r() * 1.6 - .8; if (t + .6 >= win0Sec && t <= winEndSec) add(F0, F1, fx('bird'), t, .55, p); }
+      if (place === 'cave') for (let t = s.t0 + 1; t < s.t1; t += 1.5 + r() * 2) { const p = r() * 1.6 - .8; if (t + .3 >= win0Sec && t <= winEndSec) add(F0, F1, fx('drip'), t, .3, p); }
+      if (s.t0 > 1 && (!s.scene.cut || s.cut === 'iris' || s.cut === 'wipe') && s.t0 + .5 >= win0Sec && s.t0 - .5 <= winEndSec) add(F0, F1, fx('whoosh'), s.t0 - .4, .3);
+    }
+    for (const e of tl.sounds || []) {
+      if (e.t + 3.0 < win0Sec || e.t > winEndSec) continue;
+      add(F0, F1, fx(e.k), e.t, e.g, e.pan || 0);
+    }
+
+    // Smooth broadcast ducking + soft peak limiter
+    let bd = 0;
+    while (bd < beatDucks.length && beatDucks[bd].s1 < win0) bd++;
+    let env = 0, duck = 1, lim = 1;
+    const copyFrom = outStart - win0;
+    const copyLen = min(outLen, winLen - copyFrom);
+    for (let i = 0; i < winLen; i++) {
+      const gIdx = win0 + i;
+      while (bd < beatDucks.length && beatDucks[bd].s1 < gIdx) bd++;
+      const activeDuck = bd < beatDucks.length && gIdx >= beatDucks[bd].s0 ? beatDucks[bd].duck : .32;
+      const v = max(abs(V0[i]), abs(V1[i]));
+      env += (v - env) * (v > env ? at : rel * .7);
+      const target = env > .01 ? activeDuck : 1;
+      duck += (target - duck) * (target < duck ? duckAt : rel);
+      const l = V0[i] * 1.15 + M0[i] * music * duck * 1.2 + F0[i] * sfx * .68;
+      const q = V1[i] * 1.15 + M1[i] * music * duck * 1.2 + F1[i] * sfx * .68;
+      const pk = max(abs(l), abs(q));
+      const want = pk > .86 ? .86 / pk : 1;
+      lim = want < lim ? want : lim + (1 - lim) * lr * .2;
+      if (i >= copyFrom && i < copyFrom + copyLen) {
+        const oi = i - copyFrom;
+        outL[oi] = l * lim;
+        outR[oi] = q * lim;
+      }
+    }
+    if (copyLen < outLen) {
+      outL.fill(0, copyLen, outLen);
+      outR.fill(0, copyLen, outLen);
     }
   };
-  const loop = (b, t0, t1, g, pan = 0) => { const s0 = floor(t0 * RATE), s1 = min(n, floor(t1 * RATE)), f = RATE * .5; for (let i = s0; i < s1; i++) { const k = b[(i - s0) % b.length] * g * min(1, (i - s0) / f, (s1 - i) / f); F[0][i] += k * (1 - pan); F[1][i] += k * (1 + pan); } };
 
-  // voices (natural stereo placement + gentle realistic room air for caves/ghosts)
-  for (const b of tl.beats) {
-    const clip = clips.get(b.id); if (!clip) continue;
-    const pcm = clip.pcm;
-    const look = tl.story.cast[b.who]?.look;
-    const pan = b.who === 'h' ? -0.06 : b.who === 'f' ? 0.06 : 0;
-    add(V, pcm, b.v0, 1, pan);
-    if (look === 'ghost' || tl.segs[b.seg]?.scene?.place === 'cave') {
-      add(V, pcm, b.v0 + .16, .20, -.45);
-      add(V, pcm, b.v0 + .31, .11, .45);
-    }
+  return { totalSamples, renderCore, music };
+}
+
+export function createVirtualAudioTrack(tl, clips, opts = {}) {
+  const engine = createMixEngine(tl, clips, opts);
+  const BLOCK = RATE * 4; // 4s cached window = ~1.5 MB stereo
+  let cachedStart = -1;
+  let cachedLen = 0;
+  const cacheL = new Float32Array(BLOCK);
+  const cacheR = new Float32Array(BLOCK);
+
+  const ensureBlock = blockStart => {
+    if (blockStart === cachedStart) return;
+    cachedStart = blockStart;
+    cachedLen = min(BLOCK, max(0, engine.totalSamples - blockStart));
+    if (cachedLen <= 0) return;
+    engine.renderCore(blockStart, cachedLen, cacheL, cacheR);
+    const winBuf = {
+      sampleRate: RATE,
+      numberOfChannels: 2,
+      length: cachedLen,
+      duration: cachedLen / RATE,
+      getChannelData: ch => (ch === 0 ? cacheL.subarray(0, cachedLen) : cacheR.subarray(0, cachedLen)),
+    };
+    try { injectEmotionAudio(winBuf, tl, { isWindow: true, offsetSamples: blockStart }); } catch { /* non-fatal */ }
+    try { injectCinemaAudio(winBuf, tl, undefined, { isWindow: true, offsetSamples: blockStart, skipLoudnessNorm: true, music: engine.music }); } catch { /* non-fatal */ }
+  };
+
+  const track = {
+    isVirtualAudio: true,
+    sampleRate: RATE,
+    numberOfChannels: 2,
+    length: engine.totalSamples,
+    duration: engine.totalSamples / RATE,
+    gainScale: 1,
+    renderRange(startSample, frameCount, outL, outR) {
+      const s0 = max(0, floor(Number(startSample) || 0));
+      const n = max(0, floor(Number(frameCount) || 0));
+      const gain = Number(track.gainScale) || 1;
+      let written = 0;
+      while (written < n) {
+        const gPos = s0 + written;
+        if (gPos >= engine.totalSamples) {
+          outL.fill(0, written, n);
+          outR.fill(0, written, n);
+          break;
+        }
+        const bStart = floor(gPos / BLOCK) * BLOCK;
+        ensureBlock(bStart);
+        const off = gPos - bStart;
+        const take = min(n - written, cachedLen - off);
+        if (take <= 0) break;
+        if (gain === 1) {
+          outL.set(cacheL.subarray(off, off + take), written);
+          outR.set(cacheR.subarray(off, off + take), written);
+        } else {
+          for (let i = 0; i < take; i++) {
+            const vl = cacheL[off + i] * gain;
+            const vr = cacheR[off + i] * gain;
+            outL[written + i] = vl > 0.94 ? 0.94 : vl < -0.94 ? -0.94 : vl;
+            outR[written + i] = vr > 0.94 ? 0.94 : vr < -0.94 ? -0.94 : vr;
+          }
+        }
+        written += take;
+      }
+    },
+    createAudioBuffer(startSample, frameCount, audioCtx = null) {
+      const n = max(1, min(floor(Number(frameCount) || 0), max(1, engine.totalSamples - floor(Number(startSample) || 0))));
+      const buf = audioCtx?.createBuffer
+        ? audioCtx.createBuffer(2, n, RATE)
+        : new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: RATE });
+      track.renderRange(startSample, n, buf.getChannelData(0), buf.getChannelData(1));
+      return buf;
+    },
+  };
+  return track;
+}
+
+// Produces a 48kHz stereo AudioBuffer for short videos (<= 12 min), or a zero-OOM streaming
+// VirtualAudioTrack for long videos (12 min .. 10+ hours) / low-RAM devices.
+export async function mixAudio(tl, clips, { music = .8, sfx = .8, song = null }, onProgress = () => {}) {
+  const n = max(1, Math.ceil(max(0.05, Number(tl?.dur) || 0) * RATE));
+  if (n > MAX_SINGLE_AUDIO_BUFFER_SAMPLES || typeof AudioBuffer === 'undefined') {
+    const virtual = createVirtualAudioTrack(tl, clips, { music, sfx, song });
+    onProgress(1);
+    return virtual;
   }
-  onProgress(.2); await yieldNow();
-
-  // music
-  if (song) { const a = song.getChannelData(0), b = song.numberOfChannels > 1 ? song.getChannelData(1) : a; for (let i = 0; i < n; i++) { const k = .3 * min(1, i / RATE, (n - i) / (RATE * 2.5)); M[0][i] = a[i % a.length] * k; M[1][i] = b[i % b.length] * k; } }
-  else {
-    const runs = []; for (const s of tl.segs) { const p = runs.at(-1); if (p && s.scene?.cut && s.cut !== 'iris' && p.mood === s.mood) p.t1 = s.t1; else runs.push({ t0: s.t0, t1: s.t1, mood: s.mood }); }
-    for (const [i, s] of runs.entries()) { score(s, tl.story.seed * 101 + s.mood.length * 7 + s.mood.charCodeAt(0), (b, at, g, pan, seg) => add(M, b, at, g * .42, pan, seg)); if (i % 3 === 0) { onProgress(.2 + .45 * i / runs.length); await yieldNow(); } }
-    const d = floor(RATE * .23); for (let i = d; i < n; i++) { M[0][i] += M[1][i - d] * .2; M[1][i] += M[0][i - d] * .2; }
+  let out;
+  try {
+    out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: RATE });
+  } catch (allocErr) {
+    console.warn('[audio] AudioBuffer allocation failed, switching to streaming VirtualAudioTrack:', allocErr?.message || allocErr);
+    const virtual = createVirtualAudioTrack(tl, clips, { music, sfx, song });
+    onProgress(1);
+    return virtual;
   }
-  onProgress(.7); await yieldNow();
-
-  // ambience and effects
-  for (const s of tl.segs) {
-    if (!s.scene) continue; const { place, time, weather } = s.scene, r = rng(s.scene.beats.length * 97 + floor(s.t0)), out = !INDOOR.has(place), a = s.scene.cut && s.cut !== 'iris' ? s.t0 - .25 : s.t0, z = s.out && s.out !== 'iris' ? s.t1 + .25 : s.t1;
-    if (weather === 'rain' || weather === 'storm') loop(memo('rain', () => filtered(3, .42, () => .16)), a, z, out ? 1 : .42);
-    if (weather === 'wind' || weather === 'storm' || place === 'mountain') loop(memo('wind', () => filtered(6, t => .018 + .014 * sin(t * TAU / 6), t => .9 + .45 * sin(t * TAU / 3))), a, z, weather === 'storm' ? 1 : .55);
-    if (place === 'river') loop(memo('river', () => filtered(4, .1, t => .3 + .09 * sin(t * TAU * 1.5))), a, z, .6);
-    if (weather === 'storm') for (let t = s.t0; t < s.t1 - 1; t += 5.3) add(F, fx('thunder'), t + .12, .8);
-    const calm = weather !== 'rain' && weather !== 'storm' && place !== 'planet' && place !== 'cave' && place !== 'lab';
-    if (calm && time === 'night') for (let t = s.t0 + .3; t < s.t1 - .6; t += .62 + r() * .3) add(F, fx('cricket'), t, out ? .5 : .2, r() * 1.4 - .7);
-    if (calm && time !== 'night' && out) for (let t = s.t0 + r() * 2; t < s.t1 - .7; t += 1.6 + r() * 3) add(F, fx('bird'), t, .55, r() * 1.6 - .8);
-    if (place === 'cave') for (let t = s.t0 + 1; t < s.t1; t += 1.5 + r() * 2) add(F, fx('drip'), t, .3, r() * 1.6 - .8);
-    if (s.t0 > 1 && (!s.scene.cut || s.cut === 'iris' || s.cut === 'wipe')) add(F, fx('whoosh'), s.t0 - .4, .3);
-  }
-  for (const e of tl.sounds) add(F, fx(e.k), e.t, e.g, e.pan || 0);
-  onProgress(.85); await yieldNow();
-
-  // Smooth broadcast ducking under human speech so voice warmth & breaths are crystal clear
-  const beatDucks = (tl.beats || []).map(b => {
-    const sg = tl.segs[b.seg];
-    return { s0: floor(b.v0 * RATE), s1: floor(b.v1 * RATE), duck: emotionDuckFactor(detectBeatEmotion(b, sg?.scene)) };
-  });
-  let bd = 0;
-  const out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: RATE }), O = [out.getChannelData(0), out.getChannelData(1)];
-  let env = 0, duck = 1, lim = 1; const at = 1 - exp(-1 / (RATE * .012)), rel = 1 - exp(-1 / (RATE * .5)), lr = 1 - exp(-1 / (RATE * .18));
-  for (let i = 0; i < n; i++) {
-    while (bd < beatDucks.length && beatDucks[bd].s1 < i) bd++;
-    const activeDuck = bd < beatDucks.length && i >= beatDucks[bd].s0 ? beatDucks[bd].duck : .32;
-    const v = max(abs(V[0][i]), abs(V[1][i])); env += (v - env) * (v > env ? at : rel * .7); const target = env > .01 ? activeDuck : 1; duck += (target - duck) * (target < duck ? 1 - exp(-1 / (RATE * .08)) : rel);
-    const l = V[0][i] * 1.15 + M[0][i] * music * duck * 1.2 + F[0][i] * sfx * .68, q = V[1][i] * 1.15 + M[1][i] * music * duck * 1.2 + F[1][i] * sfx * .68, pk = max(abs(l), abs(q));
-    const want = pk > .86 ? .86 / pk : 1; lim = want < lim ? want : lim + (1 - lim) * lr * .2; O[0][i] = l * lim; O[1][i] = q * lim;
-    if (i % 4000000 === 0 && i) await yieldNow();
+  const engine = createMixEngine(tl, clips, { music, sfx, song });
+  const O0 = out.getChannelData(0), O1 = out.getChannelData(1);
+  const BLOCK = RATE * 8;
+  const bL = new Float32Array(min(BLOCK, n)), bR = new Float32Array(min(BLOCK, n));
+  for (let pos = 0; pos < n; pos += BLOCK) {
+    const len = min(BLOCK, n - pos);
+    engine.renderCore(pos, len, bL, bR);
+    O0.set(bL.subarray(0, len), pos);
+    O1.set(bR.subarray(0, len), pos);
+    onProgress(min(0.96, (pos + len) / n));
+    await yieldNow();
   }
   injectEmotionAudio(out, tl);
   onProgress(1);
