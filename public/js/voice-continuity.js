@@ -29,9 +29,10 @@ function saveStore(obj) {
   } catch { /* ignore */ }
 }
 
-export function rememberCharacterVoice(nameOrRole, meta = {}, look = '') {
+export function rememberCharacterVoice(nameOrRole, meta = {}, look = '', gender = '') {
   const key = normKey(nameOrRole, look);
   if (!key || !meta || typeof meta !== 'object') return null;
+  const g = String(gender || meta.gender || '').toLowerCase();
   const store = { ...loadStore() };
   const entry = {
     voice: String(meta.voice || ''),
@@ -40,6 +41,7 @@ export function rememberCharacterVoice(nameOrRole, meta = {}, look = '') {
     rate: Number.isFinite(Number(meta.rate)) ? Number(meta.rate) : 0,
     seed: Number.isFinite(Number(meta.seed)) ? Number(meta.seed) : 0,
     look: String(look || meta.look || ''),
+    gender: g === 'f' || g === 'm' ? g : '',
     updatedAt: Date.now(),
   };
   store[key] = entry;
@@ -59,14 +61,15 @@ export function rememberCharacterVoice(nameOrRole, meta = {}, look = '') {
   return entry;
 }
 
-export function getRememberedVoice(nameOrRole, look = '') {
+export function getRememberedVoice(nameOrRole, look = '', gender = '') {
   const store = loadStore();
+  const g = String(gender || '').toLowerCase();
   const k1 = normKey(nameOrRole);
   if (k1 && store[k1]) return store[k1];
   const k2 = normKey('', look);
-  if (k2 && store[`look:${k2}`]) return store[`look:${k2}`];
-  if (k2 && store[k2]) return store[k2];
-  return null;
+  const hit = k2 ? (store[`look:${k2}`] || store[k2]) : null;
+  if (hit && g && hit.gender && hit.gender !== g) return null; // avoid cross-gender fallback mismatch
+  return hit || null;
 }
 
 export function listRememberedVoices() {

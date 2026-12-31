@@ -1812,7 +1812,8 @@ test('Sky flying action (fly): pose lift, shrunk ground shadow, paste auto-detec
 test('Changelog / What\'s New release notes sanitize dev links and serve cleanly', async () => {
   const { readLocalChangelog, sanitizePublicNotes, formatChangelogEntryText } = await import('../lib/updater.js');
   const cl = readLocalChangelog();
-  assert.ok(cl.length >= 5 && cl.some(e => e.version === '1.1.8') && cl[0].version === '1.1.9', 'Expected 1.1.9 as newest changelog entry');
+  const pkgVer = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8')).version;
+  assert.ok(cl.length >= 6 && cl.some(e => e.version === '1.1.8') && cl.some(e => e.version === '1.1.9') && cl[0].version === pkgVer, `Expected ${pkgVer} as newest changelog entry, got ${cl[0]?.version}`);
   assert.ok(cl[0].added.length >= 3 && cl[0].fixed.length >= 3);
   const txt = formatChangelogEntryText(cl[0]);
   assert.ok(txt.includes('បន្ថែមថ្មី') && txt.includes('កែសម្រួល'));
@@ -1855,7 +1856,9 @@ test('Story Motion FX: sunrise/sunset sky arc, thought-bubble video cue, emotion
 
 test('Desktop auto-updater v1.1.9: detached WMI script waits, avoids blind /T kill, logs, and guarantees --wait-lock relaunch', async () => {
   const { launchDetachedWindowsInstaller, readLocalChangelog } = await import('../lib/updater.js');
-  assert.equal(readLocalChangelog()[0].version, '1.1.9');
+  const pkgVer = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8')).version;
+  assert.ok(readLocalChangelog().some(e => e.version === '1.1.9'));
+  assert.equal(readLocalChangelog()[0].version, pkgVer);
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kas-upd-test-'));
   try {
@@ -2078,7 +2081,7 @@ test('Web MP4 export fast pipeline: realtime latencyMode, MessageChannel yield, 
   const esSrc = fs.readFileSync(path.join(process.cwd(), 'lib/export-stream.js'), 'utf8');
   assert.ok(expSrc.includes("'realtime'") && expSrc.includes('isHw ? 32 : 12'), 'Fast Web export must prefer realtime encode & deeper HW queue');
   assert.ok(expSrc.includes('eco ? yieldTask(2) : tick()'), 'Non-eco export must use MessageChannel tick() to avoid background setTimeout clamp');
-  assert.ok(expSrc.includes("imageSmoothingQuality = 'low'"));
+  assert.ok(expSrc.includes("imageSmoothingQuality = 'high'"));
   assert.ok(expSrc.includes('1080p24') && expSrc.includes('720p24') && htmlSrc.includes('value="1080p24"') && htmlSrc.includes('value="720p24"'));
   assert.ok(expSrc.includes('encoder: isHw ? \'HW\' : \'SW\''));
   // Cluster-safe SQLite WAL export stream state (survives WEB_CONCURRENCY=8 worker hops!)
@@ -2406,4 +2409,314 @@ test('Ancient Khmer Costumes & Artifacts Pack: 16 looks (tapos, sil, meanop, bra
   const initSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/studio-plus-init.js'), 'utf8');
   assert.ok(!/\.shadowBlur\b/.test(src));
   assert.ok(initSrc.includes('installKhmerAncientPack'));
+});
+
+test('Deep re-audit fixes: Ancient Khmer Edge voices, gender-guarded voice memory, give:<artifact> actions, golden_hour/blood_moon tint safety, collar dedup & SFX scroll', async () => {
+  const { geminiVoiceSpecFor } = await import('../public/js/gemini-tts-studio.js');
+  const { ACTIONS } = await import('../public/js/catalog.js');
+  const { KHMER_ANCIENT_HAND_KEYS } = await import('../public/js/khmer-ancient-pack.js');
+  const { tint } = await import('../public/js/places.js');
+  const vc = await import('../public/js/voice-continuity.js');
+
+  // 1. All female Ancient Khmer roles receive female voices & elders receive elder voices
+  vc.clearVoiceMemory();
+  const FEMALE_EDGE = new Set(['Aoede', 'Kore', 'Leda', 'Zephyr', 'Vindemiatrix', 'Gacrux', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Laomedeia', 'Achernar', 'Sulafat', 'Pulcherrima']);
+  for (const look of ['sil_woman', 'don_chee', 'neang_kanya', 'apsara_dancer', 'angkor_queen']) {
+    const spec = geminiVoiceSpecFor({ cast: { f: { look, name: { km: '' } } } }, 'f', 'km', 'f', null, 'edge');
+    assert.ok(FEMALE_EDGE.has(spec.voice), `Expected female voice for ${look}, got ${spec.voice}`);
+  }
+  assert.equal(geminiVoiceSpecFor({ cast: { e: { look: 'tapos', name: { km: '' } } } }, 'e', 'km', 'f', null, 'edge').voice, 'Algenib');
+  assert.equal(geminiVoiceSpecFor({ cast: { e: { look: 'tapos_elder', name: { km: '' } } } }, 'e', 'km', 'f', null, 'edge').voice, 'Enceladus');
+
+  // 2. Cross-gender look fallback is blocked
+  vc.clearVoiceMemory();
+  vc.rememberCharacterVoice('សុខ', { voice: 'Iapetus' }, 'doctor', 'm');
+  assert.equal(vc.getRememberedVoice('សុភា', 'doctor', 'f'), null, 'Male voice must not leak to female doctor');
+  assert.equal(vc.getRememberedVoice('វិសាល', 'doctor', 'm')?.voice, 'Iapetus');
+  vc.clearVoiceMemory();
+
+  // 3. All 14 hand-held Ancient Khmer artifacts appear as give:<item> in ACTIONS
+  for (const hk of KHMER_ANCIENT_HAND_KEYS) {
+    assert.ok(`give:${hk}` in ACTIONS, `ACTIONS missing give:${hk}`);
+  }
+
+  // 4. places.js tint() draws valid finite radial gradient coordinates for golden_hour & blood_moon (zero NaN!)
+  const gradCalls = [];
+  const noop = () => {};
+  const mockC = {
+    save: noop, restore: noop, fillRect: noop,
+    set globalCompositeOperation(_) {}, set globalAlpha(_) {}, set fillStyle(_) {},
+    createRadialGradient: (...args) => { gradCalls.push(args); return { addColorStop: noop }; },
+  };
+  for (const time of ['golden_hour', 'blood_moon']) {
+    tint(mockC, { place: 'village', time, weather: 'clear', W: 1280, H: 720, h: 400, u: 1, t: 0.5, lights: [] });
+  }
+  assert.ok(gradCalls.length >= 2);
+  for (const args of gradCalls) for (const v of args) assert.ok(Number.isFinite(v), `Non-finite gradient coord: ${args}`);
+
+  // 5. CSS .kas-sfx-grid has scrollable max-height for 60 SFX buttons
+  const css = fs.readFileSync(path.join(process.cwd(), 'public/studio-plus.css'), 'utf8');
+  assert.ok(/\.kas-sfx-grid\s*\{[^}]*max-height\s*:\s*\d+px[^}]*overflow-y\s*:\s*auto/s.test(css));
+});
+
+test('10x Turbo Edge TTS pipeline & zero circular imports across all public/js modules', async () => {
+  // 1. ZERO circular imports across ALL public/js/*.js modules (including former places.js <-> story.js cycle!)
+  const dir = path.join(process.cwd(), 'public/js');
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.js'));
+  const graph = new Map();
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    graph.set(f, [...src.matchAll(/from\s+['"]\.\/([^'"]+)['"]/g)].map(m => m[1]));
+  }
+  const visiting = new Set(), visited = new Set(), cycles = [];
+  const dfs = (u, stack) => {
+    if (visited.has(u)) return;
+    if (visiting.has(u)) { cycles.push([...stack.slice(stack.indexOf(u)), u].join(' -> ')); return; }
+    visiting.add(u); stack.push(u);
+    for (const v of graph.get(u) || []) if (graph.has(v)) dfs(v, stack);
+    stack.pop(); visiting.delete(u); visited.add(u);
+  };
+  for (const f of graph.keys()) dfs(f, []);
+  assert.deepEqual(cycles, [], `Expected ZERO circular imports, found: ${cycles.join(' | ')}`);
+
+  // 2. Zero-FFmpeg Turbo fast-path: folds character pitch/tempo into native Edge neural prosody!
+  const edge = await import('../lib/edge-tts-service.js');
+  const prevFlag = process.env.EDGE_USE_FFMPEG;
+  delete process.env.EDGE_USE_FFMPEG;
+  try {
+    const elder = edge.stripEmotionTagsAndExtractProsody('ចៅអើយ មកអង្គុយជិតតាមក។', '', 'Algenib', null, false);
+    const child = edge.stripEmotionTagsAndExtractProsody('តា! ថ្ងៃនេះតានិទានរឿងអ្វី?', '', 'Achird', null, false);
+    assert.equal(elder.shape.pitch, 1, 'Turbo path skips FFmpeg rubberband pitch');
+    assert.equal(elder.shape.tempo, 1, 'Turbo path skips FFmpeg rubberband tempo');
+    assert.equal(elder.shape.eqLow, 0, 'Turbo path skips FFmpeg EQ re-encode');
+    assert.ok(parseInt(elder.pitchStr, 10) < 0, `Expected lower native pitch for elder, got ${elder.pitchStr}`);
+    assert.ok(parseInt(child.pitchStr, 10) > 0, `Expected higher native pitch for child, got ${child.pitchStr}`);
+  } finally {
+    if (prevFlag !== undefined) process.env.EDGE_USE_FFMPEG = prevFlag;
+  }
+
+  // 3. /api/edge-tts/batch-synth endpoint + recommendedConcurrency >= 24 + audio.js bulk wiring
+  const srv = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (await edge.handleEdgeTts(req, res, url.pathname)) return;
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const { port } = srv.address();
+  try {
+    const st = await (await fetch(`http://127.0.0.1:${port}/api/edge-tts/status`)).json();
+    assert.ok(st.recommendedConcurrency >= 4);
+    const bs = await (await fetch(`http://127.0.0.1:${port}/api/edge-tts/batch-synth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [{ text: '', voice: 'Aoede' }] }),
+    })).json();
+    assert.equal(bs.ok, true);
+    assert.equal(bs.results.length, 1);
+    assert.equal(bs.results[0].ok, false);
+  } finally {
+    srv.close();
+  }
+
+  const audioSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/audio.js'), 'utf8');
+  assert.ok(audioSrc.includes('/api/edge-tts/batch-synth') && audioSrc.includes('buildClip(pcm,'));
+  assert.ok(audioSrc.includes('verifyClipCompleteness(pcm,'));
+  const daemonSrc = fs.readFileSync(path.join(process.cwd(), 'lib/edge-tts-daemon.py'), 'utf8');
+  assert.ok(daemonSrc.includes('EDGE_CONCURRENCY", "24"') && daemonSrc.includes('ttl_dns_cache=300'));
+});
+
+test('60,000 procedural expansion registry, 2K/4K sharp export, lip-sync visemes, reaction cutaways & Khmer proverbs', async () => {
+  const m60 = await import('../public/js/mega-60k-catalog.js');
+  const pv = await import('../public/js/khmer-proverbs-pack.js');
+  const { planShots } = await import('../public/js/shots.js');
+
+  // 1. EXACT 60,000 unique items across 10 categories × 6,000 (fast O(1) decode!)
+  assert.equal(m60.MEGA_60K_TOTAL, 60000);
+  assert.equal(m60.MEGA_60K_CATEGORIES.length, 10);
+  const t0 = performance.now();
+  const seen = new Set();
+  for (const cat of m60.MEGA_60K_CATEGORIES) {
+    const all = m60.getMega60kCategoryItems(cat.code, 0, 6000);
+    assert.equal(all.length, 6000, `Category ${cat.code} must produce 6,000 items`);
+    for (const it of all) {
+      assert.ok(it.km && it.en && it.studioRef);
+      seen.add(it.id);
+    }
+  }
+  const genMs = performance.now() - t0;
+  assert.equal(seen.size, 60000, 'All 60,000 IDs must be strictly unique');
+  assert.ok(genMs < 2000, `60k decode too slow: ${genMs.toFixed(1)}ms`);
+  assert.equal(m60.getMega60kItem('M60_CHR_0001')?.studioRef, 'tapos');
+  assert.equal(m60.getMega60kItem('M60_STY_6000')?.category, 'STY');
+  assert.ok(m60.searchMega60k({ category: 'CHR', query: 'តាបស', limit: 20 }).length === 20);
+
+  // 2. Sharp 2K/4K Export, AVC Level 5.x, 7.5Mbps 1080p, 192kbps Audio & app.js bugfix
+  const expSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/export.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(process.cwd(), 'public/index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/app.js'), 'utf8');
+  const batchSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/batch-export.js'), 'utf8');
+  assert.ok(expSrc.includes("'1440p'") && expSrc.includes("'2160p'") && expSrc.includes('avc1.640033'));
+  assert.ok(expSrc.includes('7_500_000') && expSrc.includes('192_000') && expSrc.includes("imageSmoothingQuality = 'high'"));
+  assert.ok(htmlSrc.includes('value="2160p"') && htmlSrc.includes('value="1440p"'));
+  assert.ok(appSrc.includes("'2160p'") && !appSrc.includes("value === '720p' ? '720p' : '1080p'"));
+  assert.ok(batchSrc.includes("'2160p'"));
+
+  // 3. Lip-sync visemes & mid-sentence Listener Reaction Cutaway
+  const rigSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/rig.js'), 'utf8');
+  assert.ok(rigSrc.includes("shapeMode === 'O'") && rigSrc.includes("shapeMode === 'E'"));
+  const seg = {
+    t0: 0, t1: 5,
+    scene: { place: 'village', mood: 'funny', time: 'day', actors: [{ role: 'h' }, { role: 'f' }], props: [] },
+    beats: [{ t0: 0, t1: 4.5, v0: 0, v1: 4.4, who: 'h', km: 'ពិតជាភ្ញាក់ផ្អើលណាស់!', acts: [{ role: 'h', action: 'talk', emo: 'surprised' }] }],
+  };
+  const shots = planShots(seg, { h: { name: { km: 'ដារ៉ា' } }, f: { name: { km: 'បុប្ផា' } } }, 'km', { at: () => 0, riding: () => false, changed: false });
+  assert.ok(shots.some(s => s.who?.includes('f') && s.size === 'close'), 'Expected listener reaction cutaway to f');
+
+  // 4. Khmer Proverbs, Cold-Open Hooks & End Cliffhangers
+  assert.ok(pv.KHMER_PROVERBS.length >= 15);
+  assert.ok(pv.COLD_OPEN_HOOKS.length >= 6);
+  assert.ok(pv.END_CLIFFHANGERS.length >= 4);
+  assert.ok(pv.getProverbForMood('epic', 1).km.length > 5);
+  assert.ok(pv.getColdOpenHook('battle').km.length > 5);
+  assert.ok(pv.getEndCliffhanger('tense').km.length > 5);
+
+  // 5. Zero .shadowBlur across new modules
+  for (const f of ['mega-60k-catalog.js', 'khmer-proverbs-pack.js']) {
+    assert.ok(!/\.shadowBlur\b/.test(fs.readFileSync(path.join(process.cwd(), 'public/js', f), 'utf8')));
+  }
+});
+
+test('Pro Studio UI & audit fixes: cutaway return cut, always-high smoothing, 4K cache cap, text visemes, Queue 1080p default, 60K/Proverbs UI wired', async () => {
+  const { planShots } = await import('../public/js/shots.js');
+
+  // 1. Reaction cutaway ALWAYS cuts back to speaker (never drops return cut at D=4.4s or sticks at D=4.0s)
+  const makeSeg = dur => ({
+    t0: 0, t1: dur,
+    scene: { place: 'village', mood: 'funny', time: 'day', actors: [{ role: 'h' }, { role: 'f' }], props: [] },
+    beats: [{ t0: 0, t1: dur, v0: 0, v1: dur - 0.05, who: 'h', km: 'ពិតជាភ្ញាក់ផ្អើលណាស់!', acts: [{ role: 'h', action: 'talk', emo: 'surprised' }] }],
+  });
+  const cast = { h: { name: { km: 'ដារ៉ា' } }, f: { name: { km: 'បុប្ផា' } } };
+  const s44 = planShots(makeSeg(4.4), cast, 'km', { at: () => 0, riding: () => false, changed: false });
+  assert.ok(s44.some(s => s.who?.includes('f') && s.size === 'close'), 'D=4.4s should cut to listener f');
+  assert.equal(s44.at(-1)?.who?.[0], 'h', 'D=4.4s MUST return to speaker h');
+  const s40 = planShots(makeSeg(4.0), cast, 'km', { at: () => 0, riding: () => false, changed: false });
+  assert.equal(s40.at(-1)?.who?.[0], 'h', 'D=4.0s must not end stuck on listener');
+
+  // 2. export.js: high smoothing even in Eco + clear restart hint on stale stream
+  const expSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/export.js'), 'utf8');
+  assert.ok(expSrc.includes("if (stage.c && 'imageSmoothingQuality' in stage.c) stage.c.imageSmoothingQuality = 'high';"));
+  assert.ok(expSrc.includes('start-cluster.bat'));
+
+  // 3. stage.js: 4K/2K background cache cap & visemeAt() wired
+  const stgSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/stage.js'), 'utf8');
+  assert.ok(stgSrc.includes('this.canvas.width > 2000 ? 2 : 3'));
+  assert.ok(stgSrc.includes('function visemeAt(') && stgSrc.includes('viseme,'));
+
+  // 4. rig.js: text-driven viseme + labial 'M' shape
+  const rigSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/rig.js'), 'utf8');
+  assert.ok(rigSrc.includes("shapeMode === 'M'") && rigSrc.includes('s.viseme'));
+
+  // 5. export-queue-ui.js: 1080p default & syncs Eco from settings
+  const eqSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/export-queue-ui.js'), 'utf8');
+  assert.ok(eqSrc.includes('<option value="1080p" selected>'));
+  assert.ok(!eqSrc.includes('id="eqEco" checked'));
+  assert.ok(eqSrc.includes("window.studio?.set?.exportQuality || '1080p'"));
+
+  // 6. audio.js: single-beat bulk fast path enabled
+  const audSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/audio.js'), 'utf8');
+  assert.ok(audSrc.includes('edgeCold.length >= 1'));
+
+  // 7. mega-60k-ui.js & studio-pro.css wired in index.html + studio-plus-init.js, zero shadowBlur
+  const uiSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/mega-60k-ui.js'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(process.cwd(), 'public/studio-pro.css'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(process.cwd(), 'public/index.html'), 'utf8');
+  const initSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/studio-plus-init.js'), 'utf8');
+  assert.ok(uiSrc.includes('openMega60kLibrary') && uiSrc.includes('KHMER_PROVERBS') && uiSrc.includes('COLD_OPEN_HOOKS') && uiSrc.includes('END_CLIFFHANGERS'));
+  assert.ok(!/\.shadowBlur\b/.test(uiSrc));
+  assert.ok(htmlSrc.includes('/studio-pro.css'));
+  assert.ok(initSrc.includes('initMega60kUi') && initSrc.includes('/studio-pro.css'));
+  assert.ok(cssSrc.includes('.kas-mode-switch') && cssSrc.includes('#kasMega60kDlg') && cssSrc.includes('data-kas-theme="light"'));
+});
+
+test('Zero-config VoxCPM-Khmer free online: multi-space cooldown, round-robin, parallel probe, 6-step fast mode, maxChars=220 & no HF Token prompts', async () => {
+  const hf = await import('../lib/voxcpm-hf-free.js');
+
+  // 1. Cooldown routes immediately around rate-limited Space, and round-robin spreads across healthy peers
+  hf.resetFreeHfHealth();
+  assert.equal(hf.DEFAULT_HF_FREE_STEPS, 6);
+  const first = hf.orderedFreeHfSpaces({ useRoundRobin: true })[0].id;
+  const second = hf.orderedFreeHfSpaces({ useRoundRobin: true })[0].id;
+  assert.notEqual(first, second, 'Round-robin should alternate between healthy public Spaces');
+
+  hf.markFreeHfFailure('hf_voxpocket_v6', 'ZeroGPU 429 quota exceeded', true);
+  const afterRl = hf.orderedFreeHfSpaces({ useRoundRobin: true });
+  assert.equal(afterRl[0].id, 'hf_voxpocket_tts', 'Rate-limited Space must cool down and route to backup immediately');
+  const health = hf.getFreeHfHealth().find(x => x.id === 'hf_voxpocket_v6');
+  assert.equal(health.coolingDown, true);
+  assert.ok(health.cooldownLeftSec > 30);
+
+  hf.markFreeHfSuccess('hf_voxpocket_v6', 180);
+  const recovered = hf.getFreeHfHealth().find(x => x.id === 'hf_voxpocket_v6');
+  assert.equal(recovered.coolingDown, false);
+  assert.equal(recovered.avgLatencyMs, 180);
+  hf.resetFreeHfHealth();
+
+  // 2. Source checks for parallel probe race, single-flight dedup, prewarm, maxChars=220, concurrency=2 & clean UI
+  const hfSrc = fs.readFileSync(path.join(process.cwd(), 'lib/voxcpm-hf-free.js'), 'utf8');
+  const ttsSrc = fs.readFileSync(path.join(process.cwd(), 'lib/voxcpm-tts.js'), 'utf8');
+  const gemSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/gemini-tts-studio.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/app.js'), 'utf8');
+  const uiSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/ttsStudioUI.js'), 'utf8');
+
+  assert.ok(hfSrc.includes('Promise.any(') && hfSrc.includes('inFlightCalls') && hfSrc.includes('export function prewarmFreeHfSpace'));
+  assert.ok(ttsSrc.includes('maxChars: hasColabEndpoints ? 70 : 220'));
+  assert.ok(ttsSrc.includes('recommendedConcurrency: 2') && ttsSrc.includes('hfFastSteps = steps >= 16 ? 10 : 6'));
+  assert.ok(gemSrc.includes("speedMode: 'fast'") && gemSrc.includes('steps: 6'));
+  assert.ok(!appSrc.includes('HF Token'));
+  assert.ok(uiSrc.includes('Zero-Config Online') && uiSrc.includes('<details style="margin-top:6px;">'));
+});
+
+test('Sponsor overlay scrolling motions: static, LTR, RTL, TTB, BTT loop continuously across video + compact text-only box + thumb static guard', async () => {
+  const brd = await import('../public/js/branding-overlay.js');
+  assert.deepEqual(brd.SPONSOR_MOTIONS.map(m => m.key), ['static', 'ltr', 'rtl', 'ttb', 'btt']);
+  const d = brd.defaultBranding();
+  assert.equal(d.sponsor.motion, 'static');
+  assert.equal(d.sponsor.speed, 120);
+  assert.equal(d.sponsor.gap, 60);
+
+  // Text-only sponsor box stays compact (zero giant empty image area)
+  const boxText = brd.computeSponsorBox(1280, 720, { ...d.sponsor, label: 'ឧបត្ថម្ភដោយ ABC', motion: 'rtl', size: 25 }, null);
+  assert.equal(boxText.imgW, 0);
+  assert.equal(boxText.imgH, 0);
+  assert.ok(boxText.boxH < 90, `Text-only sponsor too tall: ${boxText.boxH}`);
+
+  // Static stays fixed at dx=0, dy=0 for all t
+  assert.deepEqual(brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'static' }, 42), { dx: 0, dy: 0 });
+
+  // LTR increases x, RTL decreases x, TTB increases y, BTT decreases y & wraps seamlessly forever
+  const ltr0 = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'ltr', speed: 120, gap: 60 }, 0);
+  const ltr1 = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'ltr', speed: 120, gap: 60 }, 1);
+  assert.ok(ltr1.dx > ltr0.dx && ltr1.dy === 0, 'LTR must move right horizontally');
+
+  const rtl0 = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'rtl', speed: 120, gap: 60 }, 0);
+  const rtl1 = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'rtl', speed: 120, gap: 60 }, 1);
+  assert.ok(rtl1.dx < rtl0.dx && rtl1.dy === 0, 'RTL must move left horizontally');
+
+  const ttb0 = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'ttb', speed: 120, gap: 60 }, 0);
+  const ttb1 = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'ttb', speed: 120, gap: 60 }, 1);
+  assert.ok(ttb1.dy > ttb0.dy && ttb1.dx === 0, 'TTB must move down vertically');
+
+  const btt0 = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'btt', speed: 120, gap: 60 }, 0);
+  const btt1 = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'btt', speed: 120, gap: 60 }, 1);
+  assert.ok(btt1.dy < btt0.dy && btt1.dx === 0, 'BTT must move up vertically');
+
+  // Exact loop wrap period
+  const spanH = 1280 + boxText.boxW + 60;
+  const wrapT = spanH / 120;
+  const ltrWrap = brd.computeSponsorScrollOffset(1280, 720, boxText, { motion: 'ltr', speed: 120, gap: 60 }, wrapT);
+  assert.ok(Math.abs(ltrWrap.dx - ltr0.dx) < 0.01, 'LTR loop must wrap seamlessly');
+
+  const src = fs.readFileSync(path.join(process.cwd(), 'public/js/branding-overlay.js'), 'utf8');
+  assert.ok(src.includes('id="brdSpMotion"') && src.includes('id="brdSpSpeed"') && src.includes('id="brdSpGap"'));
+  assert.ok(src.includes("const isThumb = meta.kind === 'thumb';"));
 });

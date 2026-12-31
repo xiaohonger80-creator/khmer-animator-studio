@@ -532,11 +532,23 @@ function face(c, L, s) {
     shape(c, shade(b.beak, -.18), c => { c.moveTo(-4, 11 + o * .5); c.quadraticCurveTo(12, 15 + o, w - 7, 11 + o * .9); c.quadraticCurveTo(10, 23 + o, -4, 11 + o * .5); }, 2);
     shape(c, b.beak, c => { c.moveTo(-5, 10); c.quadraticCurveTo(2, 1 + (b.bill ? 4 : 0), 12, 4); c.quadraticCurveTo(w, 6, w + 2, 6 + h * .7); c.quadraticCurveTo(12, 14, -5, 10); }, 2); blobDot(c, 9, 6.5);
   } else if (mouth > .08) {
-    const w = 5.5 + mouth * 2.2, h = 1.8 + mouth * 7;
-    c.save(); c.beginPath(); c.ellipse(7, my + 1.5, w, h, 0, 0, 7); c.fillStyle = '#6d1f2b'; c.fill(); c.clip();
-    c.fillStyle = '#e8737a'; c.beginPath(); c.ellipse(7, my + 1.5 + h * .75, w * .8, h * .55, 0, 0, 7); c.fill();
-    c.fillStyle = '#fff'; c.fillRect(0, my - h, 14, h * .62 + .6); c.restore();
-    c.strokeStyle = INK; c.lineWidth = 1.8; c.beginPath(); c.ellipse(7, my + 1.5, w, h, 0, 0, 7); c.stroke();
+    // Phoneme/text-aware multi-shape lip-sync visemes (A wide-open, O rounded, E broad smile, M labial pressed)
+    const phase = (sin(t * 17.3 + seed * 3.1) + 1) * 0.5;
+    const shapeMode = (s.viseme === 'A' || s.viseme === 'O' || s.viseme === 'E' || s.viseme === 'M')
+      ? s.viseme
+      : (mouth > .62 ? 'A' : phase > .66 ? 'O' : phase > .30 ? 'E' : 'A');
+    if (shapeMode === 'M' && mouth < .58) {
+      c.strokeStyle = INK; c.lineWidth = 2.4; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(1.5, my + 1.8); c.quadraticCurveTo(7, my + 2.6, 12.5, my + 1.8); c.stroke();
+    } else {
+      const w = shapeMode === 'O' ? 3.8 + mouth * 1.9 : shapeMode === 'E' ? 6.8 + mouth * 2.6 : 5.4 + mouth * 2.4;
+      const h = shapeMode === 'O' ? 3.4 + mouth * 5.6 : shapeMode === 'E' ? 1.5 + mouth * 4.2 : 2.1 + mouth * 7.6;
+      c.save(); c.beginPath(); c.ellipse(7, my + 1.5, w, h, 0, 0, 7); c.fillStyle = '#6d1f2b'; c.fill(); c.clip();
+      c.fillStyle = '#e8737a'; c.beginPath(); c.ellipse(7, my + 1.5 + h * .72, w * .8, h * .55, 0, 0, 7); c.fill();
+      if (shapeMode !== 'O') { c.fillStyle = '#fff'; c.fillRect(0, my - h, 15, h * .60 + .6); }
+      c.restore();
+      c.strokeStyle = INK; c.lineWidth = 1.8; c.beginPath(); c.ellipse(7, my + 1.5, w, h, 0, 0, 7); c.stroke();
+    }
   } else {
     c.strokeStyle = INK; c.lineWidth = 2.4; c.lineCap = 'round'; c.beginPath();
     if (emo === 'happy' || emo === 'love' || emo === 'proud' || emo === 'relieved') c.arc(7, my - 3, emo === 'proud' ? 8 : 7, .25, PI - .25);
@@ -1236,7 +1248,7 @@ function drawQuadrupedActor(c, st, L, p, sc, emo) {
   // Expressive 2D Head (shares exact face(), mouth lip-sync & eyes with human cast)
   c.save(); c.translate(lx, ly); c.rotate(p.head * .6 + (act === 'eat' || act === 'drink' ? .48 : 0));
   if (L.big) { c.translate(0, -4); c.scale(L.big, L.big); }
-  head(c, L, { emo, mouth: max(st.mouth || 0, p.chew ? abs(sin(t * 8)) * .25 : 0), t, closed: p.closed || sleep, strain: p.strain, seed: st.seed || 0 });
+  head(c, L, { emo, mouth: max(st.mouth || 0, p.chew ? abs(sin(t * 8)) * .25 : 0), viseme: st.viseme, t, closed: p.closed || sleep, strain: p.strain, seed: st.seed || 0 });
   if (p.prop && (p.prop.startsWith('wear:') || p.prop.startsWith('head:'))) drawHeadWearOrLoad(c, p.prop, t);
   if (p.prop?.startsWith('hold:')) held(c, p.prop, [14, 18], [8, 22], t, [6, 8], p);
   c.restore();
@@ -1367,7 +1379,7 @@ export function drawActor(c, st) {
     c.beginPath(); c.ellipse(lerp(sh[0], hc[0], .62), lerp(sh[1], hc[1], .62), 6.2, 3.2, lean * 0.4, 0, PI * 2); c.fill();
   } else limb(c, [[sh[0], sh[1]], [hc[0], hc[1] + 20]], 7, L.pants);
   c.save(); c.translate(hc[0], hc[1]); c.rotate((lean * .35 + p.head)); if (L.big) { c.translate(0, -6); c.scale(L.big, L.big); }
-  head(c, L, { emo, mouth: max(st.mouth || 0, p.chew ? abs(sin(st.t * 8)) * .25 : 0), t: st.t, closed: p.closed, strain: p.strain, seed: st.seed || 0 });
+  head(c, L, { emo, mouth: max(st.mouth || 0, p.chew ? abs(sin(st.t * 8)) * .25 : 0), viseme: st.viseme, t: st.t, closed: p.closed, strain: p.strain, seed: st.seed || 0 });
   if (L._headLayer) L._headLayer(c, st);
   if (p.prop && (p.prop.startsWith('wear:') || p.prop.startsWith('head:'))) drawHeadWearOrLoad(c, p.prop, st.t);
   c.restore();

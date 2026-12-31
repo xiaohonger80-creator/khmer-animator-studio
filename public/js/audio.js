@@ -611,7 +611,7 @@ function joinBatchWithEmotions(batch) {
 
 // Fast cached backend concurrency + active engine probe.
 // Built-In Unlimited TTS has zero quota, so we ALWAYS synthesize 1 beat = 1 pure clip (ZERO cross-scene slicing bugs!).
-let transportProbe = { ts: 0, concurrency: 10, isBuiltin: true, isVoxCpm: false, provider: 'auto', keyCount: 0 };
+let transportProbe = { ts: 0, concurrency: 24, isBuiltin: true, isVoxCpm: false, provider: 'auto', keyCount: 0 };
 export function invalidateTtsTransportCache() {
   transportProbe.ts = 0;
 }
@@ -625,7 +625,7 @@ async function detectTransportInfo(speedProfile) {
   if (active === 'hybrid') {
     let voxOnline = false;
     let voxConc = 2;
-    let edgeConc = max(4, min(10, Number(speedProfile?.maxParallelLocal) || 8));
+    let edgeConc = max(8, min(32, Number(speedProfile?.maxParallelLocal) || 24));
     await Promise.all([
       fetch('/api/voxcpm/status', { signal: AbortSignal.timeout(3500) })
         .then(r => (r.ok ? r.json() : null))
@@ -654,11 +654,11 @@ async function detectTransportInfo(speedProfile) {
     const r = await fetch('/api/edge-tts/status', { signal: AbortSignal.timeout(4000) });
     if (r.ok) {
       const st = await r.json();
-      transportProbe = { ts: now, concurrency: Number(st.recommendedConcurrency) || 8, voxOnline: false, isBuiltin: true, isVoxCpm: false, isHybrid: false, provider: 'edge', keyCount: 0 };
+      transportProbe = { ts: now, concurrency: Number(st.recommendedConcurrency) || 24, voxOnline: false, isBuiltin: true, isVoxCpm: false, isHybrid: false, provider: 'edge', keyCount: 0 };
       return transportProbe;
     }
   } catch { /* fallback */ }
-  return { concurrency: max(4, min(10, Number(speedProfile?.maxParallelLocal) || 8)), voxOnline: false, isBuiltin: true, isVoxCpm: false, isHybrid: false, provider: 'edge', keyCount: 0 };
+  return { concurrency: max(8, min(32, Number(speedProfile?.maxParallelLocal) || 24)), voxOnline: false, isBuiltin: true, isVoxCpm: false, isHybrid: false, provider: 'edge', keyCount: 0 };
 }
 
 export async function loadVoices(story, lang, narrator, onProgress, cancelled, onStatus = null) {
@@ -790,7 +790,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
   const warmJobs = [];
   uncached.forEach((j, idx) => (serverHits.has(idx) ? warmJobs : coldJobs).push(j));
 
-  const edgeConcurrency = max(2, min(10, transport.concurrency || 8));
+  const edgeConcurrency = max(4, min(32, transport.concurrency || 24));
   const voxConcurrency = max(1, min(2, transport.voxConcurrency || 2));
   // Edge TTS & VoxCPM2-Khmer ALWAYS run 1 beat = 1 pure audio file (ZERO word drops, ZERO cross-scene bleed!).
   const effectiveMaxBeats = 1;
@@ -823,6 +823,93 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
   hasVoxJobs = voxTotalCount > 0;
   isVoxCpm = effectiveMode === 'voxcpm' || (isHybrid && hasVoxJobs);
   builtinActive = !isVoxCpm;
+
+  // Turbo 10x One-Shot Bulk Edge TTS Fast Path:
+  // Sends 24-beat chunks in 1 HTTP call (no SQLite job polling, no extra GET /cached round-trips,
+  // 24x persistent Python asyncio keep-alive sockets + parallel WebAudio MP3 decoding!).
+  const edgeCold = coldJobs.filter(j => j.req.provider !== 'voxcpm');
+  if (edgeCold.length >= 1 && !cancelled()) {
+    const CHUNK = 24;
+    const chunks = [];
+    for (let i = 0; i < edgeCold.length; i += CHUNK) chunks.push(edgeCold.slice(i, i + CHUNK));
+    const bulkFailedSet = new Set();
+    let batchDisabled = false;
+
+    const decodeB64ToClip = async (it, resItem) => {
+      const bin = atob(resItem.b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      const pcm = (await decoder.decodeAudioData(bytes.buffer)).getChannelData(0);
+      const engineUsed = String(resItem.engineUsed || 'builtin-neural');
+      const fallbackUsed = Boolean(resItem.fallbackUsed);
+      const check = verifyClipCompleteness(pcm, it.req.text, RATE);
+      if (!check.ok) throw new Error('incomplete_bulk_clip');
+      const clip = buildClip(pcm, it.emoTag, it.look, Boolean(it.isNarrator), { alreadyMastered: false });
+      clip.verified = check.ok;
+      clip.engineUsed = engineUsed;
+      clip.fallbackUsed = fallbackUsed;
+      if (check.ok && !fallbackUsed && !/^builtin-instant/i.test(engineUsed)) clipCacheSet(it.cacheKey, clip);
+      return clip;
+    };
+
+    const runBulkChunk = async chunk => {
+      if (cancelled() || batchDisabled) { for (const it of chunk) bulkFailedSet.add(it); return; }
+      try {
+        const resp = await fetch('/api/edge-tts/batch-synth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: chunk.map(it => ({
+              text: it.req.text,
+              voice: it.req.voice,
+              isNarrator: Boolean(it.isNarrator),
+              stylePrompt: it.isNarrator ? '' : (it.req.stylePrompt || ''),
+              rateOffset: Number(it.req.rateOffset) || 0,
+              pitchOffset: Number(it.req.pitchOffset) || 0,
+              languageCode: it.req.languageCode || 'km-KH',
+            })),
+          }),
+          signal: AbortSignal.timeout(95_000),
+        });
+        if (resp.status === 404) { batchDisabled = true; for (const it of chunk) bulkFailedSet.add(it); return; }
+        if (!resp.ok) { for (const it of chunk) bulkFailedSet.add(it); return; }
+        const data = await resp.json();
+        const arr = Array.isArray(data?.results) ? data.results : [];
+        await Promise.all(chunk.map(async (it, i) => {
+          const ri = arr[i];
+          if (ri?.ok && ri.b64) {
+            try {
+              const clip = await decodeB64ToClip(it, ri);
+              clips.set(it.b.id, clip);
+              onProgress(min(1, ++done / total), min(done, total), total);
+              return;
+            } catch { /* fall through to single-beat retry */ }
+          }
+          bulkFailedSet.add(it);
+        }));
+      } catch {
+        for (const it of chunk) bulkFailedSet.add(it);
+      }
+    };
+
+    // Fire up to 2 bulk HTTP requests concurrently (never starves Chrome's 6-socket pool!)
+    let ci = 0;
+    const bulkWorker = async () => {
+      while (ci < chunks.length && !cancelled()) {
+        const ch = chunks[ci++];
+        await runBulkChunk(ch);
+      }
+    };
+    await Promise.all(Array.from({ length: min(2, chunks.length) }, bulkWorker));
+
+    // Remove succeeded Edge jobs from coldJobs; only failed items go through legacy laneWorker retries
+    for (let i = coldJobs.length - 1; i >= 0; i--) {
+      if (coldJobs[i].req.provider !== 'voxcpm' && !bulkFailedSet.has(coldJobs[i])) {
+        coldJobs.splice(i, 1);
+      }
+    }
+    if (!coldJobs.length || cancelled()) return { clips, failed: [] };
+  }
 
   // Group cold beats strictly within the SAME SCENE + speaker + language + voice identity.
   // Never batch lines across different scenes — eliminates cross-scene stolen words 100%!

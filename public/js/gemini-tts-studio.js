@@ -8,14 +8,14 @@ const LS_KEY = 'kas-voxcpm-story-v1';
 const LS_PROVIDER_KEY = 'kas-tts-provider-v1';
 
 export const SPEED_PROFILES = {
-  fast:     { steps: 10, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 8, model: 'sumnim/VoxCPM2-Khmer' },
-  balanced: { steps: 12, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 8, model: 'sumnim/VoxCPM2-Khmer' },
-  studio:   { steps: 20, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 1, maxParallelLocal: 6, model: 'sumnim/VoxCPM2-Khmer' },
+  fast:     { steps: 6,  batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 12, model: 'sumnim/VoxCPM2-Khmer' },
+  balanced: { steps: 8,  batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 10, model: 'sumnim/VoxCPM2-Khmer' },
+  studio:   { steps: 20, batchMaxBeats: 1, batchMaxChars: 9999, groupByEmotion: false, maxParallelCloud: 1, maxParallelLocal: 6,  model: 'sumnim/VoxCPM2-Khmer' },
 };
 
 const DEFAULT_PREFS = {
   humanStyle: 'normal',       // Tune preset id for narrator/default (VoxCPM2)
-  speedMode: 'balanced',      // 'fast' | 'balanced' | 'studio'
+  speedMode: 'fast',          // 'fast' | 'balanced' | 'studio'
   cloneMode: 'reference',     // 'reference' | 'ultimate' | 'design'
   mastering: 'cinema',        // 'cinema' | 'studio_clean' | 'clarity' | 'broadcast' | 'trim'
   emotionStyleMode: 'strict', // 'strict' (100% locked character voice) | 'gentle' | 'expressive'
@@ -66,7 +66,7 @@ export function onTtsProviderChange(fn) {
 function loadPrefs() {
   try {
     const raw = JSON.parse(localStorage.getItem(LS_KEY)) || {};
-    const speedMode = ['fast', 'balanced', 'studio'].includes(raw.speedMode) ? raw.speedMode : 'balanced';
+    const speedMode = ['fast', 'balanced', 'studio'].includes(raw.speedMode) ? raw.speedMode : 'fast';
     return {
       ...DEFAULT_PREFS,
       ...raw,
@@ -87,7 +87,7 @@ function loadPrefs() {
 let prefs = loadPrefs();
 
 export function getStoryVoicePrefs() {
-  return { ...prefs, roleRefs: { ...prefs.roleRefs }, speedProfile: SPEED_PROFILES[prefs.speedMode] || SPEED_PROFILES.balanced };
+  return { ...prefs, roleRefs: { ...prefs.roleRefs }, speedProfile: SPEED_PROFILES[prefs.speedMode] || SPEED_PROFILES.fast };
 }
 
 export function setStoryVoicePrefs(patch = {}) {
@@ -260,6 +260,23 @@ const LOOK_TO_EDGE_VOICE = {
   robot_mech: 'Alnilam',
   robot_nano: 'Leda',
   robot_cyber: 'Algieba',
+  // Traditional & Ancient Khmer Roles
+  tapos: 'Algenib',
+  tapos_elder: 'Enceladus',
+  sil_man: 'Schedar',
+  sil_woman: 'Sulafat',
+  don_chee: 'Vindemiatrix',
+  meanop: 'Puck',
+  meanop_scholar: 'Algieba',
+  neang_kanya: 'Zephyr',
+  acha_wat: 'Algenib',
+  kru_khmer: 'Enceladus',
+  brahmin: 'Schedar',
+  angkor_warrior: 'Fenrir',
+  angkor_general: 'Alnilam',
+  apsara_dancer: 'Aoede',
+  angkor_queen: 'Erinome',
+  angkor_scholar: 'Sadaltager',
 };
 
 const FEMALE_EDGE_VOICES = new Set([
@@ -312,9 +329,12 @@ function edgeVoiceForCast(story, who, narrator = 'f') {
   const c = story?.cast?.[who];
   const look = String(c?.look || '').toLowerCase();
   const rawName = typeof c?.name === 'string' ? c.name : `${c?.name?.km || ''} ${c?.name?.en || ''}`.trim();
-  const remembered = getRememberedVoice(rawName, look);
-  if (remembered?.voice) return remembered.voice;
   const wSpec = WORLD_CHARS_MAP[look];
+  const autoP = c?.autoProfile || c?.autoSpec;
+  const nameInfo = rawName ? analyzeKhmerName(rawName) : null;
+  const effGenderPre = autoP?.gender || c?.gender || wSpec?.gender || nameInfo?.gender || (nameInfo?.isElderF ? 'f' : nameInfo?.isElderM ? 'm' : '') || (['sil_woman', 'don_chee', 'neang_kanya', 'apsara_dancer', 'angkor_queen'].includes(look) ? 'f' : '');
+  const remembered = getRememberedVoice(rawName, look, effGenderPre);
+  if (remembered?.voice) return remembered.voice;
   if (wSpec) {
     const f = wSpec.gender === 'f';
     if (wSpec.age === 'child') return f ? 'Leda' : 'Achird';
@@ -322,8 +342,6 @@ function edgeVoiceForCast(story, who, narrator = 'f') {
     if (wSpec.age === 'young') return f ? 'Zephyr' : 'Puck';
     return f ? 'Kore' : 'Orus';
   }
-  const autoP = c?.autoProfile || c?.autoSpec;
-  const nameInfo = rawName ? analyzeKhmerName(rawName) : null;
   const nameAge = (nameInfo?.isElderM || nameInfo?.isElderF) ? 'elder'
     : nameInfo?.isChild ? 'child'
     : nameInfo?.isYoung ? 'young'
@@ -347,7 +365,7 @@ function edgeVoiceForCast(story, who, narrator = 'f') {
     if (effGender === 'f' && !FEMALE_EDGE_VOICES.has(voice)) voice = 'Laomedeia';
     else if (effGender === 'm' && FEMALE_EDGE_VOICES.has(voice) && !['rabbit', 'mouse', 'squirrel', 'bird', 'parrot', 'cat'].includes(look)) voice = 'Puck';
   }
-  if (rawName || look) rememberCharacterVoice(rawName, { voice }, look);
+  if (rawName || look) rememberCharacterVoice(rawName, { voice }, look, effGender);
   return voice;
 }
 

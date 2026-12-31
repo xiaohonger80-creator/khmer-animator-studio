@@ -480,7 +480,7 @@ export function installKhmerAncientPack({ LOOK, LOOK_KM, OBJECTS, PROP, inHand, 
       },
       apsara_dancer: {
         skin: '#e3ae83', hair: '#1f1417', style: 'long', shirt: '#e8b93a', sleeve: 0, bottom: 'sarong', pants: '#1f8872',
-        hat: 'apsara', collar: '#f5cf64', scale: 0.96,
+        hat: 'apsara', scale: 0.96,
         _frontLayer: (c, st, hip, lean) => {
           drawChongKbenDrape(c, hip, lean, '#1f8872', '#f5cf64');
           drawGoldCollar(c, hip, lean, '#f5cf64', '#e84878');
@@ -490,7 +490,7 @@ export function installKhmerAncientPack({ LOOK, LOOK_KM, OBJECTS, PROP, inHand, 
       },
       angkor_queen: {
         skin: '#e3ae83', hair: '#221618', style: 'long', shirt: '#c82848', sleeve: 1, bottom: 'sarong', pants: '#821c38',
-        hat: 'apsara', collar: '#f5cf64', scale: 0.99,
+        hat: 'apsara', scale: 0.99,
         _backLayer: (c, st, hip, lean) => drawCapeBack(c, hip, lean, st.t || 0, '#9c1c3e', '#f5cf64'),
         _frontLayer: (c, st, hip, lean) => {
           drawSbai(c, hip, lean, '#e8b93a', '#fff2ba', -1);

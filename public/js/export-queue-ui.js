@@ -93,14 +93,16 @@ export function initExportQueueUi(studioHooks) {
           <label class="kas-exp-field">
             <span>គុណភាព & ល្បឿន</span>
             <select id="eqQuality" class="kas-cg-input">
-              <option value="720p24">720p Turbo 24fps (លឿនបំផុត ~3.5x)</option>
+              <option value="2160p">4K Ultra HD 30fps (ច្បាស់កំពូល · 28 Mbps)</option>
+              <option value="1440p">2K QHD 30fps (ច្បាស់ខ្ពស់ · 14 Mbps)</option>
+              <option value="1080p" selected>1080p Full HD 30fps (ច្បាស់បំផុត · 7.5 Mbps)</option>
+              <option value="1080p24">1080p Turbo 24fps (លឿន +25% · 6.5 Mbps)</option>
               <option value="720p">720p HD 30fps (លឿន ~2.5x · ស្រាល)</option>
-              <option value="1080p24">1080p Turbo 24fps (លឿន +25%)</option>
-              <option value="1080p">1080p Full HD 30fps (ច្បាស់បំផុត)</option>
+              <option value="720p24">720p Turbo 24fps (លឿនបំផុត ~3.5x)</option>
             </select>
           </label>
           <label class="hint" style="display:flex;gap:7px;align-items:center;padding-top:18px;cursor:pointer;">
-            <input type="checkbox" id="eqEco" checked>
+            <input type="checkbox" id="eqEco">
             <span>⚡ របៀបស្រាល (Eco)</span>
           </label>
         </div>
@@ -176,8 +178,8 @@ export function initExportQueueUi(studioHooks) {
           if (stopReq) break;
           const rTag = ratio.replace(':', 'x');
           const base = `${row._label} ${rTag}`.replace(/[\\/:*?"<>|]+/g, ' ').trim();
-          const rawQ = $('eqQuality')?.value || '720p';
-          const quality = ['1080p', '1080p24', '720p', '720p24'].includes(rawQ) ? rawQ : '720p';
+          const rawQ = $('eqQuality')?.value || window.studio?.set?.exportQuality || '1080p';
+          const quality = ['2160p', '1440p', '1080p', '1080p24', '720p', '720p24'].includes(rawQ) ? rawQ : '1080p';
           const eco = Boolean($('eqEco')?.checked);
           row._st.textContent = `🎬 ${ratio} ${quality}${eco ? ' Eco' : ''} (0%)`;
           const res = await exportMp4({
@@ -223,6 +225,9 @@ export function initExportQueueUi(studioHooks) {
     if (!story) return studioHooks?.notice?.('សូមបង្កើតរឿងសិន!');
     const d = ensureDlg();
     renderRows(story);
+    const savedQ = window.studio?.set?.exportQuality;
+    if ($('eqQuality')) $('eqQuality').value = ['2160p', '1440p', '1080p', '1080p24', '720p', '720p24'].includes(savedQ) ? savedQ : '1080p';
+    if ($('eqEco')) $('eqEco').checked = Boolean(window.studio?.set?.exportEco);
     $('eqStart').onclick = runQueue;
     $('eqMsg').textContent = '';
     if (!d.open) d.showModal();

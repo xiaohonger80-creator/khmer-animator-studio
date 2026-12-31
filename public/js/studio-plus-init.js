@@ -64,6 +64,7 @@ import { initSubtitleStylesUi } from './subtitle-styles-ui.js';
 import { installStoryMotionFx } from './story-motion-fx.js';
 import { initStoryMotionUi } from './story-motion-ui.js';
 import { initMusicAmbienceUi } from './music-ambience-ui.js';
+import { initMega60kUi } from './mega-60k-ui.js';
 
 // Immediately register sets, boat physics, furniture seating & char-lock hooks at module load
 // so saved projects referencing new interiors (`classroom`, `bedroom`, `apartment`, `library`,
@@ -132,6 +133,18 @@ export function initStudioPlus(studioHooks) {
   initSubtitleStylesUi(studioHooks);
   initStoryMotionUi(studioHooks);
   initMusicAmbienceUi(studioHooks);
+  initMega60kUi(studioHooks);
+  // Keep studio-pro.css last in <head> so the calibrated Pro Studio theme always wins the cascade
+  if (typeof document !== 'undefined') {
+    const proLink = document.querySelector('link[href="/studio-pro.css"]');
+    if (proLink) document.head.append(proLink);
+    else {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet';
+      l.href = '/studio-pro.css';
+      document.head.append(l);
+    }
+  }
   initReliabilityPack();
   initUpdateCheckerUi();
   initDesktopAuthUi();

@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#17101c">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/ai-draw.css">
+<link rel="stylesheet" href="/studio-pro.css">
 </head>
 <body>
 <header>
@@ -113,7 +114,7 @@
   <form method="dialog" id="exportForm">
     <h2>Export វីដេអូ</h2>
     <label class="col">ឈ្មោះវីដេអូ<input type="text" id="exportName" maxlength="100" spellcheck="false" autocomplete="off"></label>
-    <label class="col">គុណភាព & ល្បឿន<select id="exportQuality"><option value="1080p">1080p Full HD 30fps (ច្បាស់បំផុត)</option><option value="1080p24">1080p Turbo 24fps (លឿន +25% · បែបភាពយន្ត)</option><option value="720p">720p HD 30fps (លឿន ~2.5x · ឯកសារតូច)</option><option value="720p24">720p Turbo 24fps (លឿនបំផុត ~3.5x)</option></select></label>
+    <label class="col">គុណភាព & ល្បឿន<select id="exportQuality"><option value="2160p">4K Ultra HD 30fps (ច្បាស់កំពូល · 28 Mbps)</option><option value="1440p">2K QHD 30fps (ច្បាស់ខ្ពស់ · 14 Mbps)</option><option value="1080p">1080p Full HD 30fps (ច្បាស់បំផុត · 7.5 Mbps)</option><option value="1080p24">1080p Turbo 24fps (លឿន +25% · 6.5 Mbps)</option><option value="720p">720p HD 30fps (លឿន ~2.5x · ឯកសារតូច)</option><option value="720p24">720p Turbo 24fps (លឿនបំផុត ~3.5x)</option></select></label>
     <label class="hint" style="display:flex;gap:7px;align-items:center;margin-top:2px;cursor:pointer;"><input type="checkbox" id="exportEco"><span>⚡ របៀបស្រាល (Eco — សន្សំ CPU/GPU/កម្តៅ កុំព្យូទ័រមិនធ្ងន់)</span></label>
     <div class="col"><span>ទីតាំងដាក់វីដេអូ</span><div class="folder"><output id="exportDir"></output><button type="button" id="pickDir">ជ្រើស Folder</button></div><button type="button" id="resetDir" class="link">ប្រើ Folder ដើមវិញ (exports)</button></div>
     <p id="exportMsg" role="alert"></p>

@@ -1,7 +1,7 @@
 // Painted sets. Each place has back() (drawn once, cached) and live() (every frame).
 import { blob, shape, limb, INK, shade, basket, notes, steam, inHand, registerPropLookup, setRenderLight, getRenderLight } from './rig.js';
 import { infoOf } from './names.js';
-import { rng } from './story.js';
+import { rng } from './rng.js';
 import { OBJECTS } from './objects.js';
 const { sin, cos, PI, abs, max, min } = Math;
 
@@ -28,7 +28,7 @@ export function sky(c, S) {
   }
   if (S.weather === 'rain' || S.weather === 'storm') { c.fillStyle = 'rgba(62,74,98,.55)'; c.fillRect(0, 0, S.W, S.h + 20); }
   // Aerial perspective horizon mist band blends sky softly into distant hills/buildings
-  const hz = S.time === 'dawn' ? 'rgba(255,228,186,.34)' : S.time === 'dusk' ? 'rgba(255,176,120,.30)' : S.time === 'night' ? 'rgba(64,92,148,.22)' : 'rgba(228,248,246,.32)';
+  const hz = S.time === 'dawn' ? 'rgba(255,228,186,.34)' : S.time === 'golden_hour' ? 'rgba(255,204,118,.38)' : S.time === 'dusk' ? 'rgba(255,176,120,.30)' : S.time === 'blood_moon' ? 'rgba(165,48,54,.26)' : S.time === 'night' ? 'rgba(64,92,148,.22)' : 'rgba(228,248,246,.32)';
   c.fillStyle = grad(c, S.h - 110 * S.u, S.h + 28 * S.u, ['rgba(255,255,255,0)', hz]);
   c.fillRect(0, S.h - 110 * S.u, S.W, 138 * S.u);
 }
@@ -38,7 +38,7 @@ function hills(c, S, y, amp, col, seed) {
   for (let x = 0; x <= S.W; x += 8) { const k = x / S.W * 6 + seed; c.lineTo(x, y - (sin(k) * .5 + sin(k * 2.3 + 1) * .3 + .5) * amp); }
   c.lineTo(S.W, S.H); c.fill();
   // Soft valley fog base for multi-plane cinematic distance depth
-  const mist = S.time === 'night' ? 'rgba(28,44,82,.24)' : S.time === 'dusk' ? 'rgba(255,190,150,.18)' : 'rgba(232,248,246,.22)';
+  const mist = S.time === 'night' ? 'rgba(28,44,82,.24)' : S.time === 'blood_moon' ? 'rgba(92,24,32,.26)' : S.time === 'golden_hour' ? 'rgba(255,206,128,.22)' : S.time === 'dusk' ? 'rgba(255,190,150,.18)' : 'rgba(232,248,246,.22)';
   c.fillStyle = grad(c, y - amp * .35, y + 18 * S.u, ['rgba(255,255,255,0)', mist]);
   c.fillRect(0, y - amp * .35, S.W, amp * .35 + 18 * S.u);
 }
@@ -281,13 +281,13 @@ function crops(c, S, y, k, n, seed) {
 function flowers(c, x, y, s) { at(c, x, y, s, c => { for (let i = 0; i < 7; i++) { const a = -42 + i * 14, h = 26 + (i * 7) % 15; limb(c, [[a * .6, 0], [a, -h]], 2.4, '#4f9a45'); for (let k = 0; k < 5; k++) blob(c, a + cos(k * 1.257) * 5.5, -h + sin(k * 1.257) * 5.5, 4, 4, i % 2 ? '#fffaf0' : '#f7d9e4', 1.2); blob(c, a, -h, 3, 3, '#f3c94b', 1); } }); }
 function fireflies(c, S, col = '#ffe98a') { for (let i = 0; i < 18; i++) { const a = max(0, sin(S.t * (1 + i % 3 * .4) + i * 2.1)); c.globalAlpha = a; const x = (i * 97.3 % 100) / 100 * S.W + sin(S.t * .6 + i) * 34 * S.u, y = S.h * .65 + (i * 53.7 % 100) / 100 * (S.g - S.h * .7) + cos(S.t * .8 + i) * 17 * S.u; glow(c, x, y, 13 * S.u, col); } c.globalAlpha = 1; }
 
-const lampPost = (c, S, x, y) => at(c, x, y, S.u, c => { limb(c, [[0, 0], [0, -230], [34, -246]], 6, '#6d7680'); if (S.time === 'night' || S.time === 'dusk') glow(c, 40, -240, 110, 'rgba(255,226,150,.7)'); blob(c, 40, -242, 14, 6, '#ffe9a8', 2); });
+const lampPost = (c, S, x, y) => at(c, x, y, S.u, c => { limb(c, [[0, 0], [0, -230], [34, -246]], 6, '#6d7680'); if (S.time === 'night' || S.time === 'dusk' || S.time === 'blood_moon') glow(c, 40, -240, 110, 'rgba(255,226,150,.7)'); blob(c, 40, -242, 14, 6, '#ffe9a8', 2); });
 Object.assign(SETS, {
   // A street of Cambodian shophouses.
   town: { loop: 1,
     far(c, S) { c.fillStyle = far(S, '#9fb9c9'); const r = rng(11); for (let x = -20; x < S.W + 20;) { const w = (60 + r() * 90) * S.u, h = (90 + r() * 170) * S.u; c.fillRect(x, S.h - h, w, h + 20); x += w + r() * 22 * S.u; } },
     back(c, S) {
-      const base = S.h + 46 * S.u, w = 152 * S.u, n = Math.ceil(S.W / w), step = S.W / n, lit = S.time === 'night' || S.time === 'dusk', cols = ['#f0dca6', '#e8b4a0', '#a9cfc6', '#f2ebe2', '#c9d6ea'], signs = ['ហាងកាហ្វេ', 'ហាងលក់ទំនិញ', 'បណ្ណាគារ', 'ជាងជួសជុល', 'ឱសថស្ថាន', 'ហាងបាយ'];
+      const base = S.h + 46 * S.u, w = 152 * S.u, n = Math.ceil(S.W / w), step = S.W / n, lit = S.time === 'night' || S.time === 'dusk' || S.time === 'blood_moon', cols = ['#f0dca6', '#e8b4a0', '#a9cfc6', '#f2ebe2', '#c9d6ea'], signs = ['ហាងកាហ្វេ', 'ហាងលក់ទំនិញ', 'បណ្ណាគារ', 'ជាងជួសជុល', 'ឱសថស្ថាន', 'ហាងបាយ'];
       for (let i = 0; i < n; i++) at(c, (i + .5) * step, base, step / 152, c => {
         const h = 222 + (i * 37 % 3) * 26; shape(c, cols[i % 5], c => c.rect(-76, -h, 152, h)); shape(c, '#b04f3c', c => c.rect(-80, -h - 12, 160, 14), 2); for (const y of [-h + 24, -h + 92]) if (y < -120) { for (const x of [-54, 14]) shape(c, lit ? '#ffe2a0' : '#7fb3c4', c => c.rect(x, y, 40, 40), 2); c.strokeStyle = 'rgba(60,40,40,.6)'; c.lineWidth = 2; c.strokeRect(-66, y + 30, 132, 20); for (let k = -60; k < 66; k += 12) { c.beginPath(); c.moveTo(k, y + 30); c.lineTo(k, y + 50); c.stroke(); } }
         shape(c, lit ? '#ffd98a' : '#4d4450', c => c.rect(-62, -76, 124, 76), 2); for (let k = 0; k < 3; k++) shape(c, ['#c99757', '#8fc763', '#e0607a'][(i + k) % 3], c => c.rect(-52 + k * 37, -30, 30, 30), 1.8); shape(c, ['#2f6da3', '#c8343a', '#2f8f7a', '#7a4f9a'][i % 4], c => c.rect(-70, -106, 140, 28), 2.4); c.fillStyle = '#fff'; c.font = '700 17px "Kantumruy Pro"'; c.textAlign = 'center'; c.fillText(signs[i % 6], 0, -86);
@@ -322,7 +322,7 @@ Object.assign(SETS, {
       for (let x = -20, i = 0; x < S.W + 40; i++) {
         const w = (54 + r() * 78) * S.u, h = (140 + r() * 230) * S.u;
         c.fillStyle = far(S, cols[i % 3]); c.fillRect(x, S.h - h + 20 * S.u, w, h);
-        if (S.time === 'night' || S.time === 'dusk') {
+        if (S.time === 'night' || S.time === 'dusk' || S.time === 'blood_moon') {
           c.fillStyle = 'rgba(255,232,155,.55)';
           for (let wy = S.h - h + 38 * S.u; wy < S.h - 24 * S.u; wy += 24 * S.u)
             for (let wx = x + 10 * S.u; wx < x + w - 14 * S.u; wx += 18 * S.u) if ((wx + wy) % 3 > .5) c.fillRect(wx, wy, 9 * S.u, 11 * S.u);
@@ -331,7 +331,7 @@ Object.assign(SETS, {
       }
     },
     back(c, S) {
-      const base = S.h + 44 * S.u, lit = S.time === 'night' || S.time === 'dusk';
+      const base = S.h + 44 * S.u, lit = S.time === 'night' || S.time === 'dusk' || S.time === 'blood_moon';
       const bcols = ['#c8d8e6', '#e6d8be', '#b8ccd8', '#d9c6be', '#cdd4e0'];
       const n = max(3, Math.ceil(S.W / (175 * S.u))), step = S.W / n;
       for (let i = 0; i < n; i++) at(c, (i + .5) * step, base, step / 175, c => {
@@ -576,8 +576,8 @@ export const FRONT_PROPS = new Set(['boat']);
 export function clouds(c, S) {
   if (INDOOR.has(S.place) || S.place === 'planet') return;
   const r = rng(S.seed + 11), dark = S.weather === 'rain' || S.weather === 'storm', n = dark ? 7 : 4;
-  const bellyCol = dark ? '#3c4558' : S.time === 'dusk' ? '#c9888c' : S.time === 'dawn' ? '#c9b4b8' : S.time === 'night' ? '#2c3d62' : '#c6dfee';
-  const topCol = dark ? '#6c778e' : S.time === 'dusk' ? '#ffd2a8' : S.time === 'dawn' ? '#fff3e2' : '#fff';
+  const bellyCol = dark ? '#3c4558' : S.time === 'blood_moon' ? '#6c2c38' : S.time === 'golden_hour' ? '#d8a678' : S.time === 'dusk' ? '#c9888c' : S.time === 'dawn' ? '#c9b4b8' : S.time === 'night' ? '#2c3d62' : '#c6dfee';
+  const topCol = dark ? '#6c778e' : S.time === 'blood_moon' ? '#c4646a' : S.time === 'golden_hour' ? '#ffe5ad' : S.time === 'dusk' ? '#ffd2a8' : S.time === 'dawn' ? '#fff3e2' : '#fff';
   const drawPuff = (x, y, s, oy = 0) => {
     c.beginPath();
     for (const [a, b, q] of [[-50, 4, 24], [-20, -12, 34], [18, -8, 30], [50, 5, 22]]) {
@@ -606,8 +606,8 @@ export function tint(c, S) {
   if (a) { c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha = a; c.fillStyle = col; c.fillRect(0, 0, S.W, S.H); c.restore(); }
   // Directional key-light sun/moon atmospheric wash matched to sky() position
   if (!INDOOR.has(S.place) && S.weather !== 'storm' && S.weather !== 'rain') {
-    const sx = S.W * (S.time === 'dusk' ? .24 : .76), sy = { dawn: S.h * .6, day: S.h * .16, dusk: S.h * .65, night: S.h * .2 }[S.time];
-    const washCol = S.time === 'night' ? 'rgba(180,210,255,.10)' : S.time === 'dusk' ? 'rgba(255,190,115,.16)' : S.time === 'dawn' ? 'rgba(255,222,165,.14)' : 'rgba(255,250,220,.10)';
+    const sx = S.W * (S.time === 'dusk' || S.time === 'golden_hour' ? .24 : .76), sy = { dawn: S.h * .6, day: S.h * .16, golden_hour: S.h * .62, dusk: S.h * .65, night: S.h * .2, blood_moon: S.h * .25 }[S.time] ?? S.h * .2;
+    const washCol = S.time === 'blood_moon' ? 'rgba(210,72,68,.16)' : S.time === 'night' ? 'rgba(180,210,255,.10)' : S.time === 'golden_hour' ? 'rgba(255,204,110,.20)' : S.time === 'dusk' ? 'rgba(255,190,115,.16)' : S.time === 'dawn' ? 'rgba(255,222,165,.14)' : 'rgba(255,250,220,.10)';
     c.save(); c.globalCompositeOperation = 'screen'; glow(c, sx, sy, max(S.W, S.H) * .55, washCol); c.restore();
   }
   if (S.time !== 'day' && S.lights) { c.save(); c.globalCompositeOperation = 'screen'; for (const [x, y, r] of S.lights) glow(c, x, y, r, `rgba(255,180,90,${.42 + .04 * sin(S.t * 9)})`); c.restore(); }

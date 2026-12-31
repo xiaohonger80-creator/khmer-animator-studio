@@ -19,12 +19,18 @@ import sys
 import aiohttp
 import edge_tts
 
-CONCURRENCY = max(1, min(24, int(os.environ.get("EDGE_CONCURRENCY", "12"))))
-ATTEMPT_TIMEOUT = float(os.environ.get("EDGE_ATTEMPT_TIMEOUT", "12.0"))
+CONCURRENCY = max(1, min(48, int(os.environ.get("EDGE_CONCURRENCY", "24"))))
+ATTEMPT_TIMEOUT = float(os.environ.get("EDGE_ATTEMPT_TIMEOUT", "11.0"))
 
 
 async def main():
-    connector = aiohttp.TCPConnector(limit=CONCURRENCY * 3, keepalive_timeout=60, force_close=False)
+    connector = aiohttp.TCPConnector(
+        limit=CONCURRENCY * 3,
+        limit_per_host=CONCURRENCY * 2,
+        keepalive_timeout=120,
+        ttl_dns_cache=300,
+        force_close=False,
+    )
     sem = asyncio.Semaphore(CONCURRENCY)
     write_lock = asyncio.Lock()
     tasks = set()
@@ -106,7 +112,7 @@ async def main():
                 last_err = f"{type(exc).__name__}: {str(exc)[:140]}"
 
             if att < max_retries - 1:
-                await asyncio.sleep(min(0.8, 0.2 * (att + 1)))
+                await asyncio.sleep(min(0.5, 0.12 * (att + 1)))
 
         await emit({"id": rid, "ok": False, "err": last_err or "edge_tts_failed", "timedOut": timed_out})
 

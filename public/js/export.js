@@ -18,7 +18,11 @@ const FAST_PENDING_UPLOAD_BYTES = 48 * 1024 * 1024;
 
 async function pickVideo(width, height, bitrate, fps = FPS, eco = false) {
   if (typeof VideoEncoder === 'undefined') return null;
-  const codecs = width <= 1280 && height <= 1280
+  const codecs = Math.max(width, height) > 2560
+    ? ['avc1.640033', 'avc1.4d0033', 'avc1.640034', 'avc1.640032']
+    : Math.max(width, height) > 1920
+    ? ['avc1.640032', 'avc1.640033', 'avc1.4d0032', 'avc1.64002a']
+    : width <= 1280 && height <= 1280
     ? ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']
     : ['avc1.640028', 'avc1.4d0028', 'avc1.42e028'];
   // On Web Chrome/Edge, latencyMode:'realtime' avoids heavy B-frame lookahead stalls (~1.5x-3x faster!)
@@ -38,27 +42,32 @@ async function pickVideo(width, height, bitrate, fps = FPS, eco = false) {
 async function pickAudio() {
   if (typeof AudioEncoder === 'undefined') return null;
   for (const [codec, name] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
-    const cfg = { codec, sampleRate: RATE, numberOfChannels: 2, bitrate: 160_000 };
+    const cfg = { codec, sampleRate: RATE, numberOfChannels: 2, bitrate: 192_000 };
     if ((await AudioEncoder.isConfigSupported(cfg).catch(() => null))?.supported) return { cfg, name };
   }
   return null;
 }
 
 function resolveExportSize(ratio, quality = '1080p') {
+  const [bw, bh] = FULL[ratio] || FULL['16:9'];
   if (quality === '720p24') {
     const [w, h] = SIZES[ratio] || SIZES['16:9'];
-    return { width: w, height: h, bitrate: 2_100_000, fps: 24 };
+    return { width: w, height: h, bitrate: 2_600_000, fps: 24 };
   }
   if (quality === '720p') {
     const [w, h] = SIZES[ratio] || SIZES['16:9'];
-    return { width: w, height: h, bitrate: 2_400_000, fps: FPS };
+    return { width: w, height: h, bitrate: 3_200_000, fps: FPS };
   }
   if (quality === '1080p24') {
-    const [w, h] = FULL[ratio] || FULL['16:9'];
-    return { width: w, height: h, bitrate: 3_800_000, fps: 24 };
+    return { width: bw, height: bh, bitrate: 6_500_000, fps: 24 };
   }
-  const [w, h] = FULL[ratio] || FULL['16:9'];
-  return { width: w, height: h, bitrate: 4_200_000, fps: FPS };
+  if (quality === '1440p') {
+    return { width: Math.round(bw * 4 / 3 / 2) * 2, height: Math.round(bh * 4 / 3 / 2) * 2, bitrate: 14_000_000, fps: FPS };
+  }
+  if (quality === '2160p') {
+    return { width: bw * 2, height: bh * 2, bitrate: 28_000_000, fps: FPS };
+  }
+  return { width: bw, height: bh, bitrate: 7_500_000, fps: FPS };
 }
 
 export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco = false, streamSave = null, onProgress, cancelled }) {
@@ -120,8 +129,8 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
   stage.exportMode = true;
   stage.setSize(ratio, width);
   if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-  // Cel-shaded 2D cartoons render sharper and faster without expensive bicubic smoothing passes
-  if (stage.c && 'imageSmoothingQuality' in stage.c && !eco) stage.c.imageSmoothingQuality = 'low';
+  // High-quality smoothing keeps Khmer glyphs, outlines & scaled sprites crisp in ALL exports (including Eco)
+  if (stage.c && 'imageSmoothingQuality' in stage.c) stage.c.imageSmoothingQuality = 'high';
 
   const arrayTarget = useStream ? null : new ArrayBufferTarget();
   const target = useStream
@@ -141,7 +150,11 @@ export async function exportMp4({ tl, audio, ratio, subs, quality = '1080p', eco
             });
             if (!wr.ok) {
               const ej = await wr.json().catch(() => ({}));
-              throw new Error(ej.error || `Stream write HTTP ${wr.status}`);
+              const rawMsg = ej.error || `Stream write HTTP ${wr.status}`;
+              const hint = (wr.status === 404 || /រកមិនឃើញ Export stream/.test(rawMsg))
+                ? `${rawMsg} — សូមបិទ-បើក Server (start-cluster.bat) ឬ Desktop App ឡើងវិញ រួចសាក Export ម្តងទៀត`
+                : rawMsg;
+              throw new Error(hint);
             }
           }).catch(e => {
             streamErr ||= e;

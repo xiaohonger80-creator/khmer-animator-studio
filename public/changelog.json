@@ -1,5 +1,25 @@
 [
   {
+    "version": "1.1.14",
+    "date": "2026-12-31",
+    "title": "Pro Studio UI • 60K+ Library • 2K/4K Export • 10x Edge TTS • Zero-Config VoxCPM • Sponsor Scroll",
+    "added": [
+      "ដំឡើងរចនាប័ទ្ម Pro Studio UI ថ្មី (studio-pro.css) បែប NLE ងងឹត + មាសខ្មែរ ទាំង Web និង Desktop App របារខាងលើ ១ ជួរស្អាត និង .kas-mode-switch មិនបាក់អក្សរ",
+      "បន្ថែមបណ្ណាល័យ 60,000+ មុខ (10 ប្រភេទ × 6,000 · mega-60k-catalog.js + mega-60k-ui.js) និងប៊ូតុង 📚 60K+ ជាមួយស្វែងរក live និងដាក់ចូលរឿង ១ ចុច",
+      "បន្ថែមសុភាសិតខ្មែរ ១៥, Cold-Open Hooks ៦ និង End Cliffhangers ៤ (khmer-proverbs-pack.js) ភ្ជាប់ចូលផ្ទាំង Studio Library",
+      "បន្ថែម Export កម្រិត 2K QHD (1440p · 14 Mbps) និង 4K Ultra HD (2160p · 28 Mbps) + 1080p 7.5 Mbps + សំឡេង 192 kbps + AVC Level 5.x",
+      "បន្ថែមចលនា Sponsor (branding-overlay.js): រត់ពីឆ្វេង→ស្តាំ, ស្តាំ→ឆ្វេង, លើ→ក្រោម, ក្រោម→លើ (Loop) ឬនៅទីតាំងដដែល + Slider ល្បឿន & ចន្លោះ Gap",
+      "បន្ថែមសំឡេងបុរាណខ្មែរ 28 ឧបករណ៍ + 240 បទ (khmer-ancient-audio.js) និងសម្លៀកបំពាក់/វត្ថុបុរាណខ្មែរ 16 ឈុត + 16 វត្ថុ (khmer-ancient-pack.js)"
+    ],
+    "fixed": [
+      "បង្កើនល្បឿន Edge TTS តាម /api/edge-tts/batch-synth (24x keep-alive pool, single-flight dedup, zero-FFmpeg default fast path, single-beat bulk)",
+      "កែលម្អ Zero-Config VoxCPM-Khmer Free Online (មិនបាច់ Link/API/HF Token): parallel Promise.any probe, cooldown 90s/40s, round-robin, 6-step fast mode, maxChars=220 & ដកសារ HF Token",
+      "ជួសជុល Bug Reaction Cutaway ជាប់លើមុខអ្នកស្តាប់ (shots.js), Bug app.js ប្តូរ 1080p24/720p24, imageSmoothingQuality='high' សូម្បីពេល Eco, 4K cache cap = 2 និង Export Queue default 1080p",
+      "កែលម្អ Lip-Sync Visemes ផ្អែកលើស្រៈ/ព្យញ្ជនៈខ្មែរ (A/O/E/M) និងដក circular imports ទាំងស្រុង (0 cycles / 113 JS modules)",
+      "កែប្រអប់អក្សរ Sponsor សុទ្ធឲ្យតូចស្អាត + Thumbnail static guard + maxlength=160"
+    ]
+  },
+  {
     "version": "1.1.9",
     "date": "2026-12-29",
     "title": "ជួសជុល Auto-Update បើកវិញស្វ័យប្រវត្តិ + Story Motion FX (ព្រះអាទិត្យរះ/លិច & ពពកការគិតវីដេអូ)",

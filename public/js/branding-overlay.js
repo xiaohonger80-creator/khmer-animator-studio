@@ -18,6 +18,15 @@ export const SPONSOR_STYLES = [
   { key: 'neon',       km: 'ស៊ុមភ្លឺស្អាត (Glow)' },
 ];
 
+export const SPONSOR_MOTIONS = [
+  { key: 'static', km: '📌 នៅទីតាំងដដែល (ពីដើមដល់ចប់)' },
+  { key: 'ltr',    km: '➡️ រត់ពីឆ្វេង → ស្តាំ (Loop)' },
+  { key: 'rtl',    km: '⬅️ រត់ពីស្តាំ → ឆ្វេង (Loop)' },
+  { key: 'ttb',    km: '⬇️ រត់ពីលើ → ក្រោម (Loop)' },
+  { key: 'btt',    km: '⬆️ រត់ពីក្រោម → លើ (Loop)' },
+];
+const SPONSOR_MOTION_KEYS = new Set(SPONSOR_MOTIONS.map(m => m.key));
+
 export const WATERMARK_STYLES = [
   { key: 'shadow',   km: 'ស្រមោលស្អាត (Shadow)' },
   { key: 'pill',     km: 'ផ្ទៃកញ្ចក់ងងឹត (Pill)' },
@@ -73,6 +82,9 @@ export function defaultBranding() {
       styleManual: false,
       radius: 12,
       showOn: 'all',      // 'all' | 'scenes' | 'cards'
+      motion: 'static',   // 'static' | 'ltr' | 'rtl' | 'ttb' | 'btt'
+      speed: 120,         // px/sec at 720p base unit u (20..400)
+      gap: 60,            // loop spacing in base unit u (0..400)
     },
     watermark: {
       enabled: false,
@@ -104,6 +116,9 @@ function loadSaved() {
       if (typeof raw.showOnThumb === 'boolean') base.showOnThumb = raw.showOnThumb;
       if (raw.sponsor && typeof raw.sponsor === 'object') {
         Object.assign(base.sponsor, raw.sponsor);
+        if (!SPONSOR_MOTION_KEYS.has(base.sponsor.motion)) base.sponsor.motion = 'static';
+        base.sponsor.speed = clamp(Number(base.sponsor.speed) || 120, 20, 400);
+        base.sponsor.gap = clamp(Number.isFinite(Number(raw.sponsor.gap)) ? Number(raw.sponsor.gap) : 60, 0, 400);
         // Auto-migrate previously saved PNG/WebP/SVG logos off the old dark 'glass' box default
         if (base.sponsor.mode === 'logo' && base.sponsor.style === 'glass' && !raw.sponsor.styleManual && isTransparentImage(base.sponsor.image, base.sponsor.imageName)) {
           base.sponsor.style = 'clean';
@@ -164,29 +179,56 @@ export function computeSponsorBox(W, H, sp, imgRec) {
   const labelPx = round(clamp((isBanner ? 15 : 14) * u * (0.75 + sp.size / 65), 11 * u, 24 * u));
   const labelH = labelText ? labelPx * 1.35 : 0;
 
-  let imgW, imgH;
-  if (isBanner) {
-    const targetW = W * clamp(sp.size, 18, 96) / 100;
-    const maxH = H * 0.24;
-    imgW = targetW;
-    imgH = imgW / max(1.2, ratio);
-    if (imgH > maxH) { imgH = maxH; imgW = imgH * max(1.2, ratio); }
-    imgW = min(imgW, W - pad * 2);
-  } else {
-    const target = min(W, H) * clamp(sp.size, 6, 55) / 100;
-    if (ratio >= 1) { imgW = target * min(ratio, 2.4); imgH = imgW / ratio; }
-    else { imgH = target; imgW = imgH * ratio; }
-    const maxW = W * 0.48, maxH = H * 0.36;
-    const sc = min(1, maxW / max(1, imgW), maxH / max(1, imgH));
-    imgW *= sc; imgH *= sc;
+  const isScroll = sp.motion && sp.motion !== 'static';
+  let imgW = 0, imgH = 0;
+  if (imgRec || !labelText) {
+    if (isBanner) {
+      const targetW = W * clamp(sp.size, 18, 96) / 100;
+      const maxH = H * 0.24;
+      imgW = targetW;
+      imgH = imgW / max(1.2, ratio);
+      if (imgH > maxH) { imgH = maxH; imgW = imgH * max(1.2, ratio); }
+      imgW = min(imgW, W - pad * 2);
+    } else {
+      const target = min(W, H) * clamp(sp.size, 6, 55) / 100;
+      if (ratio >= 1) { imgW = target * min(ratio, 2.4); imgH = imgW / ratio; }
+      else { imgH = target; imgW = imgH * ratio; }
+      const maxW = W * 0.48, maxH = H * 0.36;
+      const sc = min(1, maxW / max(1, imgW), maxH / max(1, imgH));
+      imgW *= sc; imgH *= sc;
+    }
   }
 
   const innerPad = sp.style === 'clean' ? (labelH ? 6 * u : 0) : (isBanner ? 10 * u : 11 * u);
-  const boxW = max(imgW + innerPad * 2, labelText ? min(W * 0.5, labelText.length * labelPx * 0.65 + innerPad * 2) : 0);
-  const boxH = imgH + labelH + innerPad * 2 + (labelH ? 4 * u : 0);
-  const bx = pad + (clamp(sp.x, 0, 100) / 100) * max(0, W - pad * 2 - boxW);
-  const by = pad + (clamp(sp.y, 0, 100) / 100) * max(0, H - pad * 2 - boxH);
+  const estLabelW = labelText ? labelText.length * labelPx * 0.62 + innerPad * 2 : 0;
+  const maxLabelW = isScroll ? max(W * 1.4, estLabelW) : W * 0.65;
+  const boxW = max(imgW + innerPad * 2, labelText ? min(maxLabelW, estLabelW) : 0);
+  const boxH = imgH + labelH + innerPad * 2 + (imgH && labelH ? 4 * u : 0);
+  const bx = pad + (clamp(sp.x, 0, 100) / 100) * max(0, W - pad * 2 - min(boxW, W - pad * 2));
+  const by = pad + (clamp(sp.y, 0, 100) / 100) * max(0, H - pad * 2 - min(boxH, H - pad * 2));
   return { bx, by, boxW, boxH, imgW, imgH, innerPad, labelH, labelPx, labelText, u };
+}
+
+// Pure deterministic offset for continuous seamless Sponsor scrolling (LTR / RTL / TTB / BTT) across entire video!
+export function computeSponsorScrollOffset(W, H, box, sp, t = 0) {
+  const motion = sp?.motion || 'static';
+  if (motion === 'static' || !SPONSOR_MOTION_KEYS.has(motion) || !Number.isFinite(Number(t))) {
+    return { dx: 0, dy: 0 };
+  }
+  const u = box.u || min(W, H) / 720;
+  const speedPx = clamp(Number(sp.speed) || 120, 20, 400) * u;
+  const gapPx = clamp(Number.isFinite(Number(sp.gap)) ? Number(sp.gap) : 60, 0, 400) * u;
+  const timeSec = max(0, Number(t) || 0);
+  if (motion === 'ltr' || motion === 'rtl') {
+    const span = max(1, W + box.boxW + gapPx);
+    const travel = ((timeSec * speedPx) % span + span) % span;
+    const x = motion === 'ltr' ? (-box.boxW + travel) : (W + gapPx - travel);
+    return { dx: x - box.bx, dy: 0 };
+  }
+  const span = max(1, H + box.boxH + gapPx);
+  const travel = ((timeSec * speedPx) % span + span) % span;
+  const y = motion === 'ttb' ? (-box.boxH + travel) : (H + gapPx - travel);
+  return { dx: 0, dy: y - box.by };
 }
 
 function drawRoundedPath(c, x, y, w, h, r) {
@@ -211,7 +253,13 @@ function drawSponsor(c, W, H, sp, meta = {}) {
   if (!imgRec && !hasLabel) return null;
 
   const box = computeSponsorBox(W, H, sp, imgRec);
-  const { bx, by, boxW, boxH, imgW, imgH, innerPad, labelH, labelPx, labelText, u } = box;
+  const isThumb = meta.kind === 'thumb';
+  const scrollOff = (!isThumb && sp.motion && sp.motion !== 'static')
+    ? computeSponsorScrollOffset(W, H, box, sp, meta.t ?? 0)
+    : { dx: 0, dy: 0 };
+  const bx = box.bx + scrollOff.dx;
+  const by = box.by + scrollOff.dy;
+  const { boxW, boxH, imgW, imgH, innerPad, labelH, labelPx, labelText, u } = box;
   const rad = clamp(sp.radius ?? 12, 0, 32) * u;
 
   c.save();
@@ -454,14 +502,20 @@ export function drawBrandingOverlay(c, W, H, meta = {}) {
 
   if (sp?.enabled) {
     const kind = meta.kind || 'scene';
-    const imgRec = getLoadedImage(sp.image);
-    const spKey = `${W}x${H}@${px}|${kind}|${sp.mode}|${sp.label}|${sp.position}|${sp.x}|${sp.y}|${sp.size}|${sp.opacity}|${sp.style}|${sp.radius}|${sp.showOn}|${fastImgSig(sp.image, imgRec)}`;
-    const cached = getCachedLayer(_spLayerCache, spKey, W, H, px, oc => drawSponsor(oc, W, H, sp, meta));
-    if (cached) {
-      if (cached.box) c.drawImage(cached.canvas, 0, 0, W, H);
-      spBox = cached.box;
-    } else {
+    const isScrolling = kind !== 'thumb' && sp.motion && sp.motion !== 'static';
+    if (isScrolling) {
+      // Direct translate render for looping LTR/RTL/TTB/BTT so wide banners/text never clip at canvas edges!
       spBox = drawSponsor(c, W, H, sp, meta);
+    } else {
+      const imgRec = getLoadedImage(sp.image);
+      const spKey = `${W}x${H}@${px}|${kind}|${sp.mode}|${sp.label}|${sp.position}|${sp.x}|${sp.y}|${sp.size}|${sp.opacity}|${sp.style}|${sp.radius}|${sp.showOn}|${fastImgSig(sp.image, imgRec)}`;
+      const cached = getCachedLayer(_spLayerCache, spKey, W, H, px, oc => drawSponsor(oc, W, H, sp, { ...meta, t: 0 }));
+      if (cached) {
+        if (cached.box) c.drawImage(cached.canvas, 0, 0, W, H);
+        spBox = cached.box;
+      } else {
+        spBox = drawSponsor(c, W, H, sp, meta);
+      }
     }
   } else if (_spLayerCache.canvas) {
     _spLayerCache.canvas.width = 0; _spLayerCache.canvas.height = 0; _spLayerCache = { key: '', canvas: null, box: null };
@@ -555,7 +609,17 @@ function previewRatio() {
   return window.studio?.set?.ratio || '16:9';
 }
 
-function drawPreview() {
+let previewRaf = 0;
+let previewStartMs = 0;
+
+function stopPreviewLoop() {
+  if (previewRaf) {
+    cancelAnimationFrame(previewRaf);
+    previewRaf = 0;
+  }
+}
+
+function drawPreview(tOverride = null) {
   const cv = $('brdPreview');
   if (!cv) return;
   const ratio = previewRatio();
@@ -582,7 +646,9 @@ function drawPreview() {
   c.strokeRect(16, 16, W - 32, H - 32);
   c.restore();
 
-  lastBoxes = drawBrandingOverlay(c, W, H, { kind: 'scene' });
+  const motionOn = branding.sponsor.enabled && branding.sponsor.motion && branding.sponsor.motion !== 'static';
+  const prevT = tOverride !== null ? tOverride : (motionOn ? max(0, (performance.now() - previewStartMs) / 1000) : 0);
+  lastBoxes = drawBrandingOverlay(c, W, H, { kind: 'scene', t: prevT });
   // Highlight currently edited element with subtle dashed gold selection box
   const activeBox = activeTab === 'sponsor' ? lastBoxes.spBox : (lastBoxes.wmBox && !lastBoxes.wmBox.tiled ? lastBoxes.wmBox : null);
   if (activeBox) {
@@ -590,6 +656,22 @@ function drawPreview() {
     c.strokeStyle = 'rgba(243, 201, 75, 0.9)'; c.lineWidth = 3; c.setLineDash([8, 6]);
     c.strokeRect(activeBox.x - 3, activeBox.y - 3, activeBox.w + 6, activeBox.h + 6);
     c.restore();
+  }
+
+  // Run lightweight preview animation loop ONLY while modal is open & Sponsor scrolling is active
+  if (modal?.open && motionOn) {
+    if (!previewStartMs) previewStartMs = performance.now();
+    if (!previewRaf) {
+      previewRaf = requestAnimationFrame(() => {
+        previewRaf = 0;
+        if (modal?.open && branding.sponsor.enabled && branding.sponsor.motion !== 'static') {
+          drawPreview();
+        }
+      });
+    }
+  } else {
+    stopPreviewLoop();
+    previewStartMs = 0;
   }
 }
 
@@ -663,6 +745,10 @@ function syncForm() {
   $('brdSpRad').value = sp.radius ?? 12; $('brdSpRadVal').textContent = `${round(sp.radius ?? 12)}px`;
   $('brdSpStyle').value = sp.style || 'clean';
   $('brdSpShowOn').value = sp.showOn || 'all';
+  if ($('brdSpMotion')) $('brdSpMotion').value = SPONSOR_MOTION_KEYS.has(sp.motion) ? sp.motion : 'static';
+  if ($('brdSpSpeed')) { $('brdSpSpeed').value = round(sp.speed ?? 120); $('brdSpSpeedVal').textContent = `${round(sp.speed ?? 120)} px/s`; }
+  if ($('brdSpGap')) { $('brdSpGap').value = round(sp.gap ?? 60); $('brdSpGapVal').textContent = `${round(sp.gap ?? 60)} px`; }
+  if ($('brdSpMotionOpts')) $('brdSpMotionOpts').hidden = !sp.motion || sp.motion === 'static';
   for (const b of $('brdSpPosGrid').children) b.setAttribute('aria-pressed', String(b.dataset.pos === sp.position));
 
   $('brdWmOn').checked = Boolean(wm.enabled);
@@ -723,7 +809,13 @@ function ensureModal() {
               <input type="file" id="brdSpFile" accept="image/*" hidden>
             </div>
 
-            <label class="brd-row"><span>ពាក្យភ្ជាប់ (ស្រេចចិត្ត)</span><input type="text" id="brdSpLabel" maxlength="60" placeholder="ឧ. ឧបត្ថម្ភដោយ / Sponsored by"></label>
+            <label class="brd-row"><span>ពាក្យភ្ជាប់ / អក្សររត់</span><input type="text" id="brdSpLabel" maxlength="160" placeholder="ឧ. ឧបត្ថម្ភដោយ / Sponsored by · លេខទូរស័ព្ទ..."></label>
+
+            <label class="brd-row"><span>ចលនា Sponsor (Motion)</span><select id="brdSpMotion"></select></label>
+            <div id="brdSpMotionOpts" class="brd-sliders" hidden>
+              <label><span>ល្បឿនរត់ (Speed)</span><input type="range" id="brdSpSpeed" min="20" max="400" step="5"><output id="brdSpSpeedVal"></output></label>
+              <label><span>ចន្លោះ Loop (Gap)</span><input type="range" id="brdSpGap" min="0" max="400" step="10"><output id="brdSpGapVal"></output></label>
+            </div>
 
             <div class="brd-block">
               <span class="brd-lbl">ទីតាំង Sponsor</span>
@@ -796,6 +888,7 @@ function ensureModal() {
 
   // Populate dropdowns & preset buttons
   $('brdSpStyle').replaceChildren(...SPONSOR_STYLES.map(s => el('option', { value: s.key, textContent: s.km })));
+  $('brdSpMotion').replaceChildren(...SPONSOR_MOTIONS.map(m => el('option', { value: m.key, textContent: m.km })));
   $('brdWmStyle').replaceChildren(...WATERMARK_STYLES.map(s => el('option', { value: s.key, textContent: s.km })));
 
   $('brdSpPosGrid').replaceChildren(...POS_PRESETS_SPONSOR.map(p => {
@@ -812,7 +905,8 @@ function ensureModal() {
   }));
 
   // Sponsor handlers
-  $('brdClose').onclick = () => modal.close();
+  $('brdClose').onclick = () => { stopPreviewLoop(); modal.close(); };
+  modal.addEventListener('close', stopPreviewLoop);
   $('brdSpOn').onchange = e => { branding.sponsor.enabled = e.target.checked; notifyStudio(); };
   $('brdSpModeLogo').onclick = () => {
     branding.sponsor.mode = 'logo';
@@ -851,6 +945,9 @@ function ensureModal() {
   $('brdSpRad').oninput = e => { branding.sponsor.radius = +e.target.value; syncForm(); notifyStudio(); };
   $('brdSpStyle').onchange = e => { branding.sponsor.style = e.target.value; branding.sponsor.styleManual = true; notifyStudio(); };
   $('brdSpShowOn').onchange = e => { branding.sponsor.showOn = e.target.value; notifyStudio(); };
+  $('brdSpMotion').onchange = e => { branding.sponsor.motion = e.target.value; previewStartMs = performance.now(); syncForm(); notifyStudio(); };
+  $('brdSpSpeed').oninput = e => { branding.sponsor.speed = +e.target.value; syncForm(); notifyStudio(); };
+  $('brdSpGap').oninput = e => { branding.sponsor.gap = +e.target.value; syncForm(); notifyStudio(); };
 
   // Watermark handlers
   $('brdWmOn').onchange = e => { branding.watermark.enabled = e.target.checked; notifyStudio(); };

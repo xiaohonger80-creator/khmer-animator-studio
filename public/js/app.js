@@ -127,7 +127,7 @@ async function produce() {
       // Strictly block watching / exporting until ALL voices are generated!
       audio = null;
       dirty = true;
-      notice(`🔒 មិនទាន់អាចមើល ឬ Export វីដេអូបានទេ — នៅខ្វះសម្លេង ${kmNum(failedVoices)} ប្រយោគ។${v.lastError ? ` (${v.lastError.slice(0, 140)})` : ' សូមពិនិត្យអ៊ីនធឺណិត ឬ HF Token។'}`, ['បញ្ចូលសម្លេងបន្តឲ្យចប់', () => produce()]);
+      notice(`🔒 មិនទាន់អាចមើល ឬ Export វីដេអូបានទេ — នៅខ្វះសម្លេង ${kmNum(failedVoices)} ប្រយោគ។${v.lastError ? ` (${v.lastError.slice(0, 140)})` : ' សូមពិនិត្យអ៊ីនធឺណិត ឬប្តូរទៅ Edge TTS បណ្តោះអាសន្ន។'}`, ['បញ្ចូលសម្លេងបន្តឲ្យចប់', () => produce()]);
       return false;
     }
     step('កំពុងបង្កើតភ្លេង និងសម្លេងបរិយាកាស', .78);
@@ -439,7 +439,7 @@ $('exportNo').onclick = () => $('exportBox').close();
 $('exportForm').onsubmit = e => {
   e.preventDefault();
   if ($('exportGo').disabled) return;
-  if ($('exportQuality')) { set.exportQuality = $('exportQuality').value === '720p' ? '720p' : '1080p'; persist(); }
+  if ($('exportQuality')) { const qv = $('exportQuality').value; set.exportQuality = ['2160p', '1440p', '1080p', '1080p24', '720p', '720p24'].includes(qv) ? qv : '1080p'; persist(); }
   if ($('exportEco')) { set.exportEco = Boolean($('exportEco').checked); persist(); }
   $('exportBox').close();
   runExport($('exportName').value.trim() || slug());
@@ -454,7 +454,7 @@ function releaseDoneVideo() {
 async function runExport(name) {
   if ((!audio || dirty) && !(await produce())) return; pause();
   if (failedVoices) return; // the notice already offers a retry; never export a film with missing voices
-  const quality = ['1080p', '1080p24', '720p', '720p24'].includes(set.exportQuality) ? set.exportQuality : '1080p';
+  const quality = ['2160p', '1440p', '1080p', '1080p24', '720p', '720p24'].includes(set.exportQuality) ? set.exportQuality : '1080p';
   const job = startBusy(`កំពុង Export វីដេអូ (${quality})`), started = performance.now();
   let res = null, doneMeta = null, errObj = null;
   try {

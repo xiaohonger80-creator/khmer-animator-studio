@@ -145,7 +145,7 @@ function populateSelects() {
   if ($('vcmCloneMode')) $('vcmCloneMode').value = sp.cloneMode || 'reference';
   if ($('vcmMastering')) $('vcmMastering').value = sp.mastering || 'cinema';
   if ($('vcmEmoMode')) $('vcmEmoMode').value = sp.emotionStyleMode || 'strict';
-  if ($('vcmSpeed')) $('vcmSpeed').value = sp.speedMode || 'balanced';
+  if ($('vcmSpeed')) $('vcmSpeed').value = sp.speedMode || 'fast';
   if ($('vcmUseTag')) $('vcmUseTag').checked = sp.useStyleTag !== false;
   if ($('vcmCleanNoise')) $('vcmCleanNoise').checked = sp.cleanRefNoise !== false;
   if ($('vcmSingleVoiceAll')) $('vcmSingleVoiceAll').checked = Boolean(sp.singleVoiceAllRoles);
@@ -274,19 +274,25 @@ function ensureModal() {
       </div>
       <p id="vcmHealthPill" style="margin:0;font-size:12px;font-weight:700"></p>
 
-      <div class="kas-qc-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
-          <strong>☁ Cloud GPU Pool (Optional · មិនដាក់ URL/Token ក៏ប្រើ Free HF VoxPocket v6 បាន!)</strong>
-          <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="vcmAutoFailover" checked> ⚡ Auto-Switch ពេល API Error</label>
+      <div class="kas-qc-card" style="border-color:#38bdf866;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <strong>🆓 Zero-Config Online (មិនបាច់ Link · មិនបាច់ API · មិនបាច់ HF Token!)</strong>
+          <span style="font-size:11.5px;color:#86efac;">⚡ Multi-Space Auto-Failover + 6-Step Fast Mode</span>
         </div>
-        <div id="vcmPoolRows" style="display:grid;gap:7px;"></div>
-        <div class="kas-pk-actions" style="margin-top:8px;">
-          <button type="button" id="vcmAddEpBtn" class="kas-cg-btn-sm">+ Add GPU Link</button>
-          <button type="button" id="vcmTestAllBtn" class="kas-cg-btn-sm">🔍 Test All</button>
-          <button type="button" id="vcmSavePoolBtn" class="kas-primary-btn">💾 Save Pool &amp; Connect</button>
-          <button type="button" id="vcmHealthBtn" class="kas-cg-btn-sm">🩺 Health</button>
-        </div>
-        <div id="vcmHealthBox" hidden style="margin-top:6px;padding:7px 9px;border-radius:8px;border:1px solid #334155;background:rgba(15,23,42,.65);font-size:11.5px;white-space:pre-wrap;"></div>
+        <details style="margin-top:6px;">
+          <summary style="cursor:pointer;font-size:12px;color:#cbd5e1;">☁ Cloud GPU Link ផ្ទាល់ខ្លួន (Optional — មិនបាច់ដាក់ក៏ប្រើ VoxCPM-Khmer Free បាន)</summary>
+          <div style="display:flex;justify-content:flex-end;margin:6px 0;">
+            <label style="font-size:12px;display:inline-flex;align-items:center;gap:5px;"><input type="checkbox" id="vcmAutoFailover" checked> ⚡ Auto-Switch ពេល API Error</label>
+          </div>
+          <div id="vcmPoolRows" style="display:grid;gap:7px;"></div>
+          <div class="kas-pk-actions" style="margin-top:8px;">
+            <button type="button" id="vcmAddEpBtn" class="kas-cg-btn-sm">+ Add GPU Link</button>
+            <button type="button" id="vcmTestAllBtn" class="kas-cg-btn-sm">🔍 Test All</button>
+            <button type="button" id="vcmSavePoolBtn" class="kas-primary-btn">💾 Save Pool &amp; Connect</button>
+            <button type="button" id="vcmHealthBtn" class="kas-cg-btn-sm">🩺 Health</button>
+          </div>
+          <div id="vcmHealthBox" hidden style="margin-top:6px;padding:7px 9px;border-radius:8px;border:1px solid #334155;background:rgba(15,23,42,.65);font-size:11.5px;white-space:pre-wrap;"></div>
+        </details>
       </div>
 
       <h4 class="kas-cfx-h">🎬 កំណត់សម្លេងសម្រាប់សាច់រឿង (Story Roles &amp; Zero-Noise)</h4>
@@ -309,9 +315,9 @@ function ensureModal() {
         </label>
         <label class="kas-exp-field"><span>⚡ Steps Quality</span>
           <select id="vcmSpeed" class="kas-cg-input">
-            <option value="fast">Fast (10 steps)</option>
-            <option value="balanced">Balanced (12 steps)</option>
-            <option value="studio">Crisp Studio (20 steps)</option>
+            <option value="fast">⚡ Fast Online (6 steps · លឿនបំផុត)</option>
+            <option value="balanced">Balanced (8 steps · ច្បាស់ល្អ)</option>
+            <option value="studio">Crisp Studio (20 / 10 HF steps)</option>
           </select>
         </label>
       </div>

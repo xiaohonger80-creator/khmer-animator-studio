@@ -2,7 +2,7 @@ import { INFO, BEAST_KM, HELD_TOO, WEARABLE, SHOULDERABLE, HEADABLE } from './na
 import { WORLD_PLACES_DICT, WORLD_PLACES_LIST, WORLD_LOOKS_KEYS, WORLD_PROP_KEYS } from './world-pack-data.js';
 import { SCARY_LOOK_KEYS, SCARY_PLACE_DICT, SCARY_INDOOR_PLACES } from './scary-horror-pack.js';
 import { LEGENDS_LOOK_KEYS } from './legends-heroes-pack.js';
-import { KHMER_ANCIENT_LOOK_KEYS, KHMER_ANCIENT_OBJECT_KEYS } from './khmer-ancient-pack.js';
+import { KHMER_ANCIENT_LOOK_KEYS, KHMER_ANCIENT_OBJECT_KEYS, KHMER_ANCIENT_HAND_KEYS, KHMER_ANCIENT_OBJECT_INFO } from './khmer-ancient-pack.js';
 import { BATTLE_PLACE_DICT } from './battle-pack.js';
 import { EPIC_PLACE_DICT } from './epic-places-pack.js';
 // Everything a story may refer to. Shared by the browser and the server (AI schema).
@@ -59,7 +59,7 @@ export const ACTIONS = {
   ...Object.fromEntries(Object.entries(SHOULDERABLE).map(([k, km]) => ['shoulder:' + k, 'លី' + km])),
   ...Object.fromEntries(Object.entries(HEADABLE).map(([k, km]) => ['head:' + k, 'ទូល' + km])),
   ...Object.fromEntries([...Object.entries(INFO).filter(([, o]) => o.hand).map(([k, o]) => [k, o.km[0]]), ...Object.entries(HELD_TOO)].map(([k, km]) => ['hold:' + k, 'កាន់' + km])),
-  ...Object.fromEntries([...Object.entries(HELD_TOO), ['bag', 'កាបូប'], ['lantern', 'ចង្កៀង'], ['phone', 'ទូរស័ព្ទ'], ['letter', 'សំបុត្រ'], ['key', 'កូនសោ'], ['gift', 'កាដូ'], ['cup', 'ពែង'], ['bottle', 'ដប'], ['plate', 'ចាន'], ['medicine', 'ថ្នាំ'], ['umbrella', 'ឆ័ត្រ'], ['backpack', 'កាតាប'], ['suitcase', 'វ៉ាលី'], ['sword', 'ដាវ']].map(([k, km]) => ['give:' + k, 'ហុច/ឱ្យ' + km])),
+  ...Object.fromEntries([...Object.entries(HELD_TOO), ...KHMER_ANCIENT_HAND_KEYS.map(k => [k, KHMER_ANCIENT_OBJECT_INFO[k].km[0]]), ['bag', 'កាបូប'], ['lantern', 'ចង្កៀង'], ['phone', 'ទូរស័ព្ទ'], ['letter', 'សំបុត្រ'], ['key', 'កូនសោ'], ['gift', 'កាដូ'], ['cup', 'ពែង'], ['bottle', 'ដប'], ['plate', 'ចាន'], ['medicine', 'ថ្នាំ'], ['umbrella', 'ឆ័ត្រ'], ['backpack', 'កាតាប'], ['suitcase', 'វ៉ាលី'], ['sword', 'ដាវ']].map(([k, km]) => ['give:' + k, 'ហុច/ឱ្យ' + km])),
 };
 export const ROLES = ['h', 'f', 'e', 'x', 'a', 'b', 'c', 'd', 'g', 'k']; // up to ten people in a story
 // How a scene begins: at once, after time has passed, somewhere else at the same time, or as a new part.

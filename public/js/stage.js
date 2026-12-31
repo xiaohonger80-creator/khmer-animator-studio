@@ -286,6 +286,22 @@ export function subtitleCards(c, b, lang, width, font) {
   });
 }
 
+// Maps active Khmer / Latin dialogue text character at normalized progress [0..1) to a mouth viseme ('A'|'O'|'E'|'M').
+function visemeAt(text, frac) {
+  const s = String(text || '').replace(/[\u200B-\u200D\uFEFF\s។៕!?.,;:៖"«»()]+/g, '');
+  if (!s) return null;
+  const idx = min(s.length - 1, max(0, floor(frac * s.length)));
+  const ch = s[idx];
+  const prev = idx > 0 ? s[idx - 1] : '';
+  // Khmer & Latin labial consonants (M/B/P/V)
+  if (/[មបពភវmbpvMBPV]/.test(ch) && !/[ាែៃោៅូុ]/.test(s[idx + 1] || '')) return 'M';
+  // Round vowels (O/U)
+  if (/[ូុោៅួអឱឲឧឩooOuUwW]/.test(ch) || /[ូុោៅួ]/.test(prev)) return 'O';
+  // Spread / front vowels (E/I)
+  if (/[ីិេើឿៀឹឺឥឦeEiIyY]/.test(ch) || /[ីិេើឿៀ]/.test(prev)) return 'E';
+  return 'A';
+}
+
 export class Stage {
   constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.cache = new Map(); this.subs = new Map(); this._fitCache = new Map(); this.setRatio('16:9', 1); }
   setRatio(ratio, pixel) {
@@ -317,7 +333,8 @@ export class Stage {
       S.noSky = true; SETS[scene.place].back(c, S); b = { img: o, windows: S.windows };
       if (SETS[scene.place].far) { b.far = document.createElement('canvas'); b.far.width = o.width; b.far.height = o.height; const k = b.far.getContext('2d'); k.scale(this.px, this.px); SETS[scene.place].far(k, S); }
       if (!INDOOR.has(scene.place) && scene.place !== 'planet') { b.sky = document.createElement('canvas'); b.sky.width = o.width; b.sky.height = o.height; const k = b.sky.getContext('2d'); k.scale(this.px, this.px); S.noSky = false; sky(k, S); }
-      if (this.cache.size > 3) this.cache.delete(this.cache.keys().next().value);
+      const maxCache = this.canvas.width > 2000 ? 2 : 3;
+      while (this.cache.size >= maxCache) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, b);
     }
     S.windows = b.windows; return b;
@@ -454,11 +471,12 @@ export class Stage {
       else if (moving || (MOVERS.has(act) && s.x1 !== s.x0)) dir = s.x1 >= s.x0 ? 1 : -1;
       else { let m = 0, n = 0; for (const b of scene.actors) if (b.role !== a.role && abs(st[b.role].x) < 1.2) { if (beat?.who === b.role) { m = st[b.role].x; n = 1; break; } m += st[b.role].x; n++; } if (s.action === 'run' || s.action === 'push') dir = 1; else dir = n ? (m / n >= x ? 1 : -1) : x <= .12 ? 1 : -1; }
       const voice = beat?.clip ? beat.clip.env[floor((t - beat.v0) * 50)] || 0 : abs(sin(t * 11)) * abs(sin(t * 4.1 + 1)) * .7, mouth = talk ? voice : 0;
+      const viseme = talk ? visemeAt(beat?.km || beat?.en || '', clamp((t - beat.v0) / max(0.08, (beat.v1 || beat.v0 + 1) - beat.v0), 0, 0.999)) : null;
       const ghostFade = cast.look === 'ghost' && s.action === 'wave' ? max(0, 1 - since / max(1, end - s.t - 1)) : undefined;
       if (rides(scene, s.action)) {
         const d = facing(tr, at), r = RIDES[s.action], own = (far(x) - far(0)) / scale, v = moving ? r.roll : abs(pace), m = { roll: (own + trav / scale) * d / LOOK[cast.look].scale, go: clamp(v / r.roll, 0, 1), t: lt + off, dark: scene.time === 'night' && !INDOOR.has(scene.place), riders: aboard.length, trailer: cargo.trailer, cargoItems: cargo.cargoItems };
         let p = r.pose ? ridePose(s.action, m, s.gesture, lt + off) : poseAt('row', v > 1 || s.action === 'row' ? lt : 0); if (since < .38 && prev && !rides(scene, prev.action)) p = blendPose(poseAt(prev.action === 'talk' ? 'idle' : prev.action, s.t - prev.t + since), p, since / .38);
-        const guests = a.role !== driver ? [] : aboard.map((g, i) => { const q = st[g.role].s; return { role: g.role, look: tl.story.cast[g.role].look, gesture: q.gesture, emo: q.emo, mouth: speaking === g.role ? voice : 0, t: lt + i + 1, seed: i + 1 }; });
+        const guests = a.role !== driver ? [] : aboard.map((g, i) => { const q = st[g.role].s; return { role: g.role, look: tl.story.cast[g.role].look, gesture: q.gesture, emo: q.emo, mouth: speaking === g.role ? voice : 0, viseme: speaking === g.role ? viseme : null, t: lt + i + 1, seed: i + 1 }; });
         const rx = far(x), ry = S.g + (r.water ? 8 * S.u : 0), Lsc = LOOK[cast.look].scale, rsc = 1.5 * S.u * Lsc;
         heads[a.role] = actorHeadWorld(rx, ry, p, cast.look, d, 1.5 * S.u);
         guests.forEach((g, gi) => {
@@ -466,19 +484,19 @@ export class Stage {
           const gp = passengerPose(s.action, seat[1] * Lsc / GL, g.gesture, g.t);
           heads[g.role] = actorHeadWorld(rx + seat[0] * rsc * d, ry, gp, g.look, d, 1.5 * S.u);
         });
-        this.drawRide(S, s.action, rx, d, cast.look, p, { emo: s.emo, mouth, t: lt + off, seed: off }, m, guests); continue;
+        this.drawRide(S, s.action, rx, d, cast.look, p, { emo: s.emo, mouth, viseme, t: lt + off, seed: off }, m, guests); continue;
       }
       if (s.action === 'sleep' && bed && since > .3) {
         const bx = X(bed.x) - 6 * S.u, by = depth(bed) - 62 * S.u * 1.45 + 8 * S.u;
         heads[a.role] = actorHeadWorld(bx, by, pose, cast.look, 1, scale * .9);
-        c.save(); c.translate(bx, by); drawActor(c, { pose, look: cast.look, dir: 1, scale: scale * .9, emo: s.emo, mouth, t: lt + off, seed: off, noShadow: 1 }); c.translate(6 * S.u, 0); c.scale(1.45 * S.u, 1.45 * S.u); blanket(c); c.restore(); continue;
+        c.save(); c.translate(bx, by); drawActor(c, { pose, look: cast.look, dir: 1, scale: scale * .9, emo: s.emo, mouth, viseme, t: lt + off, seed: off, noShadow: 1 }); c.translate(6 * S.u, 0); c.scale(1.45 * S.u, 1.45 * S.u); blanket(c); c.restore(); continue;
       }
       if (s.action === 'swim' && (scene.place === 'river' || scene.place === 'lake')) { // realistic swimming with splashes, kick foam & submerged crest!
         const sx = X(x), y = S.g - 66 * S.u + sin((lt + off) * 3.4) * 2.6 * S.u;
         heads[a.role] = actorHeadWorld(sx, y, pose, cast.look, dir, scale * .82);
         drawSwimWaterBack(c, sx, y, S.u * 1.15, dir, lt + off);
         c.save(); c.beginPath(); c.rect(sx - 260 * S.u, 0, 520 * S.u, y + 6 * S.u); c.clip(); c.translate(sx, y);
-        drawActor(c, { pose, look: cast.look, dir, scale: scale * .82, emo: s.emo, mouth, t: lt + off, seed: off, noShadow: 1 });
+        drawActor(c, { pose, look: cast.look, dir, scale: scale * .82, emo: s.emo, mouth, viseme, t: lt + off, seed: off, noShadow: 1 });
         c.restore();
         drawSwimWaterFront(c, sx, y, S.u * 1.15, dir, lt + off);
         continue;
@@ -495,7 +513,7 @@ export class Stage {
         c.beginPath(); c.ellipse(ax, S.g + 2, 34 * scale * crowd, 7 * scale * crowd, 0, 0, PI * 2); c.fill();
       }
       this._beforeActor?.(c, a, pose, ax, ay, dir, scale * crowd, cast.look, lt + off, actCtx);
-      c.save(); c.translate(ax, ay); drawActor(c, { pose, look: cast.look, dir, scale: scale * crowd, emo: s.emo, mouth, t: lt + off, seed: off, alpha: ghostFade }); c.restore();
+      c.save(); c.translate(ax, ay); drawActor(c, { pose, look: cast.look, dir, scale: scale * crowd, emo: s.emo, mouth, viseme, t: lt + off, seed: off, alpha: ghostFade }); c.restore();
       this._afterActor?.(c, a, pose, ax, ay, dir, scale * crowd, cast.look, lt + off, actCtx);
       if (isGiver || isReceiver) handWorld[a.role] = actorHandWorld(ax, ay, pose, cast.look, dir, scale * crowd);
       if (pose.prop === 'lantern' || pose.prop === 'hold:lantern') S.lights.push([X(x) + dir * 60 * S.u, S.g - 190 * S.u, 360 * S.u]);

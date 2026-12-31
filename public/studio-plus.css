@@ -755,6 +755,9 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
   gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 .kas-sfx-cell { display: flex; gap: 4px; align-items: stretch; }
 .kas-sfx-btn {

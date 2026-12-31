@@ -137,6 +137,22 @@ export function planShots(seg, cast, lang, { at, riding, changed }) {
       if (i && !says && shot.size !== 'prop') { const named = roles.filter(r => cast[r].name[lang] && part.includes(cast[r].name[lang]) && seen(r, t)); if (named.length && !named.some(r => shot.who?.includes(r))) shot = { size: named.length > 1 ? 'full' : 'mid', who: named.slice(0, 3) }; }
       add(t, shot);
     });
+    // Mid-sentence Reaction Cutaway: on dramatic '!' reveals, show listener reaction and cleanly return to speaker!
+    // Guaranteed gap >= SHORTEST (0.95s) so return cuts are never silently dropped.
+    if (says && /[!]/.test(text)) {
+      const listener = roles.find(r => r !== says && seen(r, t0 + D * 0.52));
+      if (listener) {
+        if (cuts.length === 1 && D >= 4.4) {
+          add(t0 + D * 0.48, { size: 'close', who: [listener] });
+          add(t0 + D * 0.76, { size: 'mid', who: [says] });
+        } else if (cuts.length === 2 && out.at(-1)?.who?.[0] === listener) {
+          const tail = b.t1 - out.at(-1).t;
+          if (tail >= SHORTEST * 2) {
+            add(out.at(-1).t + max(SHORTEST, tail * 0.48), { size: 'mid', who: [says] });
+          }
+        }
+      }
+    }
   });
   return out;
 }

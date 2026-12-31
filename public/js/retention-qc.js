@@ -179,7 +179,7 @@ export async function exportViralTeaser(seconds = 15, { onProgress, cancelled } 
   const { exportMp4 } = await import('./export.js');
   const res = await exportMp4({
     tl: subTl, audio: subAudio, ratio: '9:16', subs: st.set?.subs || 'km',
-    quality: ['1080p', '1080p24', '720p', '720p24'].includes(st.set?.exportQuality) ? st.set.exportQuality : '1080p',
+    quality: ['2160p', '1440p', '1080p', '1080p24', '720p', '720p24'].includes(st.set?.exportQuality) ? st.set.exportQuality : '1080p',
     eco: Boolean(st.set?.exportEco),
     streamSave: { name, headers: getExportHeaders() },
     cancelled: cancelled || (() => false),
