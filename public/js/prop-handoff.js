@@ -7,6 +7,7 @@
 //      arc from Giver's palm to Receiver's palm, and Receiver persistently holds it on following beats!
 import { infoOf, inUse, HELD_TOO, WEARABLE, SHOULDERABLE, HEADABLE, findThings } from './names.js';
 import { LOOK, inHand } from './rig.js';
+import { KHMER_ANCIENT_HAND_KEYS } from './khmer-ancient-pack.js';
 
 const { sin, cos, abs, max, min, PI } = Math;
 const clamp = (v, a, b) => max(a, min(b, v));
@@ -35,6 +36,7 @@ const EXTRA_HAND_PROPS = new Set([
   'books', 'flowers', 'basket', 'money', 'trophy', 'gift', 'bag', 'backpack',
   'suitcase', 'briefcase', 'shoppingbag', 'birthday', 'radio', 'ball', 'jar',
   'chest', 'ricesack', 'sack', 'log', 'chapei', 'bamboo', 'ladder',
+  ...KHMER_ANCIENT_HAND_KEYS,
 ]);
 
 export function isCarryableProp(name) {

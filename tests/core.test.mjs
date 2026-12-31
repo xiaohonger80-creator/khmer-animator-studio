@@ -2168,3 +2168,242 @@ test('Universal prop auto-carry & hand-to-hand passing (fixes stranded bag on st
   };
   assert.equal(ph.computeScenePropPlan(sgAnchored, cast).hiddenProps.has('bag'), false);
 });
+
+test('Traditional & Ancient Khmer Audio Pack: 28 stereo solo instruments + 240 curated tracks + auto-match + cinema/UI integration', async () => {
+  const ka = await import('../public/js/khmer-ancient-audio.js');
+  const lib = await import('../public/js/music-ambience-library.js');
+  const { SFX_BOARD_ITEMS, synthSfx, injectCinemaAudio } = await import('../public/js/cinema-audio.js');
+
+  // 1. Existing 1,000-sound library stays strictly untouched
+  assert.equal(lib.SOUND_LIBRARY.length, 1000);
+  assert.equal(lib.MUSIC_LIBRARY.length, 500);
+  assert.equal(lib.AMBIENCE_LIBRARY.length, 500);
+
+  // 2. 28 Traditional Khmer solo instrument & ceremonial SFX hits (finite, stereo, bounded <= 0.90)
+  assert.equal(ka.KHMER_ANCIENT_SFX_LIST.length, 28);
+  for (const item of ka.KHMER_ANCIENT_SFX_LIST) {
+    assert.ok(SFX_BOARD_ITEMS.some(i => i.key === item.key), `SFX_BOARD_ITEMS missing ${item.key}`);
+    const st = ka.synthKhmerAncientStereo(item.key, 202);
+    assert.ok(st && st.length > 48000, `Expected >1s audio for ${item.key}`);
+    let pk = 0, diff = 0;
+    for (let i = 0; i < st.length; i += 24) {
+      assert.ok(Number.isFinite(st.L[i]) && Number.isFinite(st.R[i]));
+      pk = Math.max(pk, Math.abs(st.L[i]), Math.abs(st.R[i]));
+      diff += Math.abs(st.L[i] - st.R[i]);
+    }
+    assert.ok(pk > 0.2 && pk <= 0.90, `Unexpected peak ${pk} for ${item.key}`);
+    assert.ok(diff > 0.5, `Expected stereo depth for ${item.key}`);
+    const mono = synthSfx(item.key);
+    assert.equal(mono.length, st.length, `synthSfx(${item.key}) should return ancient Khmer PCM`);
+  }
+
+  // 3. 240 curated Traditional Khmer music & ambience tracks (12 categories × 20, unique IDs)
+  assert.equal(ka.KHMER_ANCIENT_CATEGORIES.length, 12);
+  assert.equal(ka.KHMER_ANCIENT_PACK.length, 240);
+  assert.equal(ka.KHMER_ANCIENT_MUSIC.length, 180);
+  assert.equal(ka.KHMER_ANCIENT_AMBIENCE.length, 60);
+  assert.equal(new Set(ka.KHMER_ANCIENT_PACK.map(e => e.id)).size, 240);
+  for (const c of ka.KHMER_ANCIENT_CATEGORIES) {
+    assert.equal(ka.KHMER_ANCIENT_PACK.filter(e => e.category === c.key).length, 20, `Category ${c.key} must have 20 entries`);
+  }
+
+  // 4. Smart detection & scene-aware matching
+  assert.equal(ka.isKhmerTraditionalSegment({ scene: { place: 'khmer_wedding' }, beats: [] }), true);
+  assert.equal(ka.isKhmerTraditionalSegment({ scene: { place: 'ruins' }, beats: [{ km: 'ប្រាសាទអង្គរ' }] }), true);
+  assert.equal(ka.isKhmerTraditionalSegment({ scene: { place: 'office' }, beats: [{ km: 'កំពុងប្រជុំក្រុមហ៊ុន' }] }), false);
+
+  const wedMatch = ka.matchKhmerAncientForSegment({ index: 0, mood: 'happy', scene: { place: 'khmer_wedding', time: 'day' }, beats: [{ km: 'រោងការហែកូនកំលោះ' }] }, 7);
+  assert.equal(wedMatch.matched, true);
+  assert.equal(wedMatch.music.category, 'phleng_kar');
+
+  const warMatch = ka.matchKhmerAncientForSegment({ index: 1, mood: 'epic', scene: { place: 'battlefield', time: 'dusk' }, beats: [{ km: 'កងទ័ពដំរីសឹកចម្បាំងអង្គរ' }] }, 8);
+  assert.equal(warMatch.music.category, 'battle_ancient');
+
+  const kunMatch = ka.matchKhmerAncientForSegment({ index: 2, mood: 'epic', scene: { place: 'arena', time: 'night' }, beats: [{ km: 'គុនខ្មែរ បុកកតោ' }] }, 9);
+  assert.equal(kunMatch.music.category, 'kun_khmer');
+
+  const templeMatch = ka.matchKhmerAncientForSegment({ index: 3, mood: 'calm', scene: { place: 'pagoda', time: 'dawn' }, beats: [{ km: 'ព្រះសង្ឃសូត្រធម៌ជួងវត្ត' }] }, 10);
+  assert.equal(templeMatch.ambience.category, 'temple_sacred');
+
+  // Lock & override work cleanly
+  ka.setAncientSceneOverride(0, { musicId: 'ka_mus_pinpeat_001' });
+  assert.equal(ka.matchKhmerAncientForSegment({ index: 0, mood: 'happy', scene: { place: 'khmer_wedding' }, beats: [] }, 7).music.id, 'ka_mus_pinpeat_001');
+  ka.setKhmerAncientPrefs({ lockedMusicId: '', lockedAmbienceId: '', sceneOverrides: {} });
+
+  // 5. Loop synthesis across multiple ensembles & ambiences (finite, bounded, stereo)
+  for (const sample of [wedMatch.music, warMatch.music, kunMatch.music, templeMatch.ambience]) {
+    const loop = ka.synthesizeKhmerAncientLoop(sample, 3);
+    assert.equal(loop.length, 3 * 48000);
+    let pk = 0;
+    for (let i = 0; i < loop.length; i += 16) {
+      assert.ok(Number.isFinite(loop.L[i]) && Number.isFinite(loop.R[i]));
+      pk = Math.max(pk, Math.abs(loop.L[i]), Math.abs(loop.R[i]));
+    }
+    assert.ok(pk > 0.05 && pk <= 0.90, `Unexpected loop peak ${pk} for ${sample.id}`);
+  }
+  assert.ok(ka.searchKhmerAncientPack({ query: 'ចាប៉ី' }).length >= 10);
+  assert.ok(ka.searchKhmerAncientPack({ query: 'រនាត' }).length >= 10);
+  ka.clearKhmerAncientCache();
+
+  // 6. Verify cinema-audio.js mixes ancient Khmer audio cleanly into stereo buffer (non-zero, finite, bounded)
+  const L = new Float32Array(4 * 48000), R = new Float32Array(4 * 48000);
+  const fakeBuf = { numberOfChannels: 2, length: L.length, getChannelData: ch => (ch === 0 ? L : R) };
+  const tl = {
+    story: { seed: 5 },
+    segs: [{ index: 0, t0: 0, t1: 4, mood: 'happy', scene: { place: 'khmer_wedding', time: 'day' }, beats: [{ id: 'b1', t0: 0, t1: 4, v0: 0.2, v1: 2.0, km: 'ចាប៉ីដងវែងនៅរោងការ!', acts: [] }] }],
+    beats: [{ id: 'b1', t0: 0, t1: 4, v0: 0.2, v1: 2.0, km: 'ចាប៉ីដងវែងនៅរោងការ!', acts: [] }],
+  };
+  assert.equal(injectCinemaAudio(fakeBuf, tl, (b, i) => b.getChannelData(i), { music: 0.8, sfx: 0.8 }), true);
+  let outPk = 0;
+  for (let i = 0; i < L.length; i += 32) {
+    assert.ok(Number.isFinite(L[i]) && Number.isFinite(R[i]));
+    outPk = Math.max(outPk, Math.abs(L[i]), Math.abs(R[i]));
+  }
+  assert.ok(outPk > 0.05 && outPk <= 0.98, `Expected clean mixed ancient Khmer audio, got peak ${outPk}`);
+
+  // 7. UI integration check (modal tab + button + zero shadowBlur in new module)
+  const uiSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/music-ambience-ui.js'), 'utf8');
+  const kaSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/khmer-ancient-audio.js'), 'utf8');
+  assert.ok(uiSrc.includes('data-tab="ancient"') && uiSrc.includes('khmer-ancient-audio.js'));
+  assert.ok(!kaSrc.includes('shadowBlur'));
+});
+
+test('Full 8-fix story pipeline upgrade: 4,862 prop & 1,252 place auto-detect, 14 cinematic shots, 13 emotions, 95+ doing, 6 times, 13 weathers, 25 genres, voice memory & foley', async () => {
+  const { thingsIn } = await import('../public/js/names.js');
+  const { placesIn, ROOM, DOOR } = await import('../public/js/cuts.js');
+  const { VIEWS, EMOTIONS, DOING, TIMES, WEATHERS, MOODS, PLACES, PROPS, LOOKS, ACTIONS } = await import('../public/js/catalog.js');
+  const { planShots } = await import('../public/js/shots.js');
+  const { GENRES } = await import('../public/js/stories.js');
+  const { BGM_STYLES } = await import('../public/js/cinema-config.js');
+  const { synthSfx } = await import('../public/js/cinema-audio.js');
+  const vc = await import('../public/js/voice-continuity.js');
+
+  // 1. World Info & World Places O(n) auto-detection + Khmer boundary safety
+  assert.ok(thingsIn('គាត់ឃើញយូនីខន និង crystal dragon នៅលើភ្នំ។').length >= 1);
+  assert.ok(!thingsIn('ទាំងអស់គ្នាទៅផ្ទះ').includes('duck'));
+  assert.ok(placesIn('ទៅល្អាងគ្រីស្តាល់ រួចទៅសមរភូមិ និងទីស្មសាន។').some(p => p.place === 'battlefield'));
+  assert.ok(placesIn('ទៅល្អាងគ្រីស្តាល់ រួចទៅសមរភូមិ និងទីស្មសាន។').some(p => p.place.startsWith('wp_u_crystal')));
+  assert.ok(ROOM.has('crypt') && DOOR.crypt === 'ruins');
+  assert.ok(!placesIn('នៅទីក្រុងភ្នំពេញ').some(p => p.place === 'mountain'));
+
+  // 2. Expanded catalog capacities
+  assert.equal(Object.keys(VIEWS).length, 14);
+  assert.equal(EMOTIONS.length, 13);
+  assert.ok(Object.keys(DOING).length >= 95);
+  assert.equal(Object.keys(TIMES).length, 6);
+  assert.equal(Object.keys(WEATHERS).length, 13);
+  assert.ok(BGM_STYLES.some(s => s.key === 'auto'));
+
+  // 3. Cinematic shot planner produces valid framings
+  const seg = {
+    t0: 0, t1: 12,
+    scene: { place: 'battlefield', mood: 'epic', time: 'blood_moon', actors: [{ role: 'h' }, { role: 'f' }], props: [] },
+    beats: [
+      { t0: 0, t1: 4, v0: 0, v1: 3.5, who: 'h', km: 'ប្រយុទ្ធ!', acts: [{ role: 'h', action: 'sword', emo: 'angry' }] },
+      { t0: 4, t1: 8, v0: 4, v1: 7.5, who: 'f', km: 'ប្រយ័ត្ន!', acts: [{ role: 'f', action: 'scared', emo: 'panic' }] },
+      { t0: 8, t1: 12, v0: 8, v1: 11.5, who: 'n', km: 'ភ្ញាក់!', acts: [{ role: 'h', action: 'shock', emo: 'panic' }] },
+    ],
+  };
+  const shots = planShots(seg, { h: { name: { km: 'ដារ៉ា' } }, f: { name: { km: 'បុប្ផា' } } }, 'km', { at: () => 0, riding: () => false, changed: true });
+  assert.ok(shots.every(s => s.size in VIEWS));
+
+  // 4. All 25 story genres validate cleanly
+  assert.ok(Object.keys(GENRES).length >= 25);
+  const propSet = new Set(PROPS), lookSet = new Set(LOOKS), emoSet = new Set(EMOTIONS);
+  for (const [gk, g] of Object.entries(GENRES)) {
+    if (g.cast) for (const spec of Object.values(g.cast)) assert.ok(lookSet.has(spec[3]), `${gk} look ${spec[3]}`);
+    for (const l of g.text.trim().split('\n').map(x => x.trim()).filter(Boolean)) {
+      if (l.startsWith('#')) {
+        const [, place, time, weather, mood, , , , propsStr = ''] = l.slice(1).split('|');
+        assert.ok(place in PLACES && time in TIMES && weather in WEATHERS && mood in MOODS, `${gk} header ${l}`);
+        for (const p of propsStr.split(/\s+/).filter(Boolean)) assert.ok(propSet.has(p.split(':')[0]), `${gk} prop ${p}`);
+      } else {
+        const [, , , actStr = ''] = l.split('|');
+        for (const tok of actStr.split(/\s+/).filter(Boolean)) {
+          const m = /^([a-z]):([^>!]+)(?:>[^>!]*)?(?:>[^>!]*)?(?:!([a-z_]+))?$/.exec(tok);
+          assert.ok(m && m[2] in ACTIONS && (!m[3] || emoSet.has(m[3])), `${gk} action ${tok}`);
+        }
+      }
+    }
+  }
+
+  // 5. Foley & Cross-Episode Voice Casting Memory
+  for (const fk of ['slap', 'trip_fall', 'pour_water', 'cast_spell']) {
+    const pcm = synthSfx(fk);
+    assert.ok(pcm.length > 4000 && Number.isFinite(pcm[100]));
+  }
+  vc.clearVoiceMemory();
+  vc.rememberCharacterVoice('ដារ៉ា', { voice: 'Puck', persona: 'young_man' }, 'farmer');
+  assert.equal(vc.getRememberedVoice('ដារ៉ា', 'farmer')?.voice, 'Puck');
+  assert.equal(vc.getRememberedVoice('other', 'farmer')?.voice, 'Puck');
+  vc.clearVoiceMemory();
+});
+
+test('Ancient Khmer Costumes & Artifacts Pack: 16 looks (tapos, sil, meanop, brahmin, apsara, warrior) + 16 artifacts + auto-detect + render smoke', async () => {
+  const kp = await import('../public/js/khmer-ancient-pack.js');
+  const { LOOK, inHand } = await import('../public/js/rig.js');
+  const { OBJECTS } = await import('../public/js/objects.js');
+  const { PROP } = await import('../public/js/places.js');
+  const { INFO, thingsIn } = await import('../public/js/names.js');
+  const { LOOKS, PROPS } = await import('../public/js/catalog.js');
+  const { LOOK_KM } = await import('../public/js/paste.js');
+  const { isCarryableProp } = await import('../public/js/prop-handoff.js');
+  const { lookOf, isGirl } = await import('../public/js/people.js');
+
+  assert.equal(kp.KHMER_ANCIENT_LOOK_KEYS.length, 16);
+  assert.equal(kp.KHMER_ANCIENT_OBJECT_KEYS.length, 16);
+  assert.equal(kp.KHMER_ANCIENT_HAND_KEYS.length, 14);
+
+  kp.installKhmerAncientPack({ LOOK, LOOK_KM, OBJECTS, PROP, inHand, INFO });
+
+  // Mock 2D Canvas context to catch any runtime drawing errors across all 16 costumes & 16 artifacts!
+  const noop = () => {};
+  const ctx = {
+    save: noop, restore: noop, translate: noop, rotate: noop, scale: noop,
+    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop,
+    quadraticCurveTo: noop, bezierCurveTo: noop, arc: noop, ellipse: noop,
+    rect: noop, roundRect: noop, fill: noop, stroke: noop, fillRect: noop,
+    strokeRect: noop, clip: noop,
+    set fillStyle(_) {}, set strokeStyle(_) {}, set lineWidth(_) {}, set lineCap(_) {}, set lineJoin(_) {},
+  };
+
+  for (const k of kp.KHMER_ANCIENT_LOOK_KEYS) {
+    assert.ok(LOOK[k], `LOOK missing ${k}`);
+    assert.ok(LOOKS.includes(k), `CATALOG.LOOKS missing ${k}`);
+    assert.ok(LOOK_KM[k], `LOOK_KM missing ${k}`);
+    LOOK[k]._backLayer?.(ctx, { t: 0.5 }, [0, 0], 0.05);
+    LOOK[k]._frontLayer?.(ctx, { t: 0.5 }, [0, 0], 0.05);
+    LOOK[k]._headLayer?.(ctx, { t: 0.5 });
+  }
+  assert.equal(isGirl('sil_woman'), true);
+  assert.equal(isGirl('don_chee'), true);
+  assert.equal(isGirl('neang_kanya'), true);
+  assert.equal(isGirl('tapos'), false);
+  assert.equal(isGirl('meanop'), false);
+
+  for (const k of kp.KHMER_ANCIENT_OBJECT_KEYS) {
+    assert.ok(OBJECTS[k], `OBJECTS missing ${k}`);
+    assert.ok(PROP[k], `PROP missing ${k}`);
+    assert.ok(INFO[k], `INFO missing ${k}`);
+    assert.ok(PROPS.includes(k), `CATALOG.PROPS missing ${k}`);
+    kp.KHMER_ANCIENT_OBJECTS[k](ctx, 0.5);
+  }
+  for (const hk of kp.KHMER_ANCIENT_HAND_KEYS) {
+    assert.ok(inHand[hk], `inHand missing ${hk}`);
+    assert.equal(isCarryableProp(hk), true, `Expected ${hk} to be carryable`);
+  }
+
+  // Story text auto-detection for characters & artifacts
+  assert.equal(lookOf('តាបសម្នាក់នៅក្នុងព្រៃ'), 'tapos');
+  assert.equal(lookOf('តាបសចាស់ម្នាក់នៅក្នុងព្រៃ'), 'tapos_elder');
+  assert.equal(lookOf('អ្នកកាន់សីលស្រីនៅវត្ត'), 'sil_woman');
+  assert.equal(lookOf('មាណពម្នាក់កាន់សាស្ត្រា'), 'meanop');
+  const hits = thingsIn('តាបសកាន់សាស្ត្រាស្លឹករឹត និងបាយសី រួមទាំងក្អមទឹកបុរាណ និងពពិល។');
+  assert.ok(hits.includes('sastra_leaf') && hits.includes('bay_sei') && hits.includes('krala_water') && hits.includes('popil'));
+
+  // Zero blur filters in new module & wired into studio-plus-init.js
+  const src = fs.readFileSync(path.join(process.cwd(), 'public/js/khmer-ancient-pack.js'), 'utf8');
+  const initSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/studio-plus-init.js'), 'utf8');
+  assert.ok(!/\.shadowBlur\b/.test(src));
+  assert.ok(initSrc.includes('installKhmerAncientPack'));
+});

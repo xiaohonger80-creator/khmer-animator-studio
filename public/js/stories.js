@@ -3,6 +3,7 @@
 //   who | khmer | english | actions (role:action>x>after!emotion)
 //   - | seconds | | actions          (silent action beat)
 // who: n = narrator, h = hero, f = friend, e = elder, x = guest. {h} {f} {e} {x} = names, {yh} {yf} = polite yes.
+import { EXTRA_GENRES } from './genres-extra.js';
 
 export const GENRES = {
   farm: {
@@ -763,3 +764,4 @@ n|ថ្ងៃបន្ទាប់ {h} និង {f} ដឹកអង្ករ�
 f|មានគេទូរស័ព្ទមកកុម្ម៉ង់ដប់បាវទៀត!|Somebody just called and ordered ten more sacks!|f:shock!happy
 h|អង្ករនេះមានញើសរបស់យើង មានសំណើចរបស់យើង ទើបវាឆ្ងាញ់!|This rice has our sweat and our laughter in it. That is why it tastes so good!|h:laugh` },
 };
+Object.assign(GENRES, EXTRA_GENRES);

@@ -15,13 +15,35 @@ import {
   stopLibraryPreview,
   getPreviewingSoundId,
 } from './music-ambience-library.js';
+import {
+  KHMER_ANCIENT_SFX_LIST,
+  KHMER_ANCIENT_PACK,
+  KHMER_ANCIENT_MUSIC,
+  KHMER_ANCIENT_AMBIENCE,
+  KHMER_ANCIENT_CATEGORIES,
+  searchKhmerAncientPack,
+  getKhmerAncientPrefs,
+  setKhmerAncientPrefs,
+  setAncientSceneOverride,
+  matchKhmerAncientForSegment,
+  playKhmerAncientPreview,
+  playKhmerAncientSfxPreview,
+  stopKhmerAncientPreview,
+  getPreviewingKhmerAncientId,
+} from './khmer-ancient-audio.js';
 
 let modalEl = null;
+let curTab = 'library'; // 'library' (1,000) | 'ancient' (240 + 28 solo Khmer instruments)
 let curCat = 'all';
 let curKind = 'all';
 let curQuery = '';
 let pageLimit = 60;
 let studioRef = null;
+
+function stopAllPreviews() {
+  stopLibraryPreview();
+  stopKhmerAncientPreview();
+}
 
 function ensureStyles() {
   if (typeof document === 'undefined' || document.getElementById('kasSoundLibStyles')) return;
@@ -60,6 +82,17 @@ function ensureStyles() {
       background: linear-gradient(90deg,#1d2238,#2b1c36);
     }
     .ksl-head h3 { margin: 0; font-size: 15px; color: #ffe47d; }
+    .ksl-tabs {
+      display: flex; gap: 6px; padding: 8px 16px; background: #121523;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+    }
+    .ksl-tab {
+      padding: 6px 12px; border-radius: 9px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border: 1px solid rgba(255,255,255,.15); background: #1c2034; color: #cfd6eb; font-family: inherit;
+    }
+    .ksl-tab.on {
+      background: linear-gradient(135deg,#d99a26,#a8551f); color: #fff8e6; border-color: #ffd666;
+    }
     .ksl-ctrl {
       padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
       border-bottom: 1px solid rgba(255,255,255,.07); background: #141724;
@@ -112,9 +145,47 @@ function activeSceneIndex() {
   return typeof idx === 'number' && idx >= 0 ? idx : 0;
 }
 
+function renderCats() {
+  if (!modalEl) return;
+  const catsEl = modalEl.querySelector('.ksl-cats');
+  catsEl.replaceChildren();
+  const isAnc = curTab === 'ancient';
+  const allBtn = document.createElement('button');
+  allBtn.className = 'ksl-chip' + (curCat === 'all' ? ' on' : '');
+  allBtn.textContent = isAnc ? `🏛️ ទាំងអស់ (${KHMER_ANCIENT_PACK.length})` : '🌐 ទាំងអស់ (1000)';
+  allBtn.dataset.cat = 'all';
+  catsEl.appendChild(allBtn);
+  const srcCats = isAnc ? KHMER_ANCIENT_CATEGORIES : SOUND_CATEGORIES;
+  const perCount = isAnc ? 20 : 100;
+  for (const c of srcCats) {
+    const b = document.createElement('button');
+    b.className = 'ksl-chip' + (curCat === c.key ? ' on' : '');
+    b.dataset.cat = c.key;
+    b.textContent = `${c.icon} ${c.km} (${perCount})`;
+    catsEl.appendChild(b);
+  }
+  const kindSel = modalEl.querySelector('.ksl-kind');
+  if (isAnc) {
+    kindSel.innerHTML = `
+      <option value="all">ទាំងអស់ (${KHMER_ANCIENT_PACK.length})</option>
+      <option value="music">🎵 ភ្លេងក្រុមបុរាណ (${KHMER_ANCIENT_MUSIC.length})</option>
+      <option value="ambience">🛕 បរិយាកាសវត្ត/ប្រាសាទ (${KHMER_ANCIENT_AMBIENCE.length})</option>
+      <option value="sfx">🥁 ឧបករណ៍ទោល SFX (${KHMER_ANCIENT_SFX_LIST.length})</option>
+    `;
+  } else {
+    kindSel.innerHTML = `
+      <option value="all">ទាំងអស់ (១,០០០)</option>
+      <option value="music">🎵 ភ្លេង BGM (៥០០)</option>
+      <option value="ambience">🌿 បរិយាកាស (៥០០)</option>
+    `;
+  }
+  kindSel.value = curKind;
+}
+
 function renderList() {
   if (!modalEl) return;
-  const prefs = getSoundLibraryPrefs();
+  const isAnc = curTab === 'ancient';
+  const prefs = isAnc ? getKhmerAncientPrefs() : getSoundLibraryPrefs();
   const listEl = modalEl.querySelector('.ksl-list');
   const countEl = modalEl.querySelector('.ksl-count');
   const curEl = modalEl.querySelector('.ksl-cur');
@@ -125,17 +196,57 @@ function renderList() {
   const scIdx = activeSceneIndex();
   const seg = tl?.segs?.find(x => x.scene && x.index === scIdx) || tl?.segs?.find(x => x.scene);
   if (seg) {
-    const pair = matchSoundPairForSegment(seg, tl?.story?.seed || 1);
-    curEl.textContent = `ឈុត #${(seg.index ?? 0) + 1} (${seg.scene?.title?.km || seg.scene?.place || ''}) → ភ្លេង: ${pair.music?.titleKm || '—'} · បរិយាកាស: ${pair.ambience?.titleKm || '—'}`;
+    const pair = isAnc ? matchKhmerAncientForSegment(seg, tl?.story?.seed || 1, { forceAuto: true }) : matchSoundPairForSegment(seg, tl?.story?.seed || 1);
+    const label = isAnc ? 'បុរាណខ្មែរ' : 'ភ្លេង';
+    curEl.textContent = `ឈុត #${(seg.index ?? 0) + 1} (${seg.scene?.title?.km || seg.scene?.place || ''}) → ${label}: ${pair.music?.titleKm || '—'} · បរិយាកាស: ${pair.ambience?.titleKm || '—'}`;
+  } else if (isAnc) {
+    curEl.textContent = `🏛️ បុរាណខ្មែរ: ${KHMER_ANCIENT_PACK.length} បទ/បរិយាកាស (${KHMER_ANCIENT_MUSIC.length} ភ្លេង + ${KHMER_ANCIENT_AMBIENCE.length} បរិយាកាស) + ${KHMER_ANCIENT_SFX_LIST.length} ឧបករណ៍ទោល!`;
   } else {
     curEl.textContent = `សរុបបណ្ណាល័យ: ${SOUND_LIBRARY.length.toLocaleString()} (ភ្លេង ${MUSIC_LIBRARY.length} + បរិយាកាស ${AMBIENCE_LIBRARY.length}) — Auto-Match តាមអារម្មណ៍ និងទីតាំងរឿង!`;
   }
 
-  const matches = searchSoundLibrary({ query: curQuery, category: curCat, kind: curKind });
-  const playingId = getPreviewingSoundId();
-  countEl.textContent = `បង្ហាញ ${Math.min(pageLimit, matches.length)} / ${matches.length} (សរុប ${SOUND_LIBRARY.length})`;
-
   const frag = document.createDocumentFragment();
+  if (isAnc && curKind === 'sfx') {
+    const q = String(curQuery || '').trim().toLowerCase();
+    const sfxMatches = KHMER_ANCIENT_SFX_LIST.filter(x => !q || x.km.toLowerCase().includes(q) || x.key.toLowerCase().includes(q));
+    const playingId = getPreviewingKhmerAncientId();
+    countEl.textContent = `បង្ហាញ ${sfxMatches.length} / ${KHMER_ANCIENT_SFX_LIST.length} ឧបករណ៍ទោលបុរាណខ្មែរ`;
+    for (const x of sfxMatches) {
+      const isPlaying = playingId === `sfx:${x.key}`;
+      const card = document.createElement('div');
+      card.className = 'ksl-card';
+      const title = document.createElement('div');
+      title.className = 'ksl-title';
+      title.textContent = `${x.icon} ${x.km}`;
+      const meta = document.createElement('div');
+      meta.className = 'ksl-meta';
+      meta.textContent = `Solo Instrument / SFX · ${x.key}`;
+      const act = document.createElement('div');
+      act.className = 'ksl-actions';
+      const playBtn = document.createElement('button');
+      playBtn.className = isPlaying ? 'stop' : 'play';
+      playBtn.textContent = isPlaying ? '⏹ បញ្ឈប់' : '▶ ស្តាប់';
+      playBtn.onclick = async () => {
+        if (getPreviewingKhmerAncientId() === `sfx:${x.key}`) stopAllPreviews();
+        else { stopAllPreviews(); await playKhmerAncientSfxPreview(x.key); }
+        renderList();
+      };
+      act.append(playBtn);
+      card.append(title, meta, act);
+      frag.appendChild(card);
+    }
+    listEl.replaceChildren(frag);
+    loadMoreBtn.hidden = true;
+    return;
+  }
+
+  const matches = isAnc
+    ? searchKhmerAncientPack({ query: curQuery, category: curCat, kind: curKind })
+    : searchSoundLibrary({ query: curQuery, category: curCat, kind: curKind });
+  const playingId = isAnc ? getPreviewingKhmerAncientId() : getPreviewingSoundId();
+  const totalCount = isAnc ? KHMER_ANCIENT_PACK.length : SOUND_LIBRARY.length;
+  countEl.textContent = `បង្ហាញ ${Math.min(pageLimit, matches.length)} / ${matches.length} (សរុប ${totalCount})`;
+
   for (const e of matches.slice(0, pageLimit)) {
     const isLocked = (e.kind === 'music' && prefs.lockedMusicId === e.id) || (e.kind === 'ambience' && prefs.lockedAmbienceId === e.id);
     const isPlaying = playingId === e.id;
@@ -154,8 +265,13 @@ function renderList() {
     playBtn.className = isPlaying ? 'stop' : 'play';
     playBtn.textContent = isPlaying ? '⏹ បញ្ឈប់' : '▶ ស្តាប់';
     playBtn.onclick = async () => {
-      if (getPreviewingSoundId() === e.id) stopLibraryPreview();
-      else await playLibraryPreview(e, 6);
+      const curPlaying = isAnc ? getPreviewingKhmerAncientId() : getPreviewingSoundId();
+      if (curPlaying === e.id) stopAllPreviews();
+      else {
+        stopAllPreviews();
+        if (isAnc) await playKhmerAncientPreview(e, 6);
+        else await playLibraryPreview(e, 6);
+      }
       renderList();
     };
 
@@ -163,8 +279,9 @@ function renderList() {
     pinBtn.className = isLocked ? 'pin' : '';
     pinBtn.textContent = isLocked ? '🔓 ដោះសោ' : '📌 ចាក់សោទាំងរឿង';
     pinBtn.onclick = () => {
-      if (e.kind === 'music') setSoundLibraryPrefs({ lockedMusicId: isLocked ? '' : e.id });
-      else setSoundLibraryPrefs({ lockedAmbienceId: isLocked ? '' : e.id });
+      const setter = isAnc ? setKhmerAncientPrefs : setSoundLibraryPrefs;
+      if (e.kind === 'music') setter({ lockedMusicId: isLocked ? '' : e.id });
+      else setter({ lockedAmbienceId: isLocked ? '' : e.id });
       renderList();
     };
 
@@ -172,7 +289,8 @@ function renderList() {
     sceneBtn.textContent = '🎬 ដាក់ឈុតនេះ';
     sceneBtn.onclick = () => {
       const idx = seg?.index ?? scIdx;
-      setSceneSoundOverride(idx, e.kind === 'music' ? { musicId: e.id } : { ambienceId: e.id });
+      const ovSetter = isAnc ? setAncientSceneOverride : setSceneSoundOverride;
+      ovSetter(idx, e.kind === 'music' ? { musicId: e.id } : { ambienceId: e.id });
       renderList();
     };
 
@@ -191,13 +309,17 @@ function buildModal() {
   m.id = 'kasSoundLibModal';
   m.hidden = true;
   m.innerHTML = `
-    <div class="ksl-box" role="dialog" aria-label="Sound Library 1000">
+    <div class="ksl-box" role="dialog" aria-label="Sound Library 1000 + Khmer Ancient">
       <div class="ksl-head">
-        <h3>🎵 បណ្ណាល័យភ្លេង & សម្លេងបរិយាកាស (${SOUND_LIBRARY.length.toLocaleString()} ប្រភេទ)</h3>
+        <h3>🎵 បណ្ណាល័យភ្លេង & សម្លេងបរិយាកាស (${SOUND_LIBRARY.length.toLocaleString()} + 🏛️ បុរាណខ្មែរ ${KHMER_ANCIENT_PACK.length})</h3>
         <button class="ksl-btn ksl-close" type="button">បិទ</button>
       </div>
+      <div class="ksl-tabs">
+        <button class="ksl-tab on" data-tab="library" type="button">🌐 បណ្ណាល័យ ១,០០០</button>
+        <button class="ksl-tab" data-tab="ancient" type="button">🏛️ បុរាណខ្មែរ (${KHMER_ANCIENT_PACK.length} + ${KHMER_ANCIENT_SFX_LIST.length} ឧបករណ៍)</button>
+      </div>
       <div class="ksl-ctrl">
-        <input type="search" class="ksl-search" placeholder="ស្វែងរក... (ឧ. រន្ធត់, សប្បាយ, វរយុទ្ធ, ភ្លៀង, ខ្មោច, dragon, war)">
+        <input type="search" class="ksl-search" placeholder="ស្វែងរក... (ឧ. រនាត, ចាប៉ី, ពិណពាទ្យ, ភ្លេងការ, រន្ធត់, វរយុទ្ធ)">
         <select class="ksl-kind ksl-btn">
           <option value="all">ទាំងអស់ (១,០០០)</option>
           <option value="music">🎵 ភ្លេង BGM (៥០០)</option>
@@ -227,18 +349,20 @@ function buildModal() {
     </div>
   `;
   const catsEl = m.querySelector('.ksl-cats');
-  const allBtn = document.createElement('button');
-  allBtn.className = 'ksl-chip on';
-  allBtn.textContent = '🌐 ទាំងអស់ (1000)';
-  allBtn.dataset.cat = 'all';
-  catsEl.appendChild(allBtn);
-  for (const c of SOUND_CATEGORIES) {
-    const b = document.createElement('button');
-    b.className = 'ksl-chip';
-    b.dataset.cat = c.key;
-    b.textContent = `${c.icon} ${c.km} (100)`;
-    catsEl.appendChild(b);
-  }
+  const tabsEl = m.querySelector('.ksl-tabs');
+  tabsEl.onclick = ev => {
+    const tab = ev.target.closest('.ksl-tab');
+    if (!tab) return;
+    stopAllPreviews();
+    curTab = tab.dataset.tab || 'library';
+    curCat = 'all';
+    curKind = 'all';
+    pageLimit = 60;
+    for (const x of tabsEl.children) x.classList.toggle('on', x === tab);
+    syncControls();
+    renderCats();
+    renderList();
+  };
   catsEl.onclick = ev => {
     const btn = ev.target.closest('.ksl-chip');
     if (!btn) return;
@@ -248,36 +372,46 @@ function buildModal() {
     renderList();
   };
 
-  m.querySelector('.ksl-close').onclick = () => { stopLibraryPreview(); m.hidden = true; };
-  m.onclick = ev => { if (ev.target === m) { stopLibraryPreview(); m.hidden = true; } };
+  m.querySelector('.ksl-close').onclick = () => { stopAllPreviews(); m.hidden = true; };
+  m.onclick = ev => { if (ev.target === m) { stopAllPreviews(); m.hidden = true; } };
   m.querySelector('.ksl-search').oninput = ev => { curQuery = ev.target.value; pageLimit = 60; renderList(); };
   m.querySelector('.ksl-kind').onchange = ev => { curKind = ev.target.value; pageLimit = 60; renderList(); };
   m.querySelector('.ksl-more').onclick = () => { pageLimit += 60; renderList(); };
-  m.querySelector('.ksl-stop-all').onclick = () => { stopLibraryPreview(); renderList(); };
+  m.querySelector('.ksl-stop-all').onclick = () => { stopAllPreviews(); renderList(); };
   m.querySelector('.ksl-reset').onclick = () => {
-    setSoundLibraryPrefs({ autoMatch: true, lockedMusicId: '', lockedAmbienceId: '', sceneOverrides: {} });
+    if (curTab === 'ancient') setKhmerAncientPrefs({ autoMatch: true, lockedMusicId: '', lockedAmbienceId: '', sceneOverrides: {} });
+    else setSoundLibraryPrefs({ autoMatch: true, lockedMusicId: '', lockedAmbienceId: '', sceneOverrides: {} });
     syncControls();
     renderList();
   };
-  m.querySelector('.ksl-auto').onchange = ev => setSoundLibraryPrefs({ autoMatch: ev.target.checked });
-  m.querySelector('.ksl-mgain').oninput = ev => setSoundLibraryPrefs({ musicGain: Number(ev.target.value) });
-  m.querySelector('.ksl-again').oninput = ev => setSoundLibraryPrefs({ ambienceGain: Number(ev.target.value) });
+  m.querySelector('.ksl-auto').onchange = ev => (curTab === 'ancient' ? setKhmerAncientPrefs : setSoundLibraryPrefs)({ autoMatch: ev.target.checked });
+  m.querySelector('.ksl-mgain').oninput = ev => (curTab === 'ancient' ? setKhmerAncientPrefs : setSoundLibraryPrefs)({ musicGain: Number(ev.target.value) });
+  m.querySelector('.ksl-again').oninput = ev => (curTab === 'ancient' ? setKhmerAncientPrefs : setSoundLibraryPrefs)({ ambienceGain: Number(ev.target.value) });
 
   function syncControls() {
-    const p = getSoundLibraryPrefs();
+    const p = curTab === 'ancient' ? getKhmerAncientPrefs() : getSoundLibraryPrefs();
     m.querySelector('.ksl-auto').checked = p.autoMatch !== false;
     m.querySelector('.ksl-mgain').value = String(p.musicGain ?? 0.28);
-    m.querySelector('.ksl-again').value = String(p.ambienceGain ?? 0.22);
+    m.querySelector('.ksl-again').value = String(p.ambienceGain ?? (curTab === 'ancient' ? 0.20 : 0.22));
   }
   m._syncControls = syncControls;
+  m._renderCats = renderCats;
   document.body.appendChild(m);
   modalEl = m;
+  renderCats();
   return m;
 }
 
-export function openSoundLibraryModal() {
+export function openSoundLibraryModal(initialTab = '') {
   const m = buildModal();
+  if (initialTab === 'ancient' || initialTab === 'library') {
+    curTab = initialTab;
+    curCat = 'all';
+    curKind = 'all';
+    for (const x of m.querySelector('.ksl-tabs').children) x.classList.toggle('on', x.dataset.tab === curTab);
+  }
   m._syncControls();
+  m._renderCats();
   renderList();
   m.hidden = false;
 }
@@ -290,8 +424,8 @@ export function initMusicAmbienceUi(studioHooks = null) {
     const btn = document.createElement('button');
     btn.id = 'kasSoundLibBtn';
     btn.type = 'button';
-    btn.textContent = '🎵 សម្លេង ១,០០០';
-    btn.title = 'បណ្ណាល័យភ្លេង & បរិយាកាស ១,០០០ ប្រភេទ (Auto-Match តាមសាច់រឿង)';
+    btn.textContent = '🎵 សម្លេង ១,២៤០+';
+    btn.title = 'បណ្ណាល័យភ្លេង ១,០០០ + សម្លេងបុរាណខ្មែរ ២៤០ & ឧបករណ៍ទោល ២៨ (Auto-Match តាមសាច់រឿង)';
     btn.onclick = () => openSoundLibraryModal();
     const anchor = document.querySelector('header .top-actions, header .head-actions, header nav, header') || document.body;
     anchor.appendChild(btn);

@@ -7,7 +7,9 @@ const { sin, cos, PI, abs, max, min } = Math;
 
 const SKY = {
   dawn: ['#6f9fcb', '#f3b48c', '#ffe7b8'], day: ['#3f9fdc', '#9bd6ef', '#e4f6ee'],
+  golden_hour: ['#b66b4c', '#f0a65a', '#ffe8a8'],
   dusk: ['#3d3873', '#c65f72', '#ffc07a'], night: ['#0b1534', '#1d3260', '#43618f'],
+  blood_moon: ['#2b0a14', '#6b1c26', '#9e3838'],
 };
 export const INDOOR = new Set(['home', 'kitchen', 'lab', 'cave', 'hospital', 'cafe', 'office', 'mall', 'restaurant']);
 const grad = (c, y0, y1, stops) => { const g = c.createLinearGradient(0, y0, 0, y1); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); return g; };
@@ -16,9 +18,9 @@ const glow = (c, x, y, r, col) => { const g = c.createRadialGradient(x, y, 0, x,
 // ---------- scenery ----------
 export function sky(c, S) {
   if (S.noSky) return;
-  c.fillStyle = grad(c, 0, S.h + 20, SKY[S.time]); c.fillRect(0, 0, S.W, S.H);
-  const r = S.rand, sx = S.W * (S.time === 'dusk' ? .24 : .76), sy = { dawn: S.h * .72, day: S.h * .2, dusk: S.h * .78, night: S.h * .24 }[S.time];
-  if (S.time === 'night') {
+  c.fillStyle = grad(c, 0, S.h + 20, SKY[S.time] || SKY.day); c.fillRect(0, 0, S.W, S.H);
+  const r = S.rand, sx = S.W * (S.time === 'dusk' || S.time === 'golden_hour' ? .24 : .76), sy = { dawn: S.h * .72, day: S.h * .2, golden_hour: S.h * .68, dusk: S.h * .78, night: S.h * .24, blood_moon: S.h * .25 }[S.time] ?? S.h * .2;
+  if (S.time === 'night' || S.time === 'blood_moon') {
     c.fillStyle = '#fff'; for (let i = 0; i < 90; i++) { c.globalAlpha = .25 + r() * .7; c.beginPath(); c.arc(r() * S.W, r() * S.h * .9, (.6 + r() * 1.5) * S.u, 0, 7); c.fill(); } c.globalAlpha = 1;
     if (!globalThis.__KAS_DYNAMIC_SKY__ && S.weather !== 'storm' && S.weather !== 'rain') { glow(c, sx, sy, 190 * S.u, 'rgba(255,248,210,.4)'); c.fillStyle = '#fff6d6'; c.beginPath(); c.arc(sx, sy, 42 * S.u, 0, 7); c.fill(); c.fillStyle = 'rgba(214,200,160,.5)'; for (const [a, b, d] of [[-12, -8, 8], [14, 6, 11], [-6, 18, 6]]) { c.beginPath(); c.arc(sx + a * S.u, sy + b * S.u, d * S.u, 0, 7); c.fill(); } }
   } else if (!globalThis.__KAS_DYNAMIC_SKY__ && S.weather !== 'rain' && S.weather !== 'storm') {
@@ -30,7 +32,7 @@ export function sky(c, S) {
   c.fillStyle = grad(c, S.h - 110 * S.u, S.h + 28 * S.u, ['rgba(255,255,255,0)', hz]);
   c.fillRect(0, S.h - 110 * S.u, S.W, 138 * S.u);
 }
-const far = (S, col) => ({ dawn: shade(col, .22), day: col, dusk: shade(col, -.22), night: shade(col, -.45) }[S.time]);
+const far = (S, col) => ({ dawn: shade(col, .22), day: col, golden_hour: shade(col, .08), dusk: shade(col, -.22), night: shade(col, -.45), blood_moon: shade(col, -.52) }[S.time] || col);
 function hills(c, S, y, amp, col, seed) {
   c.fillStyle = far(S, col); c.beginPath(); c.moveTo(0, S.H);
   for (let x = 0; x <= S.W; x += 8) { const k = x / S.W * 6 + seed; c.lineTo(x, y - (sin(k) * .5 + sin(k * 2.3 + 1) * .3 + .5) * amp); }
@@ -595,7 +597,12 @@ export function clouds(c, S) {
   if (!dark && S.time !== 'night') { c.strokeStyle = 'rgba(45,40,60,.6)'; c.lineWidth = 2.4 * S.u; for (let i = 0; i < 5; i++) { const x = ((S.t * 34 * S.u + i * 60 * S.u + S.seed * 31) % (S.W + 300)) - 150, y = S.h * (.28 + i * .045), f = sin(S.t * 8 + i) * 6 * S.u; c.beginPath(); c.moveTo(x - 11 * S.u, y - f); c.quadraticCurveTo(x - 4 * S.u, y - 2, x, y); c.quadraticCurveTo(x + 4 * S.u, y - 2, x + 11 * S.u, y - f); c.stroke(); } }
 }
 export function tint(c, S) {
-  const [col, a] = { dawn: ['#ffd9ad', .3], day: ['#fff', 0], dusk: ['#f0a58c', .42], night: S.place === 'cave' ? ['#a8a2c8', .25] : INDOOR.has(S.place) ? ['#8b86b4', .5] : S.place === 'festival' ? ['#8c86b8', .42] : ['#6f83bd', .55] }[S.time];
+  const tintMap = {
+    dawn: ['#ffd9ad', .3], day: ['#fff', 0], golden_hour: ['#ffc86e', .32], dusk: ['#f0a58c', .42],
+    night: S.place === 'cave' ? ['#a8a2c8', .25] : INDOOR.has(S.place) ? ['#8b86b4', .5] : S.place === 'festival' ? ['#8c86b8', .42] : ['#6f83bd', .55],
+    blood_moon: ['#b24848', .44],
+  };
+  const [col, a] = tintMap[S.time] || tintMap.day;
   if (a) { c.save(); c.globalCompositeOperation = 'multiply'; c.globalAlpha = a; c.fillStyle = col; c.fillRect(0, 0, S.W, S.H); c.restore(); }
   // Directional key-light sun/moon atmospheric wash matched to sky() position
   if (!INDOOR.has(S.place) && S.weather !== 'storm' && S.weather !== 'rain') {

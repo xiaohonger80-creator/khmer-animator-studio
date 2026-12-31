@@ -158,6 +158,16 @@ const A = {
   stretch: t => { const k = sin(t * 1.5); return P({ lean: k * .3, head: k * .15, hR: [12 + k * 26, -46], hL: [-12 + k * 26, -46], fL: [-21, 0], fR: [21, 0] }); },
   lift: t => lifting('box', t),
   ride: t => P({ bob: sin(t * 2.2) * 1.2 }), // a passenger; without a vehicle the person simply stands
+  hug: t => P({ bob: 3 + sin(t * 2.6) * 1.4, lean: .14, head: .08, hR: [36, 12], hL: [30, 18], emo: 'love' }),
+  handshake: t => P({ lean: .08, hR: [42, 16 + sin(t * 8) * 3.5], hL: [-14, 40], emo: 'happy' }),
+  slap: t => { const k = min(1, (t * 2.4) % 1); const hit = k > .35 && k < .58; return P({ lean: hit ? .22 : -.08, hR: [hit ? 50 : -12, hit ? -6 : -14], hL: [-16, 36], fL: [-14, 0], fR: [18, 0], emo: 'angry' }); },
+  trip_fall: t => { const k = min(1, t * 2.2); return P({ rot: lerp(0, -1.25, k), bob: k * 24, y: -sin(k * PI) * 14, hR: [28, -28], hL: [-24, -22], fL: [-20, -10], fR: [24, -14], emo: 'panic' }); },
+  door_peek: t => P({ bob: 10, lean: .24, head: -.12 + sin(t * 2) * .04, hR: [28, -8], hL: [24, 14], emo: 'shy' }),
+  pour_water: t => P({ lean: .15, head: .14, hR: [39, 6 + sin(t * 3) * 3], hL: [24, 22], prop: 'cup' }),
+  hide_behind: t => P({ bob: 26, lean: .22, head: .08, hR: [16, -8], hL: [8, -6], fL: [-14, 0], fR: [14, 0], emo: 'shy' }),
+  comfort_pat: t => P({ lean: .10, head: .08, hR: [38, 2 + sin(t * 5.2) * 5], hL: [-14, 42], emo: 'relieved' }),
+  cast_spell: t => P({ y: -abs(sin(t * 3)) * 5, lean: -.06, hR: [34, -26 + sin(t * 6) * 5], hL: [-28, -18 + cos(t * 6) * 5], emo: 'proud', prop: 'gem' }),
+  bow_respect: t => { const b = sin(min(1, t * 1.6) * PI * .5); return P({ lean: b * .36, head: b * .34, hR: [18, 24], hL: [14, 24], emo: 'relieved' }); },
   kick: t => { const c = t * .62 % 1, w = c < .22 ? sin(c / .22 * PI / 2) : c < .34 ? 1 - (c - .22) / .12 * 2 : c < .5 ? -1 + (c - .34) / .16 : 0, b = c < .3 ? 0 : (c - .3) / .7, far = b < .5 ? b * 2 : 2 - b * 2; return P({ lean: -.12 + w * .14, fR: [12 - w * 34, -max(0, -w) * 26 - max(0, w) * 14], fL: [-9, 0], hR: [-12 + w * 26, 34], hL: [20 - w * 24, 32], prop: 'ball', ball: [40 + far * 190, -14 - sin(min(1, b) * PI * 2 % PI) * 88], emo: 'happy' }); },
   swim: t => { const k = t * 4; return P({ y: 74 + sin(t * 2) * 3, lean: .5, head: -.42, hR: [34 + cos(k) * 22, -8 + sin(k) * 24], hL: [34 - cos(k) * 22, -8 - sin(k) * 24], emo: 'happy' }); },
   climb: t => { const p = t * 3.4, h = 34 + sin(t * .8 - PI / 2) * 34; return P({ y: -h, lean: .1, head: -.16, hR: [27, -26 + sin(p) * 14], hL: [25, -26 - sin(p) * 14], fR: [24, -10 + sin(p) * 11], fL: [22, -10 - sin(p) * 11], prop: 'ladder' }); },
@@ -485,7 +495,9 @@ function face(c, L, s) {
       c.beginPath(); c.ellipse(x, hy, w + 1.7, (w + 1.7) * 1.28, 0, 0, 7); c.stroke();
     }
     // brow
-    const tilt = L.yakBrow ? 4.8 : { angry: 4, sad: -3.6, scared: -3.6 }[emo] || 0, up = L.yakBrow ? -2 : emo === 'surprised' ? -5 : emo === 'happy' ? -1.5 : 0, inner = x < 5 ? 1 : -1;
+    const tilt = L.yakBrow ? 4.8 : { angry: 4, jealous: 3.4, sad: -3.6, scared: -3.6, panic: -4.2, shy: -2.4, confused: x < 5 ? 3 : -2.6 }[emo] || 0;
+    const up = L.yakBrow ? -2 : emo === 'surprised' || emo === 'panic' ? -5.2 : emo === 'happy' || emo === 'love' || emo === 'proud' ? -1.8 : emo === 'relieved' ? -1 : 0;
+    const inner = x < 5 ? 1 : -1;
     c.strokeStyle = L.yakBrow ? '#1f1218' : L.hair && L.style !== 'bald' ? shade(L.hair, -.1) : animal && animal !== 'ghost' ? INK : '#8d8078'; c.lineWidth = L.yakBrow ? 3.8 : 2.8; c.lineCap = 'round';
     c.beginPath(); c.moveTo(x - 5.5, hy - 12 + up + (inner < 0 ? tilt : 0)); c.quadraticCurveTo(x, hy - 14 + up + (tilt ? tilt / 2 : 0), x + 5.5, hy - 12 + up + (inner > 0 ? tilt : 0)); c.stroke();
   }
@@ -527,10 +539,12 @@ function face(c, L, s) {
     c.strokeStyle = INK; c.lineWidth = 1.8; c.beginPath(); c.ellipse(7, my + 1.5, w, h, 0, 0, 7); c.stroke();
   } else {
     c.strokeStyle = INK; c.lineWidth = 2.4; c.lineCap = 'round'; c.beginPath();
-    if (emo === 'happy') c.arc(7, my - 3, 7, .25, PI - .25);
-    else if (emo === 'sad' || emo === 'scared') c.arc(7, my + 7, 6, PI * 1.2, PI * 1.8);
-    else if (emo === 'angry' || strain) { c.moveTo(1, my + 2); c.lineTo(13, my); }
+    if (emo === 'happy' || emo === 'love' || emo === 'proud' || emo === 'relieved') c.arc(7, my - 3, emo === 'proud' ? 8 : 7, .25, PI - .25);
+    else if (emo === 'sad' || emo === 'scared' || emo === 'panic') c.arc(7, my + 7, 6, PI * 1.2, PI * 1.8);
+    else if (emo === 'angry' || emo === 'jealous' || strain) { c.moveTo(1, my + 2); c.lineTo(13, my); }
     else if (emo === 'surprised') c.ellipse(7, my + 2, 3, 4, 0, 0, 7);
+    else if (emo === 'confused') { c.moveTo(2, my + 1); c.quadraticCurveTo(6, my - 2, 9, my + 2); c.lineTo(13, my); }
+    else if (emo === 'shy') { c.arc(7, my - 1.5, 4.2, .3, PI - .3); }
     else { c.moveTo(2, my); c.quadraticCurveTo(7, my + 3.5, 12.5, my); }
     c.stroke();
   }
@@ -538,8 +552,12 @@ function face(c, L, s) {
   if (animal === 'tiger' || b.fang) { c.fillStyle = '#fff'; for (const x of [2, 12]) shape(c, '#fff', c => { c.moveTo(x - 1.6, my); c.lineTo(x + 1.6, my); c.lineTo(x, my + 5); c.closePath(); }, 1); }
   if (L.tusks) { for (const x of [0, 14]) shape(c, '#fffdf5', c => { c.moveTo(x - 2.6, my + 4); c.lineTo(x + 2.6, my + 4); c.lineTo(x + (x > 5 ? 1.5 : -1.5), my - 7.5); c.closePath(); }, 1.5); }
   if (emo === 'sad') { const d = (t * .9 + seed) % 1; c.fillStyle = `rgba(120,200,240,${.9 - d * .6})`; for (const x of [-7, 19]) { c.beginPath(); c.ellipse(x, 6 + d * 22, 2.3, 3.4, 0, 0, 7); c.fill(); } }
-  if (emo === 'scared' || strain) { const d = (t * 1.2 + seed) % 1; c.fillStyle = `rgba(150,215,245,${1 - d})`; c.beginPath(); c.ellipse(-21, -14 + d * 14, 2.6, 4, .3, 0, 7); c.fill(); }
-  if (emo === 'angry') { c.strokeStyle = '#d8342f'; c.lineWidth = 2.6; const q = 1 + sin(t * 10) * .12; c.save(); c.translate(-17, -22); c.scale(q, q); c.beginPath(); c.moveTo(-6, -2); c.quadraticCurveTo(-1, -1, -2, -6); c.moveTo(2, -6); c.quadraticCurveTo(1, -1, 6, -2); c.moveTo(-6, 2); c.quadraticCurveTo(-1, 1, -2, 6); c.moveTo(6, 2); c.quadraticCurveTo(1, 1, 2, 6); c.stroke(); c.restore(); }
+  if (emo === 'scared' || emo === 'panic' || strain) { const d = (t * (emo === 'panic' ? 1.8 : 1.2) + seed) % 1; c.fillStyle = `rgba(150,215,245,${1 - d})`; c.beginPath(); c.ellipse(-21, -14 + d * 14, 2.6, 4, .3, 0, 7); c.fill(); }
+  if (emo === 'angry' || emo === 'jealous') { c.strokeStyle = emo === 'jealous' ? '#7b49c6' : '#d8342f'; c.lineWidth = 2.6; const q = 1 + sin(t * 10) * .12; c.save(); c.translate(-17, -22); c.scale(q, q); c.beginPath(); c.moveTo(-6, -2); c.quadraticCurveTo(-1, -1, -2, -6); c.moveTo(2, -6); c.quadraticCurveTo(1, -1, 6, -2); c.moveTo(-6, 2); c.quadraticCurveTo(-1, 1, -2, 6); c.moveTo(6, 2); c.quadraticCurveTo(1, 1, 2, 6); c.stroke(); c.restore(); }
+  if (emo === 'love') { const pop = 1 + sin(t * 6) * .14; c.save(); c.translate(21, -22); c.scale(pop, pop); c.fillStyle = '#ff4d7d'; c.beginPath(); c.moveTo(0, 4); c.bezierCurveTo(-7, -2, -6, -9, 0, -4); c.bezierCurveTo(6, -9, 7, -2, 0, 4); c.fill(); c.restore(); }
+  if (emo === 'shy') { c.fillStyle = 'rgba(255,105,130,.42)'; for (const x of [-13, 23]) { c.beginPath(); c.ellipse(x, 7, 7, 4.2, 0, 0, 7); c.fill(); } }
+  if (emo === 'confused') { c.fillStyle = '#ffd166'; c.font = 'bold 16px sans-serif'; c.fillText('?', 19, -20 + sin(t * 4) * 2); }
+  if (emo === 'proud') { c.strokeStyle = '#ffd84d'; c.lineWidth = 2; c.beginPath(); c.moveTo(22, -23); c.lineTo(22, -13); c.moveTo(17, -18); c.lineTo(27, -18); c.stroke(); }
 }
 
 const blobDot = (c, x, y, r = 1.5) => { c.fillStyle = INK; c.beginPath(); c.ellipse(x, y, r, r * 1.15, 0, 0, 7); c.fill(); };

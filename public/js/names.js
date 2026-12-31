@@ -270,8 +270,9 @@ helmet|មួកដែក|helmet|28 40|hand
 target|ស៊ីប|archery target|42 118|`;
 
 import { WORLD_INFO } from './world-pack-data.js';
+import { KHMER_ANCIENT_OBJECT_INFO } from './khmer-ancient-pack.js';
 const read = (t, kind) => Object.fromEntries(t.trim().split('\n').map(l => { const [key, km, en, size, flags] = l.split('|'), f = new Set(flags.split(' ').filter(Boolean)), [w, h] = size.split(' ').map(Number); return [key, { kind, km: km.split('/'), en: en.split('/'), w, h, ...Object.fromEntries([...f].map(k => [k, true])) }]; }));
-const CORE_INFO = { ...read(ANIMALS, 'animal'), ...read(THINGS, 'thing'), ...read(WEAPONS, 'weapon') };
+const CORE_INFO = { ...read(ANIMALS, 'animal'), ...read(THINGS, 'thing'), ...read(WEAPONS, 'weapon'), ...KHMER_ANCIENT_OBJECT_INFO };
 export const INFO = { ...CORE_INFO, ...WORLD_INFO };
 export const infoOf = name => Object.hasOwn(INFO, name) ? INFO[name] : null;
 
@@ -343,6 +344,35 @@ export function wordEdges(text) {
   return { starts: i => E.has(i) || !KH.test(text[i - 1] || '') || BEFORE.test(text.slice(Math.max(0, i - 10), i)), ends: i => E.has(i) || !KH.test(text[i] || '') || AFTER.test(text.slice(i, i + 12)) };
 }
 const WORDS = Object.entries(CORE_INFO).flatMap(([key, o]) => [...o.km, ...o.en].map(w => [w, key])).sort((a, b) => b[0].length - a[0].length);
+// Fast O(n) 2-char prefix-bucketed index across all 4,600+ WORLD_INFO assets (animals, things, weapons)
+// Avoids linear scan overhead while enabling automatic detection of every World Pack item in story text!
+const WORLD_KM_BUCKETS = new Map();
+const WORLD_EN_BUCKETS = new Map();
+const _seenWorldPhrase = new Set();
+const _addWorldTerm = (bucket, raw, key, isKh) => {
+  const s = String(raw || '').trim();
+  const base = s.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  for (const cand of (base !== s && base.length >= 4 ? [s, base] : [s])) {
+    const norm = isKh ? cand : cand.toLowerCase();
+    if (norm.length < (isKh ? 3 : 4)) continue;
+    if (!isKh && !/^[a-z0-9]/.test(norm)) continue;
+    const dedupKey = (isKh ? 'k:' : 'e:') + norm;
+    if (_seenWorldPhrase.has(dedupKey)) continue;
+    _seenWorldPhrase.add(dedupKey);
+    const p = norm.slice(0, 2);
+    let arr = bucket.get(p);
+    if (!arr) { arr = []; bucket.set(p, arr); }
+    arr.push([norm, key]);
+  }
+};
+for (const [key, o] of Object.entries(WORLD_INFO)) {
+  if (!o) continue;
+  for (const w of o.km || []) _addWorldTerm(WORLD_KM_BUCKETS, w, key, true);
+  for (const w of o.en || []) _addWorldTerm(WORLD_EN_BUCKETS, w, key, false);
+}
+for (const arr of WORLD_KM_BUCKETS.values()) arr.sort((a, b) => b[0].length - a[0].length);
+for (const arr of WORLD_EN_BUCKETS.values()) arr.sort((a, b) => b[0].length - a[0].length);
+
 // words that look like a thing but mean something else
 const OTHER = /ឈ្មោះ\s*$|(?:ភូមិ|ស្រុក|ឃុំ|ខេត្ត|ក្រុង|កោះ|ភ្នំ|បឹង|ស្ទឹង|ព្រែក|អូរ|ទួល|ឆ្នាំ|ផ្សារ)$/;
 const NOT_BEFORE = { palm: /ពណ៌\s*$/, orange: /ពណ៌\s*$/, mangofruit: /ដើម\s*$/, bear: /\b(?:can|cannot|can't|to|not|will|must)\s+$/, fly: /\b(?:can|cannot|can't|to|not|will|birds|i)\s+$/ };
@@ -360,6 +390,33 @@ export function findThings(text) {
       if (ok && NOT_AFTER[key]?.test(text.slice(b))) ok = false;
       if (ok) { taken.fill(1, i, b); hits.push([i, key]); }
       i = kh ? text.indexOf(w, i + 1) : low.indexOf(w, i + 1);
+    }
+  }
+  // O(n) prefix-bucket scan over ALL 4,600+ WORLD_INFO items (only fills unmatched spans, never overrides CORE_INFO!)
+  for (let i = 0; i < text.length - 1; i++) {
+    if (taken[i]) continue;
+    const ch = text[i];
+    if (KH.test(ch)) {
+      const bucket = WORLD_KM_BUCKETS.get(text.slice(i, i + 2));
+      if (!bucket) continue;
+      for (const [w, key] of bucket) {
+        const b = i + w.length;
+        if (b > text.length || taken[b - 1] || !text.startsWith(w, i)) continue;
+        E ||= wordEdges(text);
+        if ((E.starts(i) || w.length > 5) && (E.ends(b) || !/[្ា-៑]/.test(text[b] || '')) && !OTHER.test(text.slice(Math.max(0, i - 8), i))) {
+          taken.fill(1, i, b); hits.push([i, key]); break;
+        }
+      }
+    } else if (/[a-z0-9]/i.test(ch) && !/[a-z0-9]/i.test(text[i - 1] || '')) {
+      const bucket = WORLD_EN_BUCKETS.get(low.slice(i, i + 2));
+      if (!bucket) continue;
+      for (const [w, key] of bucket) {
+        const b = i + w.length;
+        if (b > text.length || taken[b - 1] || !low.startsWith(w, i)) continue;
+        if (!/[a-z]/i.test(text[b] || '')) {
+          taken.fill(1, i, b); hits.push([i, key]); break;
+        }
+      }
     }
   }
   return hits.sort((a, b) => a[0] - b[0]);

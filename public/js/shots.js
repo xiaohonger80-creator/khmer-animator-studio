@@ -7,8 +7,12 @@ const SHORTEST = .95;
 const has = s => { const set = new Set(s.split(' ')); return a => set.has(a); };
 const FAR = has('kite climb net swim kick float'), BODY_SET = has('walk run sneak dance jump jacks squat stretch lift sweep push fish carry bucket dig shovel harvest hammer drum umbrella sleep cheer sampeah kneel sword spear bow axe shield slingshot');
 const BODY = a => BODY_SET(a) || a.startsWith('wear:') || a.startsWith('shoulder:') || a.startsWith('head:');
-const small = a => a.startsWith('hold:'), named = has('cook plant pick feed water wash read write type paint give hold lantern eat drink phone'), HANDS = a => small(a) || named(a), FACE = has('cry laugh shock scared angry think');
-const TIGHTER = { wide: 'full', full: 'mid', mid: 'close', detail: 'close', close: 'mid', prop: 'wide' };
+const small = a => a.startsWith('hold:'), named = has('cook plant pick feed water wash read write type paint give hold lantern eat drink phone pour_water handshake slap'), HANDS = a => small(a) || named(a), FACE = has('cry laugh shock scared angry think door_peek');
+const TIGHTER = {
+  wide: 'full', full: 'mid', mid: 'close', detail: 'close', close: 'eyes_ecu', prop: 'wide',
+  ots: 'close', low_hero: 'close', high_vuln: 'mid', dutch: 'eyes_ecu', two_shot: 'ots',
+  eyes_ecu: 'mid', silhouette: 'wide', vertigo: 'close', whip_pan: 'mid',
+};
 
 const segKm = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('km', { granularity: 'word' })
@@ -99,15 +103,18 @@ export function planShots(seg, cast, lang, { at, riding, changed }) {
     let list = [];
     if (says) {
       const partner = [...seg.beats.slice(0, bi)].reverse().find(q => q.who !== says && roles.includes(q.who))?.who || seg.beats[bi + 1] && roles.includes(seg.beats[bi + 1].who) && seg.beats[bi + 1].who !== says && seg.beats[bi + 1].who || others[0];
-      const me = { size: strong ? 'close' : 'mid', who: [says] }, reply = partner && partner !== says ? { size: 'close', who: [partner] } : { size: 'full', who: [says] };
-      const doing = acts.find(a => a.role === says)?.action; if (doing && (BODY(doing) || FAR(doing) || riding(says))) me.size = 'full';
-      list = [me, reply, { size: strong ? 'mid' : 'close', who: [says] }, partner ? { size: 'full', who: [says, partner] } : { size: 'wide' }];
+      const emo = acts.find(a => a.role === says)?.emo;
+      const mySize = (emo === 'panic' || emo === 'scared') ? 'dutch' : (emo === 'angry' && strong) ? 'eyes_ecu' : scene.mood === 'epic' ? 'low_hero' : strong ? 'close' : 'mid';
+      const me = { size: mySize, who: [says] }, reply = partner && partner !== says ? { size: bi % 2 ? 'ots' : 'close', who: [partner, ...(bi % 2 ? [says] : [])] } : { size: 'full', who: [says] };
+      const doing = acts.find(a => a.role === says)?.action; if (doing && (BODY(doing) || FAR(doing) || riding(says))) me.size = scene.mood === 'epic' ? 'low_hero' : 'full';
+      list = [me, reply, { size: scene.mood === 'sad' ? 'high_vuln' : strong ? 'whip_pan' : 'close', who: [says] }, partner ? { size: 'two_shot', who: [says, partner] } : { size: 'wide' }];
     } else if (main) {
       const team = acts.filter(a => a.action === main.action).map(a => a.role).slice(0, 3), one = [main.role], a = main.action, rest = acts.filter(x => x.action !== a && x.action !== 'idle').map(x => ({ size: FACE(x.action) ? 'close' : HANDS(x.action) ? 'detail' : 'full', who: [x.role] }));
-      const group = { size: FAR(a) ? 'wide' : 'full', who: FAR(a) ? [] : team };
-      if (b.scenic) list = [{ size: 'wide' }, group, { size: 'close', who: one }];
-      else if (riding(main.role)) list = [{ size: 'full', who: one }, { size: 'wide' }, { size: 'mid', who: one }];
-      else if (FACE(a)) list = [{ size: 'close', who: one }, ...rest, { size: 'full', who: team }];
+      const group = { size: FAR(a) ? 'wide' : scene.mood === 'epic' ? 'low_hero' : 'full', who: FAR(a) ? [] : team };
+      if (b.scenic) list = [{ size: scene.time === 'blood_moon' || scene.time === 'dusk' ? 'silhouette' : 'wide' }, group, { size: 'close', who: one }];
+      else if (riding(main.role)) list = [{ size: 'full', who: one }, { size: 'wide' }, { size: scene.mood === 'epic' ? 'low_hero' : 'mid', who: one }];
+      else if (a === 'shock' || main.emo === 'panic') list = [{ size: 'vertigo', who: one }, { size: 'eyes_ecu', who: one }, ...rest, { size: 'dutch', who: one }];
+      else if (FACE(a)) list = [{ size: scene.mood === 'sad' ? 'high_vuln' : 'close', who: one }, ...rest, { size: 'full', who: team }];
       else if (HANDS(a)) list = [team.length > 1 ? group : { size: 'mid', who: one }, { size: 'detail', who: one }, ...rest, { size: 'close', who: one }];
       else if (BODY(a) || FAR(a)) list = [group, ...(FAR(a) ? [{ size: 'full', who: team }] : []), ...rest, { size: 'mid', who: one }, { size: 'wide' }];
       else list = [main.emo ? { size: 'close', who: one } : { size: 'mid', who: one }, ...rest, group, { size: 'close', who: one }];

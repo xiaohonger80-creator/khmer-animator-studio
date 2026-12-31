@@ -44,6 +44,20 @@ const EXTRA_CARRY = [
   [/កន្ត្រក|កញ្ច្រែង/, 'basket'], [/បាវជី/, 'sack'], [/បាវ(?:អង្ករ|ស្រូវ)?/, 'ricesack'], [/ហិប/, 'chest'], [/ពាង|ក្អម/, 'jar'],
   [/ផ្លែស្វាយ|ស្វាយទុំ|ស្វាយខ្ចី|(?<!ដើម)ស្វាយ/, 'mangofruit'], [/ផ្កា(?!យ)/, 'flowers'], [/សៀវភៅ/, 'books'],
   [/លុយ|ប្រាក់/, 'money'], [/ពានរង្វាន់/, 'trophy'], [/នំខួបកំណើត/, 'birthday'], [/វិទ្យុ/, 'radio'], [/បាល់/, 'ball'], [/ផ្លែឈើ/, 'basket'],
+  [/សាស្ត្រាស្លឹករឹត|សាស្ត្រា|palm-?leaf manuscript/i, 'sastra_leaf'],
+  [/បាយសី|bay ?sei/i, 'bay_sei'],
+  [/ក្អមទឹកបុរាណ|ក្អមទឹក|clay jar/i, 'krala_water'],
+  [/ពពិល|popil/i, 'popil'],
+  [/ជើងធូប|incense burner/i, 'khmer_incense'],
+  [/ខ្សែផ្គាំ|ផ្គាំ|prayer beads|rosary/i, 'prayer_beads'],
+  [/បាត្រ|alms bowl/i, 'alms_bowl'],
+  [/ស័ង្ខរាជវាំង|ស័ង្ខ|conch/i, 'conch_shell'],
+  [/កថា|យ័ន្ត|amulet|talisman/i, 'katha_amulet'],
+  [/ឈើច្រត់ឥសី|ឈើច្រត់តាបស|hermit staff/i, 'hermit_staff'],
+  [/ស្វេតច្ឆត្រ|royal umbrella/i, 'royal_umbrella'],
+  [/ចាប៉ីដងវែង|ចាប៉ី|chapei/i, 'chapei_prop'],
+  [/ផ្កាឈូកថ្វាយព្រះ|ផ្កាឈូក|sacred lotus/i, 'lotus_offering'],
+  [/ចង្កៀងប្រេងដូង|oil lamp/i, 'oil_lamp_kh'],
 ];
 const WEAK = new Set([null, 'walk', 'carry', 'pick', 'sneak', 'run', 'give']);
 function findCarryItem(part, pred) {

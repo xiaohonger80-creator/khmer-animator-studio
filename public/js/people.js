@@ -28,6 +28,22 @@ const WORDS = {
   robot_mech: 'មនុស្សយន្តយក្ស|មេកា|mech robot|giant robot', robot_nano: 'មនុស្សយន្តតូច|ណាណូ|nano robot|mini robot',
   robot_cyber: 'មនុស្សយន្តអនាគត|សាយប័រ|cyber robot|android', robot_gold: 'មនុស្សយន្តមាស|golden robot',
   ghost: 'ខ្មោច|វិញ្ញាណ|ghost', robot: 'រ៉ូបូត|មនុស្សយន្ត|robot',
+  tapos: 'តាបស|ឥសី|hermit|sage|ascetic',
+  tapos_elder: 'ឥសីព្រឹទ្ធាចារ្យ|តាបសចាស់|elder sage',
+  sil_man: 'អ្នកកាន់សីលប្រុស|ឧបាសក|male layman|precept man',
+  sil_woman: 'អ្នកកាន់សីលស្រី|អ្នកកាន់សីល|ឧបាសិកា|laywoman',
+  don_chee: 'ដូនជី|យាយជី|buddhist nun|don chee',
+  meanop: 'មាណព|noble youth|meanop',
+  meanop_scholar: 'មាណពបណ្ឌិត|young scholar',
+  neang_kanya: 'នាងកញ្ញាបុរាណ|ancient maiden',
+  acha_wat: 'លោកអាចារ្យ|អាចារ្យវត្ត|អាចារ្យ|temple elder',
+  kru_khmer: 'គ្រូខ្មែរបុរាណ|គ្រូខ្មែរ|គ្រូថ្នាំបុរាណ|traditional healer',
+  brahmin: 'ព្រាហ្មណ៍បាគូ|ព្រាហ្មណ៍|បាគូ|brahmin|baku',
+  angkor_warrior: 'ទាហានអង្គរ|ទ័ពអង្គរ|angkor warrior',
+  angkor_general: 'មេទ័ពអង្គរ|angkor general',
+  apsara_dancer: 'អ្នករាំអប្សរា|apsara dancer',
+  angkor_queen: 'ព្រះមហេសីអង្គរ|ព្រះមហេសី|មហេសី|queen',
+  angkor_scholar: 'អ្នកនិពន្ធសាស្ត្រា|scribe',
 };
 // Work and rank: "the village chief" is somebody else than a named man, unless the story says the man is the chief.
 const JOB = /^(?:លោក)?មេភូមិ$|^(?:លោកគ្រូ|គ្រូបង្រៀន|អ្នកគ្រូ|អ្នកបើកឡាន|អ្នកដំណើរ|អ្នកលក់|អ្នកលក់បន្លែ|អ្នកនេសាទ|teacher|seller|fisherman)$/i;
@@ -38,10 +54,10 @@ const GROUPS = {
 };
 const LABEL = { father: 'ឪពុក', mother: 'ម្តាយ', grandma: 'លោកយាយ', grandpa: 'លោកតា', man: 'ប្តី', woman: 'ប្រពន្ធ' };
 // Who could be the same person: "the boy" and a named boy, but never "the boy" and a named grandmother.
-const KIND = { grandpa: 'oldm', grandpa2: 'oldm', grandma: 'oldf', grandma2: 'oldf', father: 'm', man: 'm', man2: 'm', farmer: 'm', sporty: 'ym', office: 'm', chef: 'm', worker: 'm', delivery: 'ym', prince: 'ym', angel: 'm', yak: 'm', mother: 'f', woman: 'f', woman2: 'f', officef: 'f', teacher: 'f', princess: 'yf', singer: 'yf', angelf: 'f', yakf: 'f', kid: 'ym', boy: 'ym', kidf: 'yf', girl: 'yf', girl2: 'yf', sportyf: 'yf' };
+const KIND = { grandpa: 'oldm', grandpa2: 'oldm', grandma: 'oldf', grandma2: 'oldf', father: 'm', man: 'm', man2: 'm', farmer: 'm', sporty: 'ym', office: 'm', chef: 'm', worker: 'm', delivery: 'ym', prince: 'ym', angel: 'm', yak: 'm', mother: 'f', woman: 'f', woman2: 'f', officef: 'f', teacher: 'f', princess: 'yf', singer: 'yf', angelf: 'f', yakf: 'f', kid: 'ym', boy: 'ym', kidf: 'yf', girl: 'yf', girl2: 'yf', sportyf: 'yf', tapos: 'oldm', tapos_elder: 'oldm', sil_man: 'm', sil_woman: 'f', don_chee: 'oldf', meanop: 'ym', meanop_scholar: 'ym', neang_kanya: 'yf', acha_wat: 'oldm', kru_khmer: 'oldm', brahmin: 'm', angkor_warrior: 'm', angkor_general: 'm', apsara_dancer: 'yf', angkor_queen: 'f', angkor_scholar: 'm' };
 export const kind = look => KIND[look] || look;
 const CUSTOM_GIRL = new Set();
-export const isGirl = look => ['oldf', 'f', 'yf', 'doctorf', 'officef', 'teacher', 'princess', 'singer', 'angelf', 'yakf'].includes(kind(look)) || CUSTOM_GIRL.has(look);
+export const isGirl = look => ['oldf', 'f', 'yf', 'doctorf', 'officef', 'teacher', 'princess', 'singer', 'angelf', 'yakf', 'sil_woman', 'don_chee', 'neang_kanya', 'apsara_dancer', 'angkor_queen'].includes(kind(look)) || CUSTOM_GIRL.has(look);
 
 const FEMALE = 'បុប្ផា|ចន្ថា|ចាន់ថា|កល្យាណ|មាលា|រស្មី|ធីតា|សុជាតា|ចរិយា|ម៉ាលី|លីណា|លីដា|ស្រីមុំ|ស្រីនាង|ស្រីនិច|ស្រីពៅ|ស្រីលក្ខណ៍|ស្រីនីត|ស្រីរ័ត្ន|ស្រីអូន|ដាវី|សុភាព|សុភី|ម៉ារី|មាលី|ផល្លី|សុខលី|នារី|សុធារី|សុធារ៉ា|សុវណ្ណារី|ច័ន្ទបុប្ផា|ចាន់នី|ចាន់រី|ចាន់ណា|ធារី|កញ្ញា|វណ្ណី|សុម៉ាលី|រតនា|សោភា|គន្ធា|រំដួល|ចំប៉ា|ម្លិះ|នាគរី|ពិសី|មុន្នី|សំអូន|វាសនា|លក្ខិណា|សុខហេង|មករី|ស៊ីណា|ណារី|ណាវី|ម៉ានី|ដានី|នីតា|អូន|Pisey|Bopha|Chantha|Sreymom|Sreypov|Malis|Lina|Davy|Kanha|Rachana|Theary|Sophy'.split('|');
 const MALE = 'ដារ៉ា|ដារា|វិសាល|ពិសិដ្ឋ|ពិសិទ្ធ|វិចិត្រ|វិច្ឆិកា|វីរៈ|វីរ:|វិបុល|រិទ្ធី|ធារ៉ា|តារា|សុវណ្ណ|វណ្ណៈ|សុផល|សុផាត|សំបូរ|សំណាង|រដ្ឋ|ភារុណ|ភារម្យ|មុន្នី|មុនី|ចាន់|ចន្ទ|កុសល|កែវ|កុម្ភៈ|បូរ៉ា|បូរី|រតនៈ|សារ៉ាត់|សារិន|សាវុធ|សម្បត្តិ|ឧត្តម|និមល|និរន្តរ៍|ប៊ុនធឿន|ប៊ុនរ៉ុង|ប៊ុនធី|ប៊ុនថន|ប៊ុនហេង|ប៊ុនលី|ហេង|ហុង|លីហួរ|វុទ្ធី|វុទ្ធា|ផានិត|ផារ៉ា|ពិសាល|សុភ័ក្រ|សុភក្តិ|ភក្តី|រ៉ា|ម៉េង|សុវណ្ណារ៉ា|មាស|សុខ|សៅ|ប៉ុក|នួន|ម៉ៅ|សោម|ទេព|មករា|សែន|ហ៊ុន|ចំរើន|ចំរ៉ុង|ណារ៉ុង|សារ៉េត|សាម៉េត|សាមុត|ដាវីត|ដេវីដ|Dara|Visal|Piseth|Vichet|Rithy|Bora|Samnang|Kosal|Vuthy|Bunthy|Chamroeun|David'.split('|');

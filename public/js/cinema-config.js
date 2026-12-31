@@ -20,6 +20,7 @@ export const SEASON_OPTIONS = [
 ];
 
 export const BGM_STYLES = [
+  { key: 'auto',      km: 'ស្វ័យប្រវត្តិ (Library 1,240+ តាមសាច់រឿង)' },
   { key: 'roneat',    km: 'រនាតខ្មែរ (ប្រពៃណី)' },
   { key: 'flute',     km: 'ទ្រ / ខ្លុយ (ស្រទន់)' },
   { key: 'pin',       km: 'ពិណ (រឿងព្រេង)' },

@@ -1,7 +1,26 @@
 // Decides where one scene ends and the next begins, from what the narrator says: a new place, a new time, a change of weather.
 // The picture changes on the words that name the change, even in the middle of a sentence.
+import { WORLD_PLACES_LIST } from './world-pack-data.js';
+import { SCARY_INDOOR_PLACES } from './scary-horror-pack.js';
+
 export const PLACE = [
   [/(?:មុខ|ក្រៅ|ក្រោម|ជុំវិញ|ក្រោយ)ផ្ទះ|ទីធ្លា(?:ផ្ទះ|ភូមិ)|outside the house|front yard/i, 'village'], [/(?:លើ|ឆ្លង(?:កាត់)?)ស្ពាន|(?:on|across|cross\w*) the bridge/i, 'bridge'],
+  [/ទីស្មសាន|ផ្នូរ|កន្លែងកប់សព|\bcemetery\b|\bgraveyard\b/i, 'cemetery'],
+  [/ដើមពោធិ៍|\bbanyan\b/i, 'banyan'],
+  [/ដើមចេក|ចម្ការចេក|banana grove|\bbananatree\b/i, 'bananatree'],
+  [/រោងសព|ផ្នូរបុរាណ|បន្ទប់សព|\bcrypt\b|\btomb\b/i, 'crypt'],
+  [/មន្ទីរពេទ្យវិកលចរិត|ពេទ្យឆ្កួត|\basylum\b/i, 'asylum'],
+  [/អណ្តូងទឹក|អណ្ដូងបុរាណ|well yard|haunted well/i, 'well_yard'],
+  [/ឡៅតឿ|បន្ទប់ដំបូល|\battic\b/i, 'attic'],
+  [/សមរភូមិ|វាលចម្បាំង|\bbattlefield\b|war zone/i, 'battlefield'],
+  [/ពីរ៉ាមីត|អេហ្ស៊ីប|\bpyramid\b|\begypt\b/i, 'egypt_pyramid'],
+  [/ភ្នំភ្លើង|ឡាវ៉ា|\bvolcano\b|\blava\b/i, 'volcano'],
+  [/ទីក្រុងបាក់បែក|ទីក្រុងយក្ស|\bkaiju\b|ruined city/i, 'kaiju_city'],
+  [/កោះពេជ្រ|\bkoh pich\b|diamond island/i, 'koh_pich'],
+  [/ជ្រោះប៊ូស្រា|ទឹកជ្រោះប៊ូស្រា|\bbousra\b/i, 'bousra'],
+  [/ឆ្នេរសីហនុ|កំពង់សោម|\bsihanoukville\b/i, 'sihanoukville'],
+  [/រោងការ|មង្គលការ|ពិធីរៀបការ|\bkhmer wedding\b|\bwedding\b/i, 'khmer_wedding'],
+  [/សង្វៀន|កន្លែងប្រដាល់|គុនខ្មែរ|\barena\b|boxing ring/i, 'arena'],
   [/មន្ទីរពេទ្យ|(?<!គ្រូ)ពេទ្យ(?!ប្រុស|ស្រី)|hospital|clinic/i, 'hospital'], [/រូងភ្នំ|គុហា|\bcave/i, 'cave'],
   [/ហាងកាហ្វេ|កាហ្វេ|\bcafe\b|\bcoffee shop\b/i, 'cafe'], [/ការិយាល័យ|ក្រុមហ៊ុន|\boffice\b|company/i, 'office'],
   [/ផ្សារទំនើប|មជ្ឈមណ្ឌលពាណិជ្ជកម្ម|\bmall\b|supermarket/i, 'mall'], [/ភោជនីយដ្ឋាន|ហាងអាហារ|\brestaurant\b/i, 'restaurant'],
@@ -27,11 +46,26 @@ export const TIME = [
   [/ព្រលឹម(?:ស្រាងៗ)?|ព្រឹក(?!មិញ|ល្ងាច)|ព្រឺក(?!មិញ|ល្ងាច)|ទៀបភ្លឺ|ជិតភ្លឺ|ភ្លឺស្រាងៗ|ភ្លឺឡើង|រហូតដល់ភ្លឺ|ដល់ភ្លឺ|អរុណ(?:ោទ័យ|រះ)?|ថ្ងៃរះ|អាទិត្យរះ|ព្រះអាទិត្យរះ|មាន់រងាវ|\bdawn\b|\bmorning\b|sunrise|daybreak/i, 'dawn'],
   [/ល្ងាច(?!មិញ)|ពេលរសៀលជ្រេ|រសៀលជ្រេ|ថ្ងៃជ្រេ|ពេលរសៀលទន់|រសៀលទន់|ថ្ងៃទន់|ថ្ងៃទាប|ថ្ងៃលិច|អាទិត្យលិច|ព្រះអាទិត្យលិច|ថ្ងៃអស្តង្គត|ថ្ងៃអស្ដង្គត|ព្រលប់(?:ៗ)?|សាយ័ណ្ហ|មេឃក្រហម|\bdusk\b|\bevening\b|sunset|twilight|late afternoon/i, 'dusk'],
   [/ថ្ងៃត្រង់|កណ្តាលថ្ងៃ|កណ្ដាលថ្ងៃ|ថ្ងៃក្តៅ|ថ្ងៃក្ដៅ|ថ្ងៃចែស|ពេលថ្ងៃ|ពេលរសៀល(?!ជ្រេ|ទន់)|រសៀល(?!ជ្រេ|ទន់)|ថ្ងៃភ្លឺ|មេឃភ្លឺ|ពេលភ្លឺ|ភ្លឺស្វាង|ភ្លឺច្បាស់|ព្រះអាទិត្យចាំង|ថ្ងៃខ្ពស់|ថ្ងៃរះខ្ពស់|\bday(?:time|light)?\b(?=[\s.,!?]|$)(?<!one day|next day|every day|that day|another day)|\bnoon\b|\bmidday\b|\bafternoon\b/i, 'day'],
+  [/ម៉ោងមាស|ពន្លឺមាស|\bgolden hour\b/i, 'golden_hour'],
+  [/ចន្ទក្រហម|ព្រះចន្ទក្រហម|រាត្រីឈាម|\bblood moon\b/i, 'blood_moon'],
 ];
 const USUAL = /(?:រាល់|រៀងរាល់|ជារៀងរាល់|តែងតែ|បាយ|អាហារ|ម្ហូប|អាហារពេល|បាយពេល|every |each |តាំងពី|ចាប់ពី|ពី)(?:ពេល|ថ្ងៃ)?\s*$/i;
 const TO_TIME = /(?:រហូតដល់|លុះដល់|ចូលដល់|ដល់ពេល|ដល់|កាន់តែ|ចាប់ផ្តើម|ចាប់ផ្ដើម|ឈានចូល|ប្រែក្លាយជា)\s*$/i;
 const STOPS = /(?:ភ្លៀង|ព្យុះ)[^\s។]{0,8}(?:ឈប់|រាំង|ស្ងប់)|រាំងភ្លៀង|ឈប់ភ្លៀង|មេឃស្រឡះ|ថ្ងៃបើក|ភ្លឺស្រឡះ|(?:rain|storm) (?:stopped|ended)/i;
-const SKY = [[/(?<!គ្មាន|មុន)ព្យុះ|ផ្គរ(?:លាន់)?|រន្ទះ|ផ្លេកបន្ទោរ|ខ្យល់ព្យុះ|\bstorm\b|thunder/i, 'storm'], [/(?<!គ្មាន|មុន)ភ្លៀង[^\s។]{0,14}(?:ធ្លាក់|បង្អុរ|រលឹម|ខ្លាំង)|(?:ធ្លាក់|មេឃ|ត្រូវទឹក)ភ្លៀង|ពពកខ្មៅ|\brain(?:s|ed|ing)?\b/i, 'rain'], [/អ័ព្ទ(?:ក្រាស់)?|ចុះអ័ព្ទ|\bfog/i, 'fog'], [/ខ្យល់(?:បក់|ខ្លាំង|បោក)|\bwind(?:y| blew)/i, 'wind']];
+const SKY = [
+  [/ឥន្ទធនូ|\brainbow\b/i, 'rainbow'],
+  [/ព្រិលដុំ|\bhail(?:storm)?\b/i, 'hail'],
+  [/ព្រិល(?:ធ្លាក់)?|\bsnow(?:ing|fall)?\b/i, 'snow'],
+  [/ព្យុះខ្សាច់|\bsandstorm\b/i, 'sandstorm'],
+  [/ផេះភ្នំភ្លើង|\bashfall\b/i, 'ashfall'],
+  [/ផ្កាសាគូរ៉ា|សាគូរ៉ា|\bsakura\b|cherry blossom/i, 'sakura'],
+  [/ផ្កាយដុះកន្ទុយ|ផ្កាយធ្លាក់|\bmeteor/i, 'meteor'],
+  [/ពន្លឺអូរ៉ូរ៉ា|អូរ៉ូរ៉ា|\baurora\b/i, 'aurora'],
+  [/(?<!គ្មាន|មុន)ព្យុះ|ផ្គរ(?:លាន់)?|រន្ទះ|ផ្លេកបន្ទោរ|ខ្យល់ព្យុះ|\bstorm\b|thunder/i, 'storm'],
+  [/(?<!គ្មាន|មុន)ភ្លៀង[^\s។]{0,14}(?:ធ្លាក់|បង្អុរ|រលឹម|ខ្លាំង)|(?:ធ្លាក់|មេឃ|ត្រូវទឹក)ភ្លៀង|ពពកខ្មៅ|\brain(?:s|ed|ing)?\b/i, 'rain'],
+  [/អ័ព្ទ(?:ក្រាស់)?|ចុះអ័ព្ទ|\bfog/i, 'fog'],
+  [/ខ្យល់(?:បក់|ខ្លាំង|បោក)|\bwind(?:y| blew)/i, 'wind'],
+];
 export const skyOf = s => STOPS.test(s) ? 'clear' : SKY.find(([re]) => re.test(s))?.[1] || null;
 // "the next morning", "three years later"
 const SKIP = /(?:ថ្ងៃ|ព្រឹក|ព្រឺក|យប់|រាត្រី|ល្ងាច|ព្រលប់|សប្តាហ៍|សប្ដាហ៍|ខែ|ឆ្នាំ|រដូវ)(?:បន្ទាប់|ក្រោយ)|ស្អែក(?:ឡើង|ព្រឹក|ព្រឺក)?|ថ្ងៃស្អែក|ព្រឹកឡើង|ព្រឺកឡើង|លុះដល់(?:យប់|ព្រឹក|ព្រឺក|ល្ងាច|រសៀល|ភ្លឺ|ងងឹត)|(?:ថ្ងៃ|សប្តាហ៍|សប្ដាហ៍|ខែ|ឆ្នាំ|យូរ)[^\s។]{0,10}ក្រោយ|កន្លងផុត|\bthe next (?:day|morning|week|year)|\b(?:days?|weeks?|months?|years?) later/i;
@@ -43,14 +77,55 @@ const GO = /(?:ដល់|ចូល|ទៅ|មក|ឡើង|ឆ្លង|ឆ្�
 const HABIT = /រាល់(?:ថ្ងៃ|ព្រឹក|ព្រឺក|ល្ងាច|យប់)|តែងតែ|ជានិច្ច|\bevery (?:day|morning|evening|night)\b|\balways\b/i; // what usually happens does not move the story
 const UNREAL = /ចង់|ប្រាថ្នា|ស្រមៃ|សុបិន|គ្រោង|កុំ|(?<!ជាមួយ|ទល់|ទន្ទឹម)នឹង|មិន(?!យូរ)|អំពី|ស្តីពី|\bwant|dream|\bplan|never|\bnot\b|about|\bwill\b|would/i;
 
+// Fast O(n) 2-char prefix index for all 1,200 WORLD_PLACES_LIST entries (deduped to 160 base km + 160 base en)
+const WORLD_PLACE_BUCKETS = new Map();
+const _seenPlaceTerm = new Set();
+const _addPlace = (raw, key, isKh) => {
+  const s = String(raw || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const norm = isKh ? s : s.toLowerCase();
+  if (norm.length < (isKh ? 4 : 5) || _seenPlaceTerm.has(norm)) return;
+  _seenPlaceTerm.add(norm);
+  const p = norm.slice(0, 2);
+  let arr = WORLD_PLACE_BUCKETS.get(p);
+  if (!arr) { arr = []; WORLD_PLACE_BUCKETS.set(p, arr); }
+  arr.push([norm, key]);
+};
+for (const wp of WORLD_PLACES_LIST) {
+  if (!wp?.key) continue;
+  _addPlace(wp.km, wp.key, true);
+  _addPlace(wp.en, wp.key, false);
+}
+for (const arr of WORLD_PLACE_BUCKETS.values()) arr.sort((a, b) => b[0].length - a[0].length);
+
 // Every place named in a piece of text, and what the sentence says about it.
 export function placesIn(text) {
-  const taken = new Uint8Array(text.length), out = [];
-  for (const [re, place] of PLACE) for (const m of text.matchAll(new RegExp(re.source, 'gi'))) {
-    const a = m.index, b = a + m[0].length; if (taken[a] || taken[b - 1]) continue; taken.fill(1, a, b);
-    const pre = text.slice(0, a), clause = pre.split(/[។!?,]\s*|\s(?=ហើយ|រួច|ទើប|ដើម្បី)/).at(-1), inner = /^(?:លើ|ឆ្លង|on|across|cross|មុខ|ក្រៅ|ក្រោម)/i.test(m[0]);
+  const taken = new Uint8Array(text.length), out = [], low = text.toLowerCase();
+  const pushHit = (place, a, b, matchText) => {
+    taken.fill(1, a, b);
+    const pre = text.slice(0, a), clause = pre.split(/[។!?,]\s*|\s(?=ហើយ|រួច|ទើប|ដើម្បី)/).at(-1), inner = /^(?:លើ|ឆ្លង|on|across|cross|មុខ|ក្រៅ|ក្រោម)/i.test(matchText);
     let how = NEAR.test(pre) ? 'near' : FROM.test(pre) ? 'from' : GO.test(pre) ? 'go' : AT.test(pre) || inner ? 'at' : ''; if (how && how !== 'from' && UNREAL.test(clause.slice(-40))) how = 'talk';
     out.push({ place, a, b, how });
+  };
+  for (const [re, place] of PLACE) for (const m of text.matchAll(new RegExp(re.source, 'gi'))) {
+    const a = m.index, b = a + m[0].length; if (taken[a] || taken[b - 1]) continue;
+    pushHit(place, a, b, m[0]);
+  }
+  for (let i = 0; i < text.length - 3; i++) {
+    if (taken[i]) continue;
+    const buckets = [WORLD_PLACE_BUCKETS.get(text.slice(i, i + 2)), WORLD_PLACE_BUCKETS.get(low.slice(i, i + 2))];
+    for (const arr of buckets) {
+      if (!arr) continue;
+      let matched = false;
+      for (const [w, place] of arr) {
+        const b = i + w.length;
+        if (b > text.length || taken[b - 1]) continue;
+        const isKh = /[\u1780-\u17FF]/.test(w[0]);
+        if (isKh ? text.startsWith(w, i) : (low.startsWith(w, i) && !/[a-z]/i.test(text[i - 1] || '') && !/[a-z]/i.test(text[b] || ''))) {
+          pushHit(place, i, b, text.slice(i, b)); matched = true; break;
+        }
+      }
+      if (matched) break;
+    }
   }
   return out.sort((x, y) => x.a - y.a);
 }
@@ -71,8 +146,17 @@ const SAID_TIME = /(?:យប់|ងងឹត|ងងឺត|ល្ងាច|ព្
 const LINK = /\s+(?=(?:ហើយ|រួច|បន្ទាប់មក|ក្រោយមក|ទើប|ស្រាប់តែ|រហូតដល់|លុះ|ចំណែក|ឯ)|(?:and then|(?<!and )then|until|and (?:went|walked|ran|came|returned))\b)|(?<=[^\s]{12})(?=ហើយ(?:ក៏)?(?:ដើរ|ទៅ|ចូល|រត់|ត្រឡប់|ជិះ|បើក|ចេញ|មក|ឡើង|ធ្វើដំណើរ|នាំគ្នា))/;
 const unitsOf = text => text.split(/(?<=[។!?៕])\s*|(?<=[a-z]\.)\s+/i).filter(x => /\p{L}/u.test(x)).flatMap(s => s.split(LINK).filter(Boolean).map((u, i, l) => ({ text: u, rest: l.slice(i + 1).join(' '), inside: i > 0 })));
 
-export const ROOM = new Set(['home', 'kitchen', 'school', 'classroom', 'bedroom', 'apartment', 'library', 'palace_hall', 'lab', 'haunted', 'hospital', 'cave', 'cafe', 'office', 'mall', 'restaurant']), NO_ROAD = new Set([...ROOM, 'river', 'lake', 'ruins', 'planet', 'festival', 'market', 'palace', 'playground', 'nightmarket']);
-export const DOOR = { home: 'village', kitchen: 'village', bedroom: 'home', school: 'road', classroom: 'school', apartment: 'city', library: 'city', palace_hall: 'palace', hospital: 'town', haunted: 'forest', cave: 'mountain', lab: 'town', cafe: 'city', office: 'city', mall: 'city', restaurant: 'city' };
+export const ROOM = new Set([
+  'home', 'kitchen', 'school', 'classroom', 'bedroom', 'apartment', 'library', 'palace_hall', 'lab', 'haunted', 'hospital', 'cave', 'cafe', 'office', 'mall', 'restaurant',
+  'crypt', 'asylum', 'attic',
+  ...SCARY_INDOOR_PLACES,
+  ...WORLD_PLACES_LIST.filter(p => p.indoor).map(p => p.key),
+]), NO_ROAD = new Set([...ROOM, 'river', 'lake', 'ruins', 'planet', 'festival', 'market', 'palace', 'playground', 'nightmarket', 'khmer_wedding', 'arena', 'cemetery', 'egypt_pyramid', 'volcano', 'kaiju_city']);
+export const DOOR = {
+  home: 'village', kitchen: 'village', bedroom: 'home', school: 'road', classroom: 'school', apartment: 'city', library: 'city', palace_hall: 'palace', hospital: 'town', haunted: 'forest', cave: 'mountain', lab: 'town', cafe: 'city', office: 'city', mall: 'city', restaurant: 'city',
+  crypt: 'ruins', asylum: 'cemetery', attic: 'cemetery',
+  ...Object.fromEntries(WORLD_PLACES_LIST.filter(p => p.indoor).map(p => [p.key, p.realm === 'underground' ? 'mountain' : p.realm === 'sky' ? 'planet' : 'village'])),
+};
 const NEXT = { dawn: 'day', day: 'dusk', dusk: 'night', night: 'dawn' }, SPARE = ['village', 'road', 'garden', 'river', 'market', 'field'];
 const first = (table, text) => table.find(([re]) => re.test(text))?.[1] ?? null;
 

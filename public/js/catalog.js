@@ -2,6 +2,7 @@ import { INFO, BEAST_KM, HELD_TOO, WEARABLE, SHOULDERABLE, HEADABLE } from './na
 import { WORLD_PLACES_DICT, WORLD_PLACES_LIST, WORLD_LOOKS_KEYS, WORLD_PROP_KEYS } from './world-pack-data.js';
 import { SCARY_LOOK_KEYS, SCARY_PLACE_DICT, SCARY_INDOOR_PLACES } from './scary-horror-pack.js';
 import { LEGENDS_LOOK_KEYS } from './legends-heroes-pack.js';
+import { KHMER_ANCIENT_LOOK_KEYS, KHMER_ANCIENT_OBJECT_KEYS } from './khmer-ancient-pack.js';
 import { BATTLE_PLACE_DICT } from './battle-pack.js';
 import { EPIC_PLACE_DICT } from './epic-places-pack.js';
 // Everything a story may refer to. Shared by the browser and the server (AI schema).
@@ -18,19 +19,23 @@ export const PLACES = {
   ...EPIC_PLACE_DICT,
   ...WORLD_PLACES_DICT,
 };
-export const TIMES = { dawn: 'ព្រលឹម', day: 'ថ្ងៃ', dusk: 'ល្ងាច', night: 'យប់' };
-export const WEATHERS = { clear: 'មេឃស្រឡះ', wind: 'ខ្យល់', rain: 'ភ្លៀង', fog: 'អ័ព្ទ', storm: 'ព្យុះ' };
+export const TIMES = { dawn: 'ព្រលឹម', day: 'ថ្ងៃ', golden_hour: 'ម៉ោងមាស', dusk: 'ល្ងាច', night: 'យប់', blood_moon: 'ចន្ទក្រហម' };
+export const WEATHERS = {
+  clear: 'មេឃស្រឡះ', wind: 'ខ្យល់', rain: 'ភ្លៀង', fog: 'អ័ព្ទ', storm: 'ព្យុះ',
+  rainbow: 'ឥន្ទធនូ', snow: 'ព្រិលធ្លាក់', hail: 'ព្រិលដុំ', sandstorm: 'ព្យុះខ្សាច់',
+  ashfall: 'ផេះភ្នំភ្លើង', sakura: 'ផ្កាសាគូរ៉ា', meteor: 'ផ្កាយដុះកន្ទុយ', aurora: 'ពន្លឺអូរ៉ូរ៉ា',
+};
 export const MOODS = { calm: 'ស្ងប់', happy: 'សប្បាយ', tense: 'តានតឹង', sad: 'សោក', funny: 'កំប្លែង', epic: 'អស្ចារ្យ' };
-export const EMOTIONS = ['neutral', 'happy', 'sad', 'scared', 'angry', 'surprised'];
+export const EMOTIONS = ['neutral', 'happy', 'sad', 'scared', 'angry', 'surprised', 'love', 'jealous', 'proud', 'shy', 'confused', 'panic', 'relieved'];
 export const PROPS = [...new Set(['compost', 'chest', 'boat', 'fire', 'table', 'well', 'basket', 'sign', 'drum', 'mango', 'radio', 'ship',
   'cart', 'dog', 'ox', 'chicken', 'tent', 'crystal', 'flowers', 'trophy', 'lamp', 'sack', 'bridge', 'brokenbridge',
   'motorbike', 'bicycle', 'car', 'tuktuk', 'truck', 'tractor', 'oxcart', 'bus', 'plane', 'house', 'tree', 'rock', 'bed', 'chair', 'tv', 'computer', 'jar',
-  'ball', 'ladder', 'books', 'money', 'birthday', ...Object.keys(INFO), ...WORLD_PROP_KEYS])];
+  'ball', 'ladder', 'books', 'money', 'birthday', ...KHMER_ANCIENT_OBJECT_KEYS, ...Object.keys(INFO), ...WORLD_PROP_KEYS])];
 export const LOOKS = ['farmer', 'boy', 'girl', 'girl2', 'sporty', 'sportyf', 'father', 'mother', 'grandpa', 'grandma', 'rabbit',
   'monkey', 'tiger', 'ghost', 'robot', 'robot_mech', 'robot_nano', 'robot_cyber', 'robot_gold',
   'kid', 'kidf', 'man', 'man2', 'woman', 'woman2', 'grandpa2', 'grandma2', 'monk', 'doctor', 'doctorf', 'police', 'king',
   'office', 'officef', 'chef', 'worker', 'delivery', 'singer', 'teacher', 'prince', 'princess',
-  'angel', 'angelf', 'yak', 'yakf', ...SCARY_LOOK_KEYS, ...LEGENDS_LOOK_KEYS, ...Object.keys(BEAST_KM), ...WORLD_LOOKS_KEYS];
+  'angel', 'angelf', 'yak', 'yakf', ...SCARY_LOOK_KEYS, ...LEGENDS_LOOK_KEYS, ...KHMER_ANCIENT_LOOK_KEYS, ...Object.keys(BEAST_KM), ...WORLD_LOOKS_KEYS];
 export const DOING = {
   idle: 'ឈរ', walk: 'ដើរ', run: 'រត់', sneak: 'លបដើរ', talk: 'និយាយ', wave: 'បក់ដៃ', sampeah: 'សំពះ', point: 'ចង្អុល',
   nod: 'ងក់ក្បាល', think: 'គិត', cheer: 'ស្រែកអបអរ', clap: 'ទះដៃ', jump: 'លោត', dance: 'រាំ', laugh: 'សើច', cry: 'យំ',
@@ -44,6 +49,8 @@ export const DOING = {
   horse: 'ជិះសេះ', warhorse: 'ជិះសេះចម្បាំង', elephant: 'ជិះដំរី', warelephant: 'ជិះដំរីសឹក (កងទ័ព)', camel: 'ជិះអូដ្ឋ', buffalo: 'ជិះក្របី', ox: 'ជិះគោ', ride: 'ជិះជាមួយគេ',
   kick: 'ទាត់បាល់', swim: 'ហែលទឹក', climb: 'ឡើងជណ្តើរ', type: 'វាយកុំព្យូទ័រ', umbrella: 'បាំងឆ័ត្រ', harvest: 'ច្រូតស្រូវ', net: 'បង់សំណាញ់', bucket: 'យួរធុងទឹក',
   sword: 'កាប់ដាវ', spear: 'ចាក់លំពែង', bow: 'បាញ់ធ្នូ', axe: 'កាប់ពូថៅ', shield: 'លើកខែលការពារ', slingshot: 'បាញ់ចំពាម',
+  hug: 'ឱប', handshake: 'ចាប់ដៃ', slap: 'ទះកំផ្លៀង', trip_fall: 'ដួលផ្ងារ', door_peek: 'លួចមើល',
+  pour_water: 'ចាក់ទឹក', hide_behind: 'លាក់ខ្លួន', comfort_pat: 'លួងលោម', cast_spell: 'សូត្រមន្ត', bow_respect: 'ឱនគោរព',
 };
 // "hold:sword", "wear:backpack", "shoulder:ricesack", "head:basket": natural ways to carry or wear things
 export const ACTIONS = {
@@ -56,7 +63,12 @@ export const ACTIONS = {
 };
 export const ROLES = ['h', 'f', 'e', 'x', 'a', 'b', 'c', 'd', 'g', 'k']; // up to ten people in a story
 // How a scene begins: at once, after time has passed, somewhere else at the same time, or as a new part.
-export const VIEWS = { wide: 'ឆ្ងាយ ឃើញទាំងកន្លែង', full: 'ពេញខ្លួន', mid: 'ពាក់កណ្តាលខ្លួន', close: 'ជិតមុខ', detail: 'ជិតដៃ និងវត្ថុ' };
+export const VIEWS = {
+  wide: 'ឆ្ងាយ ឃើញទាំងកន្លែង', full: 'ពេញខ្លួន', mid: 'ពាក់កណ្តាលខ្លួន', close: 'ជិតមុខ', detail: 'ជិតដៃ និងវត្ថុ',
+  ots: 'ថតលើស្មា (OTS)', low_hero: 'មុំទាបវីរបុរស', high_vuln: 'មុំខ្ពស់សោក/ភ័យ', dutch: 'បង្វិលតានតឹង (Dutch)',
+  two_shot: 'ឈុតពីរនាក់ (Two-Shot)', eyes_ecu: 'ជិតភ្នែករន្ធត់ (ECU)', silhouette: 'ស្រមោលភាពយន្ត',
+  vertigo: 'ពង្រីករន្ធត់ (Vertigo)', whip_pan: 'រវាត់កាមេរ៉ា (Whip Pan)',
+};
 export const CUTS = { cut: 'កាត់ភ្លាមៗ', fade: 'រលាយចូលគ្នា', wipe: 'រំកិល (កន្លែងផ្សេង)', iris: 'រង្វង់បិទបើក' };
 // Canonical single source of truth shared across browser staging & Node Free-AI Story generator (Fix B4 / #12).
 export const INDOOR_PLACES = new Set([

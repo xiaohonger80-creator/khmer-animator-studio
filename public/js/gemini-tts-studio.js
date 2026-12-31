@@ -1,6 +1,7 @@
 // Unified Story Voice Settings: Microsoft Edge TTS (DEFAULT · Fast & Free) + Optional VoxCPM2-Khmer Cloud GPU Pool.
 // Works identically on both Web App and Python Desktop App.
 import { analyzeKhmerName } from './khmer-identity.js';
+import { getRememberedVoice, rememberCharacterVoice } from './voice-continuity.js';
 import { WORLD_CHARS_MAP } from './world-pack-data.js';
 
 const LS_KEY = 'kas-voxcpm-story-v1';
@@ -310,6 +311,9 @@ function edgeVoiceForCast(story, who, narrator = 'f') {
   if (who === 'n') return narrator === 'f' ? 'Aoede' : 'Charon';
   const c = story?.cast?.[who];
   const look = String(c?.look || '').toLowerCase();
+  const rawName = typeof c?.name === 'string' ? c.name : `${c?.name?.km || ''} ${c?.name?.en || ''}`.trim();
+  const remembered = getRememberedVoice(rawName, look);
+  if (remembered?.voice) return remembered.voice;
   const wSpec = WORLD_CHARS_MAP[look];
   if (wSpec) {
     const f = wSpec.gender === 'f';
@@ -319,7 +323,6 @@ function edgeVoiceForCast(story, who, narrator = 'f') {
     return f ? 'Kore' : 'Orus';
   }
   const autoP = c?.autoProfile || c?.autoSpec;
-  const rawName = typeof c?.name === 'string' ? c.name : `${c?.name?.km || ''} ${c?.name?.en || ''}`.trim();
   const nameInfo = rawName ? analyzeKhmerName(rawName) : null;
   const nameAge = (nameInfo?.isElderM || nameInfo?.isElderF) ? 'elder'
     : nameInfo?.isChild ? 'child'
@@ -344,6 +347,7 @@ function edgeVoiceForCast(story, who, narrator = 'f') {
     if (effGender === 'f' && !FEMALE_EDGE_VOICES.has(voice)) voice = 'Laomedeia';
     else if (effGender === 'm' && FEMALE_EDGE_VOICES.has(voice) && !['rabbit', 'mouse', 'squirrel', 'bird', 'parrot', 'cat'].includes(look)) voice = 'Puck';
   }
+  if (rawName || look) rememberCharacterVoice(rawName, { voice }, look);
   return voice;
 }
 

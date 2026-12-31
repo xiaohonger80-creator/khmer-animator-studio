@@ -9,6 +9,7 @@ import { planShots, spokenWeight } from './shots.js';
 import { drawSwimWaterBack, drawSwimWaterFront } from './riding-animals-pack.js';
 import { drawStyledSubtitle } from './subtitle-styles-ui.js';
 import { computeScenePropPlan, actorHandWorld, drawActiveHandoff } from './prop-handoff.js';
+import { drawExtraSky, drawExtraWeather } from './weather-fx-extra.js';
 export { spokenWeight };
 const { sin, cos, PI, abs, max, min, floor } = Math;
 const clamp = (v, a, b) => max(a, min(b, v)), lerp = (a, b, k) => a + (b - a) * k, ease = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
@@ -339,9 +340,9 @@ export class Stage {
   }
   // Camera for one short shot: [zoom, centre x, centre y]. It keeps following people who move and pushes in a little.
   frame(shot, sg, t, tl, S, st, { X, driver, aboard, crowd, trav, trailer }) {
-    const { W, H, u, g } = S, next = sg.shots[sg.shots.indexOf(shot) + 1]?.t ?? sg.t1, push = 1 + .035 * clamp((t - shot.t) / max(1, next - shot.t), 0, 1);
+    const { W, H, u, g } = S, next = sg.shots[sg.shots.indexOf(shot) + 1]?.t ?? sg.t1, prog = clamp((t - shot.t) / max(1, next - shot.t), 0, 1), push = 1 + .035 * prog;
     if (shot.prop) { const q = sg.scene.props.find(p => p.name === shot.prop); const size = propSize(q.name); if (!size) return [1.75 * push, X(q.x) - trav, g - 75 * u]; const k = u * 1.45; return [clamp(min(H * .44 / (max(size[1], 60) * k), W * .62 / (size[0] * 2.3 * k)), 1.08, 2.4) * push, X(q.x) - trav, g - (infoOf(q.name).air ? size[1] * .7 : size[1] * .45 + 12) * k]; }
-    const who = shot.who.filter(r => st[r]); if (shot.size === 'wide' || !who.length) return [1.02 * push, W / 2, g - 190 * u];
+    const who = shot.who.filter(r => st[r]); if (shot.size === 'wide' || shot.size === 'silhouette' || !who.length) return [1.02 * push, W / 2, g - 190 * u];
     const size = r => LOOK[tl.story.cast[r].look].scale * crowd, unit = 1.5 * u, xs = who.map(r => X(st[r].x)), x = (min(...xs) + max(...xs)) / 2, tallest = max(...who.map(size)), lead = who[0], k = size(lead);
     if (driver && (who.includes(driver) || who.some(r => aboard.some(a => a.role === r)))) {
       const act = st[driver].s.action, baseW = act === 'tractor' && trailer ? 235 : RIDES[act].w;
@@ -352,8 +353,16 @@ export class Stage {
     const low = r => { const { s, prev } = st[r], b = a => a === 'sleep' ? 95 : a === 'swim' ? 70 : a === 'fly' ? -78 : poseAt(a, .5).bob - poseAt(a, .5).y * .5; return prev ? lerp(b(prev.action), b(s.action), ease((t - s.t) / .38)) : b(s.action); };
     const L0 = LOOK[tl.story.cast[lead].look];
     const head = (L0.quadruped ? abs(quadHeadPos(L0, poseAt(st[lead].s.action, t - sg.t0), t - sg.t0).ly) : 160 - low(lead)) * unit * k, room = W * .86 / (max(...xs) - min(...xs) + 190 * u);
-    if (who.length > 1 || shot.size === 'full') return [clamp(min(1.5 / tallest ** .6, room), 1.02, 1.85) * push, x, g - 88 * unit * tallest];
+    if (shot.size === 'two_shot' || (who.length > 1 && shot.size !== 'ots')) return [clamp(min(1.55 / tallest ** .6, room), 1.02, 1.9) * push, x, g - 92 * unit * tallest];
+    if (shot.size === 'full') return [clamp(min(1.5 / tallest ** .6, room), 1.02, 1.85) * push, x, g - 88 * unit * tallest];
     const bed = st[lead].s.action === 'sleep' && sg.scene.props.find(p => p.name === 'bed'); if (bed) return [1.7 * push, X(bed.x), g - 70 * unit];
+    if (shot.size === 'ots') return [min(2.6, 2.05 / k ** .7) * push, X(st[lead].x) - facingOf(st[lead]) * 38 * unit * k, g - head + 34 * unit * k];
+    if (shot.size === 'low_hero') return [min(2.9, 2.15 / k ** .7) * push, X(st[lead].x), g - head + 58 * unit * k];
+    if (shot.size === 'high_vuln') return [max(1.06, min(2.0, 1.48 / k ** .7)) * (1.03 - .03 * prog), X(st[lead].x), g - head - 18 * unit * k];
+    if (shot.size === 'dutch') return [max(1.22, min(2.8, 2.1 / k ** .7)) * push, X(st[lead].x), g - head + 32 * unit * k];
+    if (shot.size === 'eyes_ecu') return [min(4.0, 3.6 / k ** .7) * push, X(st[lead].x), g - head - 2 * unit * k];
+    if (shot.size === 'vertigo') return [max(1.12, min(3.2, (1.65 + prog * 1.15) / k ** .7)), X(st[lead].x), g - head + 26 * unit * k];
+    if (shot.size === 'whip_pan') { const slide = (1 - ease((t - shot.t) / 0.24)) * 120 * u * (facingOf(st[lead]) || 1); return [min(2.7, 2.15 / k ** .7) * push, X(st[lead].x) + slide, g - head + 34 * unit * k]; }
     if (shot.size === 'detail') return [min(3, 2.15 / k ** .7) * push, x + facingOf(st[lead]) * 22 * unit * k, g - head + 62 * unit * k];
     if (shot.size === 'close') return [min(3.5, 3 / k ** .7) * push, x, g - head + 18 * unit * k];
     return [min(2.7, 1.95 / k ** .7) * push, x, g - head + 46 * unit * k];
@@ -377,11 +386,16 @@ export class Stage {
     const a0 = shot(sg.beats[bi - 1]), a1 = shot(beat), ck = ease((t - (beat?.t0 ?? 0)) / .9);
     let zoom = lerp(a0[0], a1[0], ck) + .025 * p, fx = lerp(a0[1], a1[1], ck), fy = S.g - 190 * S.u + (zoom - 1) * 120;
     const cutTo = sg.shots && !opts.wide ? sg.shots.findLast(q => q.t <= t) || sg.shots[0] : null; if (cutTo) [zoom, fx, fy] = this.frame(cutTo, sg, t, tl, S, st, { X, driver, aboard, crowd, trav, trailer: cargo.trailer });
-    const cx = clamp(fx, W / 2 / zoom, W - W / 2 / zoom), cy = clamp(fy, H / 2 / zoom, H - H / 2 / zoom);
+    const isDutch = cutTo?.size === 'dutch';
+    const dutchAngle = isDutch ? ((cutTo.t % 2 > 1 ? 1 : -1) * 0.068) : 0; // ~3.9 deg safe tilt
+    const dCos = isDutch ? cos(abs(dutchAngle)) : 1, dSin = isDutch ? sin(abs(dutchAngle)) : 0;
+    if (isDutch) zoom = max(zoom, dCos + (W / H) * dSin + 0.04, dCos + (H / W) * dSin + 0.04); // exact overscan prevents corner clipping on 16:9, 9:16 & 1:1
+    const halfW = (W * dCos + H * dSin) / (2 * zoom), halfH = (H * dCos + W * dSin) / (2 * zoom);
+    const cx = clamp(fx, halfW, max(halfW, W - halfW)), cy = clamp(fy, halfH, max(halfH, H - halfH));
     const shake = scene.weather === 'storm' && lt % 5.3 < .5 ? sin(t * 70) * 3 : 0;
 
-    c.save(); c.translate(W / 2 + shake, H / 2); c.scale(zoom, zoom); c.translate(-cx, -cy);
-    const bg = this.background(scene, S); if (bg.sky) { c.drawImage(bg.sky, 0, 0, W, H); this._afterSky?.(c, S, sg, lt, tl); clouds(c, S); } if (bg.far) this.tiles(trav * .16, () => c.drawImage(bg.far, -.5, 0, W + 1, H)); this.tiles(trav, () => { c.drawImage(bg.img, trav ? -.5 : 0, 0, trav ? W + 1 : W, H); SETS[scene.place].live?.(c, S); }, SETS[scene.place].loop);
+    c.save(); c.translate(W / 2 + shake, H / 2); if (dutchAngle) c.rotate(dutchAngle); c.scale(zoom, zoom); c.translate(-cx, -cy);
+    const bg = this.background(scene, S); if (bg.sky) { c.drawImage(bg.sky, 0, 0, W, H); drawExtraSky(c, S, lt); this._afterSky?.(c, S, sg, lt, tl); clouds(c, S); } if (bg.far) this.tiles(trav * .16, () => c.drawImage(bg.far, -.5, 0, W + 1, H)); this.tiles(trav, () => { c.drawImage(bg.img, trav ? -.5 : 0, 0, trav ? W + 1 : W, H); SETS[scene.place].live?.(c, S); }, SETS[scene.place].loop);
     S.lights = scene.place === 'festival' && scene.time === 'night' ? [[W / 2, S.g - 230 * S.u, 480 * S.u]] : [];
     for (const q of scene.props) { if (q.name === 'fire') S.lights.push([X(q.x) - trav, S.g - 60 * S.u, 330 * S.u]); if (q.name === 'candle') S.lights.push([X(q.x) - trav, S.g - 110 * S.u, 260 * S.u]); if (q.name === 'lamp') S.lights.push([X(q.x) - trav, S.g - 220 * S.u, 330 * S.u]); if (q.name === 'streetlight') S.lights.push([X(q.x) - trav + 40 * S.u, S.g - 260 * S.u, 340 * S.u]); }
     const depth = q => S.g - ({ mango: 44, tent: 40, well: 30, drum: 18, table: 22, cart: 24, compost: 14, ship: 40, bus: 50, house: 60, tree: 44, plane: 60, bed: 30, tv: 34, computer: 26, car: 40, truck: 44, tuktuk: 38, tractor: 38, oxcart: 40, motorbike: 26, bicycle: 24, bridge: 46, brokenbridge: 22 }[q.name] ?? (infoOf(q.name)?.back ? 44 : infoOf(q.name)?.h > 100 ? 26 : 12)) * S.u;
@@ -492,7 +506,14 @@ export class Stage {
     for (const q of scene.props) if (FRONT_PROPS.has(q.name)) drawProp(c, q.name, X(q.x) - trav, S.g + 12 * S.u, S.u * 1.45, lt, { wet: scene.place === 'river' || scene.place === 'lake' });
     if (SETS[scene.place].front) this.tiles(trav * 1.25, () => SETS[scene.place].front(c, S));
     if (abs(pace) > 40) { const k = min(1, abs(pace) / 400), sg1 = Math.sign(pace); c.strokeStyle = `rgba(255,255,255,${.34 * k})`; c.lineWidth = 2.5 * S.u; c.lineCap = 'round'; for (let i = 0; i < 9; i++) { const y = i < 5 ? S.h * (.3 + i * .13) : S.g + (14 + (i - 5) * 24) * S.u, w = (50 + i * 17 % 60) * S.u * (.5 + k), x = ((i * 397 * S.u - trav * (1.3 + i % 3 * .25)) % (W + 260) + W + 260) % (W + 260) - 130; c.beginPath(); c.moveTo(x, y); c.lineTo(x + w * sg1, y); c.stroke(); } }
-    tint(c, S); weather(c, S); c.restore();
+    tint(c, S); weather(c, S); drawExtraWeather(c, S, lt);
+    if (cutTo?.size === 'silhouette') {
+      const vg = c.createRadialGradient(W / 2, S.g - 150 * S.u, 60 * S.u, W / 2, S.g - 150 * S.u, max(W, H) * 0.72);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(10,8,20,0.52)');
+      c.fillStyle = vg; c.fillRect(0, 0, W, H);
+    }
+    c.restore();
     this._frame = { sg, t, lt, tl, opts, S, W, H, zoom, cx, cy, shake, beat, cutTo, heads, driver, aboard };
     if (!opts.plain && this._afterWorld) this._afterWorld(c, this._frame);
 

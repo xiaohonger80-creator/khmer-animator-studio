@@ -5,6 +5,14 @@ import { cinemaConfig, getManualSfx } from './cinema-config.js';
 import { INDOOR } from './places.js';
 import { getSoundLibraryPrefs, matchSoundPairForSegment, synthesizeLibraryLoop } from './music-ambience-library.js';
 import { HORROR_SFX_LIST, synthHorrorStereo, synthHorrorMono } from './horror-sfx-cinema.js';
+import {
+  KHMER_ANCIENT_SFX_LIST,
+  synthKhmerAncientStereo,
+  synthKhmerAncientMono,
+  getKhmerAncientPrefs,
+  matchKhmerAncientForSegment,
+  synthesizeKhmerAncientLoop,
+} from './khmer-ancient-audio.js';
 
 const { sin, cos, exp, abs, min, max, pow, sqrt, PI, floor } = Math;
 const TAU = PI * 2;
@@ -32,6 +40,7 @@ export const SFX_BOARD_ITEMS = [
   { key: 'ghost_shimmer', icon: '👻', km: 'សំឡេងរន្ធត់ (Ghost)' },
   { key: 'laser_blast',   icon: '⚡', km: 'ថាមពលវីរបុរស (Beam)' },
   ...HORROR_SFX_LIST,
+  ...KHMER_ANCIENT_SFX_LIST,
 ];
 
 const memo = new Map();
@@ -159,7 +168,17 @@ export function synthSfx(key) {
         const f = 540 * exp(-t * 3.2) + 64;
         return (sin(TAU * f * t) * 0.52 + sin(TAU * f * 2.5 * t) * 0.22 + noise() * 0.18 * exp(-t * 8)) * exp(-t * 3.4) * 0.5;
       }));
+    case 'slap':
+      return cache('s_slap', () => synth(0.24, t => (noise() * exp(-t * 48) * 0.72 + sin(TAU * 280 * t) * exp(-t * 32) * 0.35)));
+    case 'trip_fall':
+      return cache('s_trip', () => synth(0.58, t => (sin(TAU * (150 - t * 180) * t) * exp(-t * 7.5) * 0.55 + noise() * exp(-t * 14) * 0.32)));
+    case 'pour_water':
+      return cache('s_pour', () => { let p = 0; return synth(0.85, t => { p += (noise() - p) * (0.20 + 0.14 * sin(t * 17)); return p * sin(t / 0.85 * PI) * 0.38; }); });
+    case 'cast_spell':
+      return cache('s_spell', () => synth(1.2, t => (sin(TAU * (420 + t * 680) * t) * 0.34 + sin(TAU * (840 + sin(TAU * 9 * t) * 90) * t) * 0.24 + noise() * 0.12 * exp(-t * 4)) * min(1, t * 10) * exp(-t * 2.1) * 0.45));
     default: {
+      const kaPcm = synthKhmerAncientMono(key, 101);
+      if (kaPcm) return kaPcm;
       const hPcm = synthHorrorMono(key, 101);
       if (hPcm) return hPcm;
       return cache('s_pop', () => synth(0.12, t => sin(TAU * 600 * t) * exp(-t * 26) * 0.25));
@@ -307,13 +326,15 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
     return false;
   };
 
-  // #13 1,000-Entry Music & Ambience Auto-Matched Library + fallback per-mood BGM bed
+  // #13 1,000-Entry Music & Ambience Auto-Matched Library + 240 Traditional/Ancient Khmer Pack
   const musicSlider = opts.music != null ? opts.music : (typeof window !== 'undefined' && window?.studio?.set?.music != null ? window.studio.set.music : 0.8);
   const sfxSlider = opts.sfx != null ? opts.sfx : (typeof window !== 'undefined' && window?.studio?.set?.sfx != null ? window.studio.set.sfx : 0.8);
   const moodSegs = (tl.segs || []).filter(s => s.scene && s.mood);
   const libPrefs = getSoundLibraryPrefs();
+  const ancPrefs = getKhmerAncientPrefs();
   const hasLibOverrides = Boolean(libPrefs.lockedMusicId || libPrefs.lockedAmbienceId || Object.keys(libPrefs.sceneOverrides || {}).length);
-  const useSoundLib = (libPrefs.autoMatch !== false || hasLibOverrides) && (musicSlider > 0.02 || sfxSlider > 0.02);
+  const hasAncOverrides = Boolean(ancPrefs.lockedMusicId || ancPrefs.lockedAmbienceId || Object.keys(ancPrefs.sceneOverrides || {}).length);
+  const useSoundLib = (libPrefs.autoMatch !== false || hasLibOverrides || ancPrefs.autoMatch !== false || hasAncOverrides) && (musicSlider > 0.02 || sfxSlider > 0.02);
   let libMusicApplied = false;
 
   if (useSoundLib && moodSegs.length) {
@@ -321,8 +342,15 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
     const storySeed = tl.story?.seed || 1;
     const mBase = max(0, min(0.7, Number(libPrefs.musicGain ?? 0.28))) * musicSlider;
     const aBase = max(0, min(0.7, Number(libPrefs.ambienceGain ?? 0.22))) * sfxSlider;
+    const amBase = max(0, min(0.7, Number(ancPrefs.musicGain ?? 0.28))) * musicSlider;
+    const aaBase = max(0, min(0.7, Number(ancPrefs.ambienceGain ?? 0.20))) * sfxSlider;
     for (const sg of moodSegs) {
       if (isWin && (sg.t1 < winStartSec || sg.t0 > winEndSec)) continue;
+      const sgKey = String(sg.index);
+      const ancOv = ancPrefs.sceneOverrides?.[sgKey] || {};
+      const ancForcedMus = Boolean(ancOv.musicId || ancPrefs.lockedMusicId);
+      const ancForcedAmb = Boolean(ancOv.ambienceId || ancPrefs.lockedAmbienceId);
+      const ancPair = matchKhmerAncientForSegment(sg, storySeed);
       const pair = matchSoundPairForSegment(sg, storySeed);
       const sgS0 = floor(max(0, sg.t0) * RATE);
       const sgS1 = floor(sg.t1 * RATE);
@@ -330,10 +358,18 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
       const loopS1 = min(winEnd, isWin ? sgS1 : min(totalN, sgS1));
       if (loopS1 <= loopS0) continue;
 
-      const musLoop = (pair.music && mBase > 0.008 && (cinemaConfig.bgmStyle === 'roneat' || libPrefs.lockedMusicId || libPrefs.sceneOverrides?.[String(sg.index)]?.musicId))
-        ? synthesizeLibraryLoop(pair.music, 6)
-        : null;
-      const ambLoop = (pair.ambience && aBase > 0.008) ? synthesizeLibraryLoop(pair.ambience, 6) : null;
+      const allowAutoMus = cinemaConfig.bgmStyle === 'auto' || cinemaConfig.bgmStyle === 'roneat' || libPrefs.lockedMusicId || libPrefs.sceneOverrides?.[sgKey]?.musicId || ancForcedMus;
+      const useAncMus = Boolean(ancPair.music && amBase > 0.008 && (ancForcedMus || (ancPair.matched && (cinemaConfig.bgmStyle === 'auto' || cinemaConfig.bgmStyle === 'roneat') && !libPrefs.lockedMusicId && !libPrefs.sceneOverrides?.[sgKey]?.musicId)));
+      const useAncAmb = Boolean(ancPair.ambience && aaBase > 0.008 && (ancForcedAmb || (ancPair.matched && !libPrefs.lockedAmbienceId && !libPrefs.sceneOverrides?.[sgKey]?.ambienceId)));
+
+      const musLoop = useAncMus
+        ? synthesizeKhmerAncientLoop(ancPair.music, 6)
+        : (pair.music && mBase > 0.008 && allowAutoMus ? synthesizeLibraryLoop(pair.music, 6) : null);
+      const ambLoop = useAncAmb
+        ? synthesizeKhmerAncientLoop(ancPair.ambience, 6)
+        : (pair.ambience && aBase > 0.008 ? synthesizeLibraryLoop(pair.ambience, 6) : null);
+      const musVol = useAncMus ? amBase : mBase;
+      const ambVol = useAncAmb ? aaBase : aBase;
       if (musLoop) libMusicApplied = true;
       if (!musLoop && !ambLoop) continue;
 
@@ -344,13 +380,13 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
         const i = gIdx - winStart;
         if (musLoop) {
           const mp = (gIdx - sgS0) % musLoop.length;
-          const mg = mBase * f * curDuck;
+          const mg = musVol * f * curDuck;
           L[i] += musLoop.L[mp] * mg;
           if (R !== L) R[i] += musLoop.R[mp] * mg;
         }
         if (ambLoop) {
           const ap = (gIdx - sgS0) % ambLoop.length;
-          const ag = aBase * f * (0.65 + 0.35 * curDuck);
+          const ag = ambVol * f * (0.65 + 0.35 * curDuck);
           L[i] += ambLoop.L[ap] * ag;
           if (R !== L) R[i] += ambLoop.R[ap] * ag;
         }
@@ -443,6 +479,19 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
       }
       if (place === 'temple' || place === 'pagoda') {
         mix(synthSfx('bell'), sg.t0 + 0.25, 0.22, 0.25);
+        mixStereo(synthKhmerAncientStereo(time === 'dawn' || time === 'morning' ? 'temple_bell_deep' : 'temple_gong_3x', 101 + (sg.index || 0)), sg.t0 + 0.45, 0.24);
+      }
+      // Traditional / Ancient Khmer ceremonial cues by scene location
+      if (place === 'palace' || place === 'palace_hall' || place === 'ruins') {
+        mixStereo(synthKhmerAncientStereo(sg.mood === 'epic' ? 'royal_conch_horn' : 'apsara_chime', 101 + (sg.index || 0)), sg.t0 + 0.25, 0.26);
+      } else if (place === 'khmer_wedding') {
+        mixStereo(synthKhmerAncientStereo('phleng_kar_ding', 101 + (sg.index || 0)), sg.t0 + 0.22, 0.28);
+      } else if (place === 'festival') {
+        mixStereo(synthKhmerAncientStereo('skor_chhaiyam', 101 + (sg.index || 0)), sg.t0 + 0.2, 0.26);
+      } else if (place === 'arena' || /គុនខ្មែរ|បុកកតោ|ប្រដាល់|kun khmer|bokator/i.test(segText)) {
+        mixStereo(synthKhmerAncientStereo('kun_khmer_intro', 101 + (sg.index || 0)), sg.t0 + 0.2, 0.28);
+      } else if (place === 'battlefield' && sg.mood === 'epic') {
+        mixStereo(synthKhmerAncientStereo('kong_chai_big', 101 + (sg.index || 0)), sg.t0 + 0.12, 0.28);
       }
       if (out && time === 'night' && !SCARY_SET.has(place) && place !== 'battlefield') {
         for (let t = sg.t0 + 1.4; t < sg.t1 - 0.8; t += 4.2) {
@@ -459,6 +508,10 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
       if (acts.some(a => a.action === 'sword' || a.action === 'spear' || a.action === 'shield')) {
         mix(synthSfx('sword_clash'), max(0, b.v0 + 0.12), 0.28, 0.15);
       }
+      if (acts.some(a => a.action === 'slap')) mix(synthSfx('slap'), max(0, b.v0 + 0.08), 0.36, 0.08);
+      if (acts.some(a => a.action === 'trip_fall')) mix(synthSfx('trip_fall'), max(0, b.v0 + 0.1), 0.34, -0.08);
+      if (acts.some(a => a.action === 'pour_water')) mix(synthSfx('pour_water'), max(0, b.v0 + 0.08), 0.26, 0.12);
+      if (acts.some(a => a.action === 'cast_spell')) mix(synthSfx('cast_spell'), max(0, b.v0 + 0.04), 0.30, 0);
       if (acts.some(a => a.action === 'bow')) {
         mix(synthSfx('arrow_fire'), max(0, b.v0 + 0.18), 0.26, -0.2);
       }
@@ -474,6 +527,20 @@ export function injectCinemaAudio(audioBuf, tl, getCh = (b, i) => b.getChannelDa
       if (acts.some(a => a.action === 'shock' || a.emo === 'scared') && HORROR_TXT_RE.test(`${b.km || ''} ${b.en || ''}`)) {
         mixStereo(synthHorrorStereo('horror_sting', 909), max(0, b.v0 - 0.08), 0.28);
       }
+      // Dialogue-triggered Traditional Khmer instrument accents
+      const bTxt = `${b.km || ''} ${b.en || ''}`;
+      if (/ចាប៉ី|chapei/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('chapei_pluck', 101), max(0, b.v0 + 0.05), 0.24);
+      else if (/រនាត|roneat/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('roneat_ek_roll', 101), max(0, b.v0 + 0.05), 0.24);
+      else if (/តាខេ|takhe/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('takhe_slide', 101), max(0, b.v0 + 0.05), 0.24);
+      else if (/ខ្លុយ|khloy/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('khloy_call', 101), max(0, b.v0 + 0.05), 0.22);
+      else if (/ទ្រ(សោ|អ៊ូ|ខ្មែរ)?/.test(bTxt)) mixStereo(synthKhmerAncientStereo('tro_sau_phrase', 101), max(0, b.v0 + 0.05), 0.22);
+      else if (/ពិណអង្គរ|ពិណ|angkor harp/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('pin_angkor_arp', 101), max(0, b.v0 + 0.05), 0.24);
+      else if (/ស្រឡៃ|sralai/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('sralai_fanfare', 101), max(0, b.v0 + 0.05), 0.22);
+      else if (/ឆៃយ៉ាំ|chhaiyam/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('skor_chhaiyam', 101), max(0, b.v0 + 0.05), 0.24);
+      else if (/ស័ង្ខ|conch/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('royal_conch_horn', 101), max(0, b.v0 + 0.05), 0.24);
+      else if (/គងជ័យ|victory gong/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('kong_chai_big', 101), max(0, b.v0 + 0.05), 0.25);
+      else if (/សម្ភោរ|sampho/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('sampho_hit', 101), max(0, b.v0 + 0.05), 0.24);
+      else if (/អារក្ស|arak/i.test(bTxt)) mixStereo(synthKhmerAncientStereo('skor_arak', 101), max(0, b.v0 + 0.05), 0.24);
     }
   }
 
