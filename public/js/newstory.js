@@ -4,6 +4,7 @@
 import { PLOTS } from './plots.js';
 import { WORLD_PLOTS } from './plots-world.js';
 import { EPIC_PLOTS } from './plots-epic.js';
+import { EXTRA_PLOTS } from './plots-extra.js';
 import { NAMES, VILLAGES, TRAITS, MEETINGS, ELDERS, TRIALS, NIGHTS, TURNS, ENDINGS } from './plots-shared.js';
 import { stageScene } from './staging.js';
 import { PLACES, TIMES, WEATHERS, MOODS, PROPS, ACTIONS, EMOTIONS } from './catalog.js';
@@ -32,12 +33,13 @@ const parseGenrePlots = (g, text, worldOnly = false) => text ? blocks(text).map(
   return { id: `${g}.${id}`, worldOnly, early: flags.includes('early'), late: flags.includes('late'), away: flags.includes('away'), why: pair(of('J')[0]), gain: pair(of('K')[0]), doubt: pair(of('D')[0]), goal: { km, en }, x: look && { look, name: { km: xkm, en: xen }, gender: xg }, titles: of('T').map(pair), A: list(of('A')[0]), B: of('B').map(b => { const [k, e, rk, re] = b.split('|'); return { km: k, en: e, r: { km: rk, en: re } }; }), clue: pair(of('C')[0]), result: pair(of('R')[0]), open, middle, solve };
 }) : [];
 const plots = Object.fromEntries(
-  [...new Set([...Object.keys(PLOTS), ...Object.keys(WORLD_PLOTS), ...Object.keys(EPIC_PLOTS)])].map(g => [
+  [...new Set([...Object.keys(PLOTS), ...Object.keys(WORLD_PLOTS), ...Object.keys(EPIC_PLOTS), ...Object.keys(EXTRA_PLOTS)])].map(g => [
     g,
     [
       ...parseGenrePlots(g, PLOTS[g] || '', false),
       ...parseGenrePlots(g, WORLD_PLOTS[g] || '', true),
       ...parseGenrePlots(g, EPIC_PLOTS[g] || '', false),
+      ...parseGenrePlots(g, EXTRA_PLOTS[g] || '', false),
     ],
   ])
 );
@@ -51,12 +53,13 @@ const WHO = {
   farm: ['កសិករវ័យក្មេង', 'a young farmer'], folk: ['អ្នកស្រុក', 'a young villager'], adventure: ['អ្នកផ្សងព្រេង', 'a young explorer'], ghost: ['សិស្សសាលា', 'a student'], comedy: ['អ្នកចេះតែច្នៃ', 'a hopeful inventor'], health: ['អ្នកស្រឡាញ់កីឡា', 'a lover of sport'], family: ['ក្មេងក្រីក្រ', 'a poor child'],
   battle: ['មេទ័ពអង្គរ', 'an Angkor commander'], ap_horror: ['ក្មេងភូមិក្លាហាន', 'a brave villager'], egypt_horror: ['អ្នកស្រាវជ្រាវ', 'an explorer'],
   dragon_legend: ['អ្នករុករកទេវកថា', 'a myth seeker'], kaiju_city: ['យុវជនក្លាហាន', 'a brave citizen'], hero_team: ['វីរបុរស', 'a superhero'],
+  pchum_ben: ['ចៅកតញ្ញូ', 'a devoted grandchild'], water_festival: ['កីឡាករអុំទូក', 'a young boat racer'], khmer_new_year: ['យុវជនភូមិរីករាយ', 'a cheerful villager'],
 };
 const INTRO = [['នៅភូមិ{v} មាន{w}ម្នាក់ឈ្មោះ {h}។', 'In the village of {v} lived {w} named {h}.'], ['រឿងនេះកើតឡើងនៅភូមិ{v} ចំពោះ{w}ម្នាក់ឈ្មោះ {h}។', 'This happened in {v}, to {w} named {h}.'], ['អ្នកណាៗនៅភូមិ{v} សុទ្ធតែស្គាល់ {h} ដែលជា{w}ម្នាក់។', 'Everyone in {v} knew {h}, {w}.'], ['នៅភូមិ{v}ដ៏ស្ងប់ស្ងាត់ {w}ម្នាក់ឈ្មោះ {h} កំពុងរង់ចាំថ្ងៃដែលជីវិតនឹងផ្លាស់ប្តូរ។', 'In quiet {v}, {w} named {h} was waiting for the day when life would change.']];
 const OLD = [['កាលពីព្រេងនាយ នៅស្រុក{v} មាន{w}ម្នាក់ឈ្មោះ {h}។', 'Long, long ago in {v} lived {w} named {h}.'], ['ចាស់ៗតំណាលថា នៅស្រុក{v} ធ្លាប់មាន{w}ម្នាក់ឈ្មោះ {h}។', 'The old people tell that in {v} there once lived {w} named {h}.']];
 const AGAIN = [['មួយរដូវកន្លងផុតទៅ។ {h} ស្មានថាអ្វីៗស្ងប់ហើយ តែរឿងថ្មីមួយកំពុងមកដល់។', 'A season went by. {h} thought all was calm, but a new story was on its way.'], ['ប៉ុន្មានខែក្រោយមក {h} និងមិត្តៗត្រូវប្រឈមនឹងរឿងថ្មីមួយទៀត។', 'Some months later {h} and friends had to face something new.'], ['ពេលគ្រប់គ្នាកំពុងរីករាយ គ្មានអ្នកណាដឹងថា រឿងមួយទៀតចាប់ផ្តើមហើយ។', 'While everyone was still happy, nobody knew that another story had begun.'], ['ជីវិតនៅភូមិ{v}មិនដែលស្ងៀមបានយូរទេ សម្រាប់ {h}។', 'Life in {v} never stayed quiet for long, not for {h}.']];
-const LOOK = { m: ['boy', 'farmer', 'sporty', 'man', 'man2'], f: ['girl', 'girl2', 'sportyf', 'woman'] }, PREFER = { farm: { m: 'farmer', f: 'girl' }, health: { m: 'sporty', f: 'sportyf' }, battle: { m: 'prince', f: 'princess' }, ap_horror: { m: 'boy', f: 'girl' }, egypt_horror: { m: 'boy', f: 'girl' }, dragon_legend: { m: 'prince', f: 'ice_dragon' }, kaiju_city: { m: 'boy', f: 'girl' }, hero_team: { m: 'hero_thor', f: 'hero_wonder' } };
-const SPARE = ['x', 'a', 'b', 'c', 'd', 'g', 'k'], SKIP = { ghost: ['bike', 'work', 'ferry'], folk: ['bike', 'thief', 'stranger', 'An Old Classmate'] };
+const LOOK = { m: ['boy', 'farmer', 'sporty', 'man', 'man2'], f: ['girl', 'girl2', 'sportyf', 'woman'] }, PREFER = { farm: { m: 'farmer', f: 'girl' }, health: { m: 'sporty', f: 'sportyf' }, battle: { m: 'prince', f: 'princess' }, ap_horror: { m: 'boy', f: 'girl' }, egypt_horror: { m: 'boy', f: 'girl' }, dragon_legend: { m: 'prince', f: 'ice_dragon' }, kaiju_city: { m: 'boy', f: 'girl' }, hero_team: { m: 'hero_thor', f: 'hero_wonder' }, water_festival: { m: 'sporty', f: 'sportyf' }, pchum_ben: { m: 'boy', f: 'girl' }, khmer_new_year: { m: 'boy', f: 'girl2' } };
+const SPARE = ['x', 'a', 'b', 'c', 'd', 'g', 'k'], SKIP = { ghost: ['bike', 'work', 'ferry'], folk: ['bike', 'thief', 'stranger', 'An Old Classmate'], pchum_ben: ['bike', 'thief', 'ferry'], water_festival: ['bike', 'thief'], khmer_new_year: ['thief', 'ferry'] };
 // nights and turns that only make sense at home, or only on the road
 const HOME = ['The Longest Night', 'Under the Stars', 'The Rumour', '{e} Falls Ill', 'Everyone Comes to Help'], AWAY = ['The Dying Fire', 'The Campfire', 'A Letter from Home', 'Lost in the Fog'];
 
@@ -71,7 +74,11 @@ export const storyCount = (genre, { worldMix = false } = {}) => {
 };
 export const storiesLeft = (genre, memory, opts) => hasPlots(genre) ? Math.max(0, storyCount(genre, opts) - (memory?.[genre]?.done.length || 0)) : 1;
 export const hasPlots = genre => !!plots[genre];
-export const plotsLeft = story => story.plan && traits.some(t => !story.plan.used.includes('trait.' + t.id)) ? Object.values(plots).flat().filter(p => !story.plan.used.includes(p.id)).length : 0;
+export const plotsLeft = (story, { worldMix = false } = {}) => {
+  if (!story?.plan || !traits.some(t => !story.plan.used.includes('trait.' + t.id))) return 0;
+  const allowWorldMix = Boolean(worldMix) || !CAMBODIAN_GENRES.has(story.genre);
+  return (plots[story.genre] || []).filter(p => (allowWorldMix || !p.worldOnly) && !story.plan.used.includes(p.id)).length;
+};
 
 function chooser(rand, log) {
   const one = l => l[Math.floor(rand() * l.length)];
@@ -96,7 +103,7 @@ function writePart({ genre, plan, cast, rand, memory, trialCount, worldMix = fal
   }
   if (!hit) return null;
   const { p, a, b, t, id } = hit, first = !plan.used.length, old = genre === 'folk', xr = p.x ? SPARE.find(r => !cast[r]) : null; if (xr) cast[xr] = { name: { ...p.x.name }, gender: p.x.gender, look: p.x.look };
-  const elder = cast.e.gender === 'f' ? { km: 'យាយ', en: 'Grandmother' } : { km: 'តា', en: 'Grandfather' }, w = WHO[genre];
+  const elder = cast.e.gender === 'f' ? { km: 'យាយ', en: 'Grandmother' } : { km: 'តា', en: 'Grandfather' }, w = WHO[genre] || ['អ្នកស្រុក', 'a young villager'];
   const values = { h: cast.h.name, f: cast.f.name, e: cast.e.name, x: p.x?.name, ep: elder, v: plan.v, t: t.t, a, b, r: b.r, g: p.goal, w: { km: w[0], en: w[1] }, yf: cast.f.gender === 'f' ? { km: 'ចាស' } : { km: 'បាទ' }, yh: cast.h.gender === 'f' ? { km: 'ចាស' } : { km: 'បាទ' } };
   const fill = (s, lang, title) => { for (let i = 0; i < 3 && s.includes('{'); i++) s = s.replace(/\{([a-z]+)\}/g, (_, k) => { const v = values[k][lang] || ''; return lang === 'en' && 'abr'.includes(k) && !title ? quiet(v) : v; }); return lang === 'en' ? polish(s) : s; };
   const both = (x, title) => ({ km: fill(x.km, 'km', title), en: fill(x.en, 'en', title) });
@@ -206,9 +213,15 @@ export function newStory({ genre, edits = {}, arcs = 2, rand = Math.random, memo
   }
   return { parts: out, plan };
 }
-// The next part of a story made here: the same people, a plot they have not lived through yet.
+// The next part of a story made here: strictly inside the SAME genre & conflict (never unrelated genres).
 export function nextPart(story, { rand = Math.random, memory = {}, trialCount = 3, worldMix = false } = {}) {
   const plan = structuredClone(story.plan), cast = structuredClone(story.cast), own = plots[story.genre] ? [story.genre] : [];
-  for (const genre of [...own, ...Object.keys(plots).filter(g => g !== story.genre).sort(() => rand() - .5)]) { const part = writePart({ genre, plan, cast, rand, memory, trialCount, worldMix }); if (part) { const scenesUp = part.raw.map(sc => ({ ...sc, place: maybeUpgradePlace(sc.place, genre, rand, { worldMix }) })); return { raw: { title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: scenesUp }, plan }; } }
+  for (const genre of own) {
+    const part = writePart({ genre, plan, cast, rand, memory, trialCount, worldMix });
+    if (part) {
+      const scenesUp = part.raw.map(sc => ({ ...sc, place: maybeUpgradePlace(sc.place, genre, rand, { worldMix }) }));
+      return { raw: { title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: scenesUp }, plan };
+    }
+  }
   return null;
 }

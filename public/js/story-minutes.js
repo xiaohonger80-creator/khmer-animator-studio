@@ -17,7 +17,7 @@ export function createStoryForMinutes({ genre, cast, minutes, memory, lang = 'km
   const target = clamp(Math.round(+minutes || MIN_MINUTES), MIN_MINUTES, MAX_MINUTES) * 60;
   const arcs = target <= 5 * 60 ? 2 : target <= 9 * 60 ? 4 : 7;
   let s = createStory({ genre, cast, arcs, memory, rand, worldMix }), d = storySeconds(s, lang);
-  let partsDone = !s.plan, arcsDone = false;
+  let partsDone = !s.plan, arcsDone = Boolean(s.plan); // plotted genres never pad with unrelated generic ARCS
   for (let guard = 0; d < target && guard < 80; guard++) {
     let next = null;
     if (!partsDone && (target - d > PART_SEC || arcsDone)) {
@@ -25,7 +25,7 @@ export function createStoryForMinutes({ genre, cast, minutes, memory, lang = 'km
       if (n === s) partsDone = true; else next = n;
     }
     if (!next && !arcsDone) {
-      const ext = extendStory({ ...s, plan: null }, 1); // the library arcs, kept apart from the plot plan
+      const ext = extendStory({ ...s, plan: null }, 1);
       if (ext.chapters.length === s.chapters.length) arcsDone = true; else next = { ...ext, plan: s.plan };
     }
     if (!next) { if (partsDone && arcsDone) break; continue; }

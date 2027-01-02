@@ -98,12 +98,14 @@ export function createStory({ genre, cast: edits, arcs, memory, rand, worldMix =
   return { ...s, genre, plan, seed: Math.floor((rand || Math.random)() * 1e6) + 1 };
 }
 
-export const arcsLeft = story => story.plan ? plotsLeft(story) : story.cast.h && story.cast.f && story.cast.e
+export const arcsLeft = (story, opts) => story.plan ? plotsLeft(story, opts) : hasPlots(story.genre) ? 0 : story.cast.h && story.cast.f && story.cast.e
   ? Object.keys(ARCS).filter(k => !story.usedArcs.includes(k)).length : 0;
 
-// Adds new chapters after the last scene. Arcs are never reused, so no scene repeats.
+// Adds new chapters after the last scene. Plotted genres stay strictly inside their own genre and conflict;
+// when nothing suitable is left, the story is returned unchanged instead of appending unrelated arcs.
 export function extendStory(story, count, memory, { worldMix = false } = {}) {
   if (story.plan) { const next = nextPart(story, { memory, worldMix }); return next ? { ...importAi(next.raw, story), plan: next.plan } : story; }
+  if (hasPlots(story.genre)) return story;
   const out = { ...story, usedArcs: [...story.usedArcs], chapters: [...story.chapters], scenes: [...story.scenes] };
   const rand = rng(story.seed * 31 + out.usedArcs.length);
   for (let i = 0; i < count; i++) {

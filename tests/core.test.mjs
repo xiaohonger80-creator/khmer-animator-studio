@@ -2786,3 +2786,30 @@ test('Phase 1.4: checkStory() reports zero problems on every built-in genre temp
     assert.deepEqual(probs, [], `${genre} failed checkStory(): ${probs.join('; ')}`);
   }
 });
+
+test('Phase 1.3 batch 1: pchum_ben, water_festival, khmer_new_year have >=10 scenes, stay in-genre on extend, and pass checkStory()', async () => {
+  const { ARCS } = await import('../public/js/stories.js');
+  const { hasPlots, storiesLeft } = await import('../public/js/newstory.js');
+  const { createStory, extendStory, checkStory, arcsLeft } = await import('../public/js/story.js');
+  const { createStoryForMinutes } = await import('../public/js/story-minutes.js');
+
+  const unrelatedArcTitles = new Set(Object.values(ARCS).map(a => a.title[0]));
+  const seeded = seed => { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; }; };
+
+  for (const genre of ['pchum_ben', 'water_festival', 'khmer_new_year']) {
+    assert.equal(hasPlots(genre), true, `${genre} should have its own plot pool`);
+    assert.ok(storiesLeft(genre, {}) >= 100, `${genre} should offer >= 100 unique stories`);
+    const st = createStory({ genre, arcs: 2, memory: {}, rand: seeded(200 + genre.length) });
+    assert.ok(st.scenes.length >= 10, `${genre} should produce >= 10 scenes, got ${st.scenes.length}`);
+    assert.deepEqual(checkStory(st), [], `${genre} generated story failed checkStory()`);
+
+    const st5 = createStoryForMinutes({ genre, minutes: 5, memory: {}, rand: seeded(77) });
+    assert.ok(st5.scenes.length >= 18, `${genre} 5-minute story should have >= 18 scenes`);
+    for (const ch of st5.chapters) {
+      assert.ok(!unrelatedArcTitles.has(ch.km), `${genre} appended unrelated arc: ${ch.km}`);
+    }
+    assert.equal(arcsLeft(st5), 0, `${genre} should report 0 arcs left once its own plots are used`);
+    const stExt = extendStory(st5, 1, {});
+    assert.equal(stExt.chapters.length, st5.chapters.length, `${genre} must not append unrelated arcs when exhausted`);
+  }
+});
