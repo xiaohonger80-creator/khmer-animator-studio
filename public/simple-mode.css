@@ -37,9 +37,42 @@ body.kas-simple-mode #kasSoundLibBtn,
 body.kas-simple-mode #kasToolsBtn,
 body.kas-simple-mode #kasProFab,
 body.kas-simple-mode #kasSuiteFab,
+body.kas-simple-mode #kasCmdFab,
 body.kas-simple-mode #kasModeSwitch,
 body.kas-simple-mode #kasShortsKitModeBtn {
   display: none !important;
+}
+
+/* Keep all 5 Pro menu items visible without clipping at ~1280px once #kasSimpleToggle is shown */
+@media (max-width: 1460px) {
+  body.kas-unified-menus header {
+    gap: 5px 8px;
+    padding: 6px 10px;
+  }
+  body.kas-unified-menus header .top-actions {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  body.kas-unified-menus .kas-menubar {
+    flex-wrap: wrap;
+    gap: 1px;
+  }
+  body.kas-unified-menus .kas-menu-trigger {
+    padding: 3px 7px;
+    font-size: 11.5px;
+  }
+  body.kas-unified-menus .kas-menu-search-btn {
+    padding: 3px 9px;
+    font-size: 11px;
+  }
+  body.kas-unified-menus #thumb {
+    padding: 3px 8px;
+    font-size: 11.5px;
+  }
+  body.kas-unified-menus #export {
+    padding: 3px 10px;
+    font-size: 12px;
+  }
 }
 
 #kasSimpleSteps {

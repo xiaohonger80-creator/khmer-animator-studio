@@ -93,16 +93,19 @@ export function initSimpleMode() {
     return btn;
   });
 
+  const headerExportBtn = document.getElementById('export');
+  const exportGoBtn = makeEl('button', {
+    type: 'button',
+    className: 'gold',
+    textContent: '🎬 Export វីដេអូ MP4',
+    disabled: Boolean(headerExportBtn?.disabled),
+    onclick: () => { if (!headerExportBtn?.disabled) headerExportBtn?.click(); },
+  });
   const exportCard = makeEl(
     'div',
     { id: 'kasSimpleExportCard', hidden: true },
     makeEl('p', { textContent: 'រួចរាល់ហើយ! ចុច Export ដើម្បីបង្កើតវីដេអូ MP4 ឬរក្សាទុកឯកសារជំនួយ៖' }),
-    makeEl('button', {
-      type: 'button',
-      className: 'gold',
-      textContent: '🎬 Export វីដេអូ MP4',
-      onclick: () => document.getElementById('export')?.click(),
-    }),
+    exportGoBtn,
     makeEl(
       'div',
       { className: 'kas-simple-export-row' },
@@ -143,6 +146,7 @@ export function initSimpleMode() {
     }
     prevBtn.disabled = currentStep <= 1;
     nextBtn.disabled = currentStep >= SIMPLE_STEPS.length;
+    exportGoBtn.disabled = Boolean(headerExportBtn?.disabled);
   }
 
   function setStep(step) {
@@ -164,6 +168,10 @@ export function initSimpleMode() {
     ? new MutationObserver(() => { if (active) syncDom(); })
     : null;
   mo?.observe(scrollEl, { childList: true });
+  const exportMo = typeof MutationObserver !== 'undefined' && headerExportBtn
+    ? new MutationObserver(() => { exportGoBtn.disabled = Boolean(headerExportBtn.disabled); })
+    : null;
+  if (headerExportBtn) exportMo?.observe(headerExportBtn, { attributes: true, attributeFilter: ['disabled'] });
 
   syncDom();
   return { setActive, setStep, isActive: () => active, getStep: () => currentStep };

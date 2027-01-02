@@ -3169,6 +3169,9 @@ test('Phase 3.1: optional 4-step Simple Mode is wired cleanly without deleting P
   assert.ok(html.includes('href="/simple-mode.css"'));
   assert.ok(html.includes('src="/js/simple-mode.js"'));
   assert.ok(cssSrc.includes('body.kas-simple-mode'));
+  assert.ok(cssSrc.includes('#kasCmdFab'), 'simple-mode.css must hide floating Ctrl+K button');
+  assert.ok(cssSrc.includes('max-width: 1460px'), 'simple-mode.css must prevent Pro menu clipping at 1280px');
+  assert.ok(jsSrc.includes("attributeFilter: ['disabled']"), 'simple-mode.js must mirror #export disabled state');
   assert.ok(!/\.innerHTML\b/.test(jsSrc), 'simple-mode.js must not use innerHTML');
   assert.ok(!/\.shadowBlur\s*=/.test(jsSrc), 'simple-mode.js must not use shadowBlur');
 
