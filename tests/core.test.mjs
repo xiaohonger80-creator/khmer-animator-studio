@@ -1900,7 +1900,7 @@ test('500+ line TTS never hits local 429, stops on permanent errors, caps transi
   };
   let audioMod;
   try {
-    audioMod = await import('../public/js/audio.js');
+    audioMod = await import('../public/js/audio.js?t=tts_retry');
     const { isTransientTtsError, isPermanentTtsError, loadVoices, MAX_TRANSIENT_RETRY_ROUNDS } = audioMod;
     assert.equal(MAX_TRANSIENT_RETRY_ROUNDS, 3);
     assert.equal(isTransientTtsError('សំណើច្រើនពេក សូមរង់ចាំបន្តិច', 429), true);
