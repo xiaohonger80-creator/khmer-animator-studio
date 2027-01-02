@@ -11,7 +11,7 @@ let uid = 0;
 const newId = p => `${p}${Date.now().toString(36)}${(uid++).toString(36)}`;
 
 function parseAct(s) {
-  const m = /^([hfex]):([a-z]+)(?:>(-?[\d.]+))?(?:>([a-z]+))?(?:!([a-z]+))?$/.exec(s);
+  const m = /^([hfex]):([a-z_]+)(?:>(-?[\d.]+))?(?:>([a-z_]+))?(?:!([a-z_]+))?$/.exec(s);
   if (!m || !ACTIONS[m[2]] || (m[4] && !ACTIONS[m[4]]) || (m[5] && !EMOTIONS.includes(m[5]))) throw new Error('bad action: ' + s);
   const a = { role: m[1], action: m[2] };
   if (m[3] !== undefined) a.to = +m[3];
@@ -92,9 +92,9 @@ export function buildStory({ genre, cast: edits = {}, arcs = 0, seed = 1 }) {
 }
 
 // A new story of this genre, different from everything `memory` has seen.
-export function createStory({ genre, cast: edits, arcs, memory, rand }) {
+export function createStory({ genre, cast: edits, arcs, memory, rand, worldMix = false }) {
   if (!hasPlots(genre)) return buildStory({ genre, cast: edits, arcs, seed: Math.floor((rand || Math.random)() * 1e6) + 1 });
-  const { parts, plan } = newStory({ genre, edits, arcs, memory, rand }); let s = null; for (const p of parts) s = importAi(p, s);
+  const { parts, plan } = newStory({ genre, edits, arcs, memory, rand, worldMix }); let s = null; for (const p of parts) s = importAi(p, s);
   return { ...s, genre, plan, seed: Math.floor((rand || Math.random)() * 1e6) + 1 };
 }
 
@@ -102,8 +102,8 @@ export const arcsLeft = story => story.plan ? plotsLeft(story) : story.cast.h &&
   ? Object.keys(ARCS).filter(k => !story.usedArcs.includes(k)).length : 0;
 
 // Adds new chapters after the last scene. Arcs are never reused, so no scene repeats.
-export function extendStory(story, count, memory) {
-  if (story.plan) { const next = nextPart(story, { memory }); return next ? { ...importAi(next.raw, story), plan: next.plan } : story; }
+export function extendStory(story, count, memory, { worldMix = false } = {}) {
+  if (story.plan) { const next = nextPart(story, { memory, worldMix }); return next ? { ...importAi(next.raw, story), plan: next.plan } : story; }
   const out = { ...story, usedArcs: [...story.usedArcs], chapters: [...story.chapters], scenes: [...story.scenes] };
   const rand = rng(story.seed * 31 + out.usedArcs.length);
   for (let i = 0; i < count; i++) {

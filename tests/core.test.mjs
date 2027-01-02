@@ -2720,3 +2720,57 @@ test('Sponsor overlay scrolling motions: static, LTR, RTL, TTB, BTT loop continu
   assert.ok(src.includes('id="brdSpMotion"') && src.includes('id="brdSpSpeed"') && src.includes('id="brdSpGap"'));
   assert.ok(src.includes("const isThumb = meta.kind === 'thumb';"));
 });
+
+test('Phase 1.2: Cambodian genres use only Cambodian places and ordinary/Khmer looks by default (worldMix opt-in)', async () => {
+  const { newStory, hasPlots, CAMBODIAN_GENRES } = await import('../public/js/newstory.js');
+  const { buildStory } = await import('../public/js/story.js');
+  const { WORLD_STORY_CAST_POOLS, WORLD_STORY_PLACE_POOLS } = await import('../public/js/world-pack-data.js');
+
+  const foreignPlaces = new Set([
+    ...WORLD_STORY_PLACE_POOLS.land_world,
+    ...WORLD_STORY_PLACE_POOLS.sky,
+    ...WORLD_STORY_PLACE_POOLS.underground,
+  ]);
+  const worldPackCast = new Set(Object.values(WORLD_STORY_CAST_POOLS).flat());
+  const seeded = seed => { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; }; };
+
+  for (const genre of CAMBODIAN_GENRES) {
+    if (hasPlots(genre)) {
+      const rand = seeded(12345 + genre.length * 97);
+      const memory = {};
+      for (let i = 0; i < 200; i++) {
+        const res = newStory({ genre, arcs: 2, rand, memory });
+        const part = res.parts[0];
+        assert.ok(part && part.scenes.length > 0, `${genre} story #${i} missing scenes`);
+        for (const c of part.cast) {
+          assert.ok(!worldPackCast.has(c.look), `${genre} story #${i} cast ${c.role} got world-pack costume ${c.look}`);
+        }
+        for (const sc of part.scenes) {
+          assert.ok(!foreignPlaces.has(sc.place), `${genre} story #${i} scene moved to foreign/fantasy place ${sc.place}`);
+        }
+      }
+    } else {
+      const st = buildStory({ genre, arcs: 0, seed: 7 });
+      for (const c of Object.values(st.cast)) {
+        assert.ok(!worldPackCast.has(c.look), `${genre} default cast got world-pack costume ${c.look}`);
+      }
+      for (const sc of st.scenes) {
+        assert.ok(!foreignPlaces.has(sc.place), `${genre} default scene moved to foreign/fantasy place ${sc.place}`);
+      }
+    }
+  }
+
+  // Verify opt-in worldMix restores world-pack mixing when explicitly requested
+  let sawWorldCast = false;
+  const randMix = seeded(42);
+  const memMix = {};
+  for (let i = 0; i < 30; i++) {
+    const part = newStory({ genre: 'folk', arcs: 2, rand: randMix, memory: memMix, worldMix: true }).parts[0];
+    if (part.cast.some(c => worldPackCast.has(c.look))) { sawWorldCast = true; break; }
+  }
+  assert.ok(sawWorldCast, 'worldMix: true should restore world-pack costume mixing');
+  const html = fs.readFileSync(path.join(process.cwd(), 'public/index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/app.js'), 'utf8');
+  assert.ok(html.includes('id="worldMix"') && html.includes('ល្បាយពិភពលោក') && !/id="worldMix"[^>]*checked/i.test(html));
+  assert.ok(appSrc.includes('worldMix: false'));
+});

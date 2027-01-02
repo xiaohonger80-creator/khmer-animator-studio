@@ -11,7 +11,7 @@ import { WORLD_STORY_CAST_POOLS, WORLD_STORY_PLACE_POOLS } from './world-pack-da
 
 const list = s => s.trim().split(',').map(x => { const [km, en] = x.split('='); return { km, en }; });
 const rows = s => s.split('\n').map(x => x.trim()).filter(Boolean);
-function act(s) { const m = /^([hfex]):([a-z]+)(?:!([a-z]+))?$/.exec(s); if (!m || !ACTIONS[m[2]] || (m[3] && !EMOTIONS.includes(m[3]))) throw new Error('bad action ' + s); return { role: m[1], action: m[2], emotion: m[3] || 'neutral' }; }
+function act(s) { const m = /^([hfex]):([a-z_]+)(?:!([a-z_]+))?$/.exec(s); if (!m || !ACTIONS[m[2]] || (m[3] && !EMOTIONS.includes(m[3]))) throw new Error('bad action ' + s); return { role: m[1], action: m[2], emotion: m[3] || 'neutral' }; }
 // Scenes of a block of text. CLUE, CHANGE, RESULT and LESSON stay as marks and are filled in later.
 function scenes(lines) {
   const out = []; for (const l of lines) {
@@ -26,17 +26,21 @@ function scenes(lines) {
   return out;
 }
 const blocks = text => { const out = []; for (const l of rows(text)) if (l[0] === '@') out.push([l.slice(1)]); else out.at(-1).push(l); return out; };
-const MERGED_PLOTS = Object.fromEntries(
-  [...new Set([...Object.keys(PLOTS), ...Object.keys(WORLD_PLOTS), ...Object.keys(EPIC_PLOTS)])].map(g => [
-    g,
-    [PLOTS[g] || '', WORLD_PLOTS[g] || '', EPIC_PLOTS[g] || ''].filter(Boolean).join('\n'),
-  ])
-);
-const plots = Object.fromEntries(Object.entries(MERGED_PLOTS).map(([g, text]) => [g, blocks(text).map(([head, ...l]) => {
+const parseGenrePlots = (g, text, worldOnly = false) => text ? blocks(text).map(([head, ...l]) => {
   const [key, km, en, look, xkm, xen, xg] = head.split('|'), of = c => l.filter(x => x.startsWith(c + ' ')).map(x => x.slice(2)), [id, ...flags] = key.split('!');
   const pair = x => { const [k, e] = x.split('|'); return { km: k, en: e }; }, [open, middle, solve] = scenes(l.filter(x => !/^[TABCRJKD] /.test(x)));
-  return { id: `${g}.${id}`, early: flags.includes('early'), late: flags.includes('late'), away: flags.includes('away'), why: pair(of('J')[0]), gain: pair(of('K')[0]), doubt: pair(of('D')[0]), goal: { km, en }, x: look && { look, name: { km: xkm, en: xen }, gender: xg }, titles: of('T').map(pair), A: list(of('A')[0]), B: of('B').map(b => { const [k, e, rk, re] = b.split('|'); return { km: k, en: e, r: { km: rk, en: re } }; }), clue: pair(of('C')[0]), result: pair(of('R')[0]), open, middle, solve };
-})]));
+  return { id: `${g}.${id}`, worldOnly, early: flags.includes('early'), late: flags.includes('late'), away: flags.includes('away'), why: pair(of('J')[0]), gain: pair(of('K')[0]), doubt: pair(of('D')[0]), goal: { km, en }, x: look && { look, name: { km: xkm, en: xen }, gender: xg }, titles: of('T').map(pair), A: list(of('A')[0]), B: of('B').map(b => { const [k, e, rk, re] = b.split('|'); return { km: k, en: e, r: { km: rk, en: re } }; }), clue: pair(of('C')[0]), result: pair(of('R')[0]), open, middle, solve };
+}) : [];
+const plots = Object.fromEntries(
+  [...new Set([...Object.keys(PLOTS), ...Object.keys(WORLD_PLOTS), ...Object.keys(EPIC_PLOTS)])].map(g => [
+    g,
+    [
+      ...parseGenrePlots(g, PLOTS[g] || '', false),
+      ...parseGenrePlots(g, WORLD_PLOTS[g] || '', true),
+      ...parseGenrePlots(g, EPIC_PLOTS[g] || '', false),
+    ],
+  ])
+);
 const traits = blocks(TRAITS).map(([head, ...l]) => { const [id, tk, te, ik, ie, ck, ce, lk, le] = head.split('|'); return { id, t: { km: tk, en: te }, intro: { km: ik, en: ie }, change: { km: ck, en: ce }, lesson: { km: lk, en: le }, scene: scenes(l)[0] }; });
 const trials = blocks(TRIALS).map(([id, ...l]) => ({ id: id.replace('!old', ''), old: id.includes('!old'), ...scenes(l)[0] }));
 const pool = text => scenes(rows(text)).map(s => ({ id: s.en, ...s }));
@@ -61,8 +65,11 @@ const KEEP = /^(?:Uncle|Aunt|Father|Mother|Grandmother|Little Sister|Big Brother
 const quiet = s => KEEP.test(s) ? s : s.toLowerCase().replace(/\b(father|mother|grandfather)\b(?!-)/g, x => x[0].toUpperCase() + x.slice(1));
 const polish = s => s.replace(/\b([Aa]) (?=[aeiouAEIOU])(?!one|uni|use|eu)/g, '$1n ').replace(/\b[Tt]he (?=(?:the|an?|one|every|Uncle|Aunt|Father|Mother)\b)/g, '').replace(/(^|(?<!\.)[.!?]["”]? +|["“])([a-z])/g, (_, a, b) => a + b.toUpperCase());
 
-export const storyCount = genre => (plots[genre] || []).reduce((n, p) => n + p.A.length * p.B.length * traits.length, 0);
-export const storiesLeft = (genre, memory) => hasPlots(genre) ? storyCount(genre) - (memory?.[genre]?.done.length || 0) : 1;
+export const storyCount = (genre, { worldMix = false } = {}) => {
+  const allowWorldMix = Boolean(worldMix) || !CAMBODIAN_GENRES.has(genre);
+  return (plots[genre] || []).filter(p => allowWorldMix || !p.worldOnly).reduce((n, p) => n + p.A.length * p.B.length * traits.length, 0);
+};
+export const storiesLeft = (genre, memory, opts) => hasPlots(genre) ? Math.max(0, storyCount(genre, opts) - (memory?.[genre]?.done.length || 0)) : 1;
 export const hasPlots = genre => !!plots[genre];
 export const plotsLeft = story => story.plan && traits.some(t => !story.plan.used.includes('trait.' + t.id)) ? Object.values(plots).flat().filter(p => !story.plan.used.includes(p.id)).length : 0;
 
@@ -74,8 +81,12 @@ function chooser(rand, log) {
 }
 
 // Chooses an unused combination and writes one part of the film.
-function writePart({ genre, plan, cast, rand, memory, trialCount }) {
-  const m = memory[genre] ||= { done: [], titles: [] }, log = memory.log ||= { at: 0 }, { one, fresh, saw } = chooser(rand, log), all = plots[genre]; if (m.done.length >= storyCount(genre)) { m.done = []; m.titles = []; }
+function writePart({ genre, plan, cast, rand, memory, trialCount, worldMix = false }) {
+  const allowWorldMix = Boolean(worldMix) || !CAMBODIAN_GENRES.has(genre);
+  const m = memory[genre] ||= { done: [], titles: [] }, log = memory.log ||= { at: 0 }, { one, fresh, saw } = chooser(rand, log), all = (plots[genre] || []).filter(p => allowWorldMix || !p.worldOnly);
+  const totalCount = all.reduce((n, p) => n + p.A.length * p.B.length * traits.length, 0);
+  if (!all.length) return null;
+  if (m.done.length >= totalCount) { m.done = []; m.titles = []; }
   const base = all.map((_, i) => all.slice(0, i).reduce((n, q) => n + q.A.length * q.B.length * traits.length, 0)), done = new Set(m.done);
   let free = all.filter(p => !plan.used.includes(p.id) && (!p.x || SPARE.some(r => !cast[r]))), hit = null; if (!free.length) return null;
   while (free.length && !hit) {
@@ -121,6 +132,21 @@ function writePart({ genre, plan, cast, rand, memory, trialCount }) {
 const castList = cast => Object.entries(cast).map(([role, c]) => ({ role, name_km: c.name.km, name_en: c.name.en, gender: c.gender, look: c.look }));
 const PART = { 2: [1, 2], 4: [2, 1], 7: [3, 2] }; // length setting -> parts, trials in each
 
+// Cambodian / grounded genres stay strictly inside Cambodian places and ordinary/Khmer traditional looks unless worldMix is enabled.
+export const CAMBODIAN_GENRES = new Set([
+  'farm', 'folk', 'family', 'ghost', 'health',
+  'pchum_ben', 'water_festival', 'khmer_new_year', 'school_drama', 'market_comedy',
+  'live_selling', 'detective', 'karma_tale', 'cooking_battle', 'wedding_drama',
+  'battle', 'ap_horror',
+]);
+
+const WORLD_PLACE_REMAP_KH = {
+  ruins: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /angkor|bayon|taprohm|preahvihear|watphnom|indep/.test(k)),
+  mountain: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /bokor|kulen|mondulkiri/.test(k)),
+  river: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /tonlesap|kratie|kohrong|kep|yeaklaom/.test(k)),
+  town: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /pubstreet|indep|chaktomuk/.test(k)),
+};
+
 const WORLD_PLACE_REMAP = {
   cave: WORLD_STORY_PLACE_POOLS.underground,
   ruins: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /angkor|bayon|taprohm|preahvihear|watphnom|indep/.test(k)),
@@ -132,23 +158,25 @@ const WORLD_PLACE_REMAP = {
   palace: [...WORLD_STORY_PLACE_POOLS.sky.filter(k => /heaven|indra|cloud_city|rainbow/.test(k)), ...WORLD_STORY_PLACE_POOLS.land_world.filter(k => /castle|seoul|egypt/.test(k))],
 };
 
-function maybeUpgradePlace(place, genre, rand) {
+function maybeUpgradePlace(place, genre, rand, { worldMix = false } = {}) {
   if (String(place).startsWith('wp_')) return place;
-  const pool = WORLD_PLACE_REMAP[place];
+  const allowWorldMix = Boolean(worldMix) || !CAMBODIAN_GENRES.has(genre);
+  const pool = (allowWorldMix ? WORLD_PLACE_REMAP : WORLD_PLACE_REMAP_KH)[place];
   if (!pool?.length) return place;
-  // Blend fresh world/underground/sky/Cambodia landmark variants into stories naturally (~45% rate)
+  // Blend fresh landmark variants naturally; Cambodian genres stay strictly inside Cambodian landmarks unless worldMix is enabled.
   const chance = genre === 'adventure' || genre === 'folk' || genre === 'comedy' ? 0.55 : 0.35;
   return rand() < chance ? pool[Math.floor(rand() * pool.length)] : place;
 }
 
 // A whole new story as raw parts for importAi(). `edits` are names and genders the user typed; everything else is chosen here.
-export function newStory({ genre, edits = {}, arcs = 2, rand = Math.random, memory = {} }) {
+export function newStory({ genre, edits = {}, arcs = 2, rand = Math.random, memory = {}, worldMix = false }) {
+  const allowWorldMix = Boolean(worldMix) || !CAMBODIAN_GENRES.has(genre);
   const log = memory.log ||= { at: 0 }, { one, fresh, saw } = chooser(rand, log), cast = {}, g = () => rand() < .5 ? 'm' : 'f';
   const person = (r, gender, looks) => { const e = edits[r] || {}, sex = e.gender || gender, pool = names[r === 'e' ? 'o' + sex : sex].filter(n => !Object.values(cast).some(c => c.name.km === n.km)), n = fresh('name', pool, x => x.km); saw('name', n.km); const avail = looks(sex).filter(x => !Object.values(cast).some(c => c.look === x)); cast[r] = { name: { km: e.km || n.km, en: e.en || (e.km ? e.km : n.en) }, gender: sex, look: one(avail.length ? avail : looks(sex)) }; };
   const young = sex => {
     const base = PREFER[genre] && rand() < .6 ? [PREFER[genre][sex], LOOK[sex][0]] : LOOK[sex];
-    // Actively cast fresh characters from the 1,400 new World Pack looks (humans, angels, demons, robots)!
-    if (rand() < 0.72) {
+    // World-pack mixing is opt-in ("ល្បាយពិភពលោក") for Cambodian genres; fantasy/world genres keep their pools.
+    if (allowWorldMix && rand() < 0.72) {
       const pickN = (arr, k = 3) => Array.from({ length: k }, () => arr[Math.floor(rand() * arr.length)]);
       const humanPool = sex === 'f' ? WORLD_STORY_CAST_POOLS.human_f : WORLD_STORY_CAST_POOLS.human_m;
       if (genre === 'folk') return [...pickN(WORLD_STORY_CAST_POOLS.angel, 2), ...pickN(humanPool, 2), ...base];
@@ -161,7 +189,7 @@ export function newStory({ genre, edits = {}, arcs = 2, rand = Math.random, memo
   };
   const elderLooks = sex => {
     const base = sex === 'f' ? ['grandma', 'grandma2'] : ['grandpa', 'grandpa2'];
-    if (rand() < 0.55) {
+    if (allowWorldMix && rand() < 0.55) {
       const ep = sex === 'f' ? WORLD_STORY_CAST_POOLS.elder_f : WORLD_STORY_CAST_POOLS.elder_m;
       return ep.length ? [ep[Math.floor(rand() * ep.length)], ...base] : base;
     }
@@ -170,17 +198,17 @@ export function newStory({ genre, edits = {}, arcs = 2, rand = Math.random, memo
   person('h', g(), young); person('f', cast.h.gender === 'm' ? (rand() < .75 ? 'f' : 'm') : (rand() < .75 ? 'm' : 'f'), young); person('e', g(), elderLooks);
   const v = fresh('village', villages, x => x.km); saw('village', v.km); const plan = { v, used: [] }, [parts, trialCount] = PART[arcs] || PART[2], out = [];
   for (let i = 0; i < parts; i++) {
-    const part = writePart({ genre, plan, cast, rand, memory, trialCount });
+    const part = writePart({ genre, plan, cast, rand, memory, trialCount, worldMix });
     if (part) {
-      const scenesUp = part.raw.map(sc => ({ ...sc, place: maybeUpgradePlace(sc.place, genre, rand) }));
+      const scenesUp = part.raw.map(sc => ({ ...sc, place: maybeUpgradePlace(sc.place, genre, rand, { worldMix }) }));
       out.push({ title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: scenesUp });
     }
   }
   return { parts: out, plan };
 }
 // The next part of a story made here: the same people, a plot they have not lived through yet.
-export function nextPart(story, { rand = Math.random, memory = {}, trialCount = 3 } = {}) {
+export function nextPart(story, { rand = Math.random, memory = {}, trialCount = 3, worldMix = false } = {}) {
   const plan = structuredClone(story.plan), cast = structuredClone(story.cast), own = plots[story.genre] ? [story.genre] : [];
-  for (const genre of [...own, ...Object.keys(plots).filter(g => g !== story.genre).sort(() => rand() - .5)]) { const part = writePart({ genre, plan, cast, rand, memory, trialCount }); if (part) { const scenesUp = part.raw.map(sc => ({ ...sc, place: maybeUpgradePlace(sc.place, genre, rand) })); return { raw: { title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: scenesUp }, plan }; } }
+  for (const genre of [...own, ...Object.keys(plots).filter(g => g !== story.genre).sort(() => rand() - .5)]) { const part = writePart({ genre, plan, cast, rand, memory, trialCount, worldMix }); if (part) { const scenesUp = part.raw.map(sc => ({ ...sc, place: maybeUpgradePlace(sc.place, genre, rand, { worldMix }) })); return { raw: { title_km: part.title.km, title_en: part.title.en, cast: castList(cast), scenes: scenesUp }, plan }; } }
   return null;
 }

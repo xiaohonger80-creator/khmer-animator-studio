@@ -20,7 +20,7 @@ const kmNum = n => String(n).replace(/\d/g, d => '០១២៣៤៥៦៧៨៩
 const ROLE = { h: 'តួឯក', f: 'មិត្ត', e: 'ចាស់ទុំ', x: 'ភ្ញៀវ', n: 'អ្នកនិទាន' };
 const LENGTHS = [[2, '៣+ នាទី'], [4, '៥+ នាទី'], [7, '៨+ នាទី']];
 
-const set = Object.assign({ genre: 'farm', arcs: 2, lang: 'km', narrator: 'f', subs: 'km', ratio: '16:9', music: .8, sfx: .8, names: {} }, read('kas-settings'));
+const set = Object.assign({ genre: 'farm', arcs: 2, lang: 'km', narrator: 'f', subs: 'km', ratio: '16:9', music: .8, sfx: .8, worldMix: false, names: {} }, read('kas-settings'));
 let curEp = 0; const view = () => episodeView(story, curEp);
 let story = null, tl = null, audio = null, clips = new Map(), song = null, dirty = false, busy = null, pos = 0, playing = null, curScene = -1, curBeat = null, thumbJob = 0, failedVoices = 0;
 const stage = new Stage($('stage')), thumbs = new Stage(document.createElement('canvas'));
@@ -57,7 +57,9 @@ function renderSetup() {
   radio($('length'), LENGTHS, set.arcs, v => { set.arcs = v; persist(); renderSetup(); });
   radio($('ratio'), [['16:9', '16:9 YouTube'], ['9:16', '9:16 TikTok'], ['1:1', '1:1']], set.ratio, v => { set.ratio = v; persist(); renderSetup(); applyRatio(); });
   for (const k of ['lang', 'narrator', 'subs', 'music', 'sfx']) $(k).value = set[k];
+  if ($('worldMix')) $('worldMix').checked = Boolean(set.worldMix);
 }
+if ($('worldMix')) $('worldMix').onchange = e => { set.worldMix = Boolean(e.target.checked); persist(); };
 $('subs').onchange = e => { set.subs = e.target.value; persist(); paint(); };
 for (const k of ['lang', 'narrator']) $(k).onchange = e => { set[k] = e.target.value; persist(); if (story) { pause(); audio = null; clips = new Map(); recompile(); markDirty(); } };
 for (const k of ['music', 'sfx']) $(k).onchange = async e => { set[k] = +e.target.value; persist(); if (audio && !busy) { const was = !!playing; pause(); await remix(); if (was) play(); } };
@@ -149,13 +151,13 @@ function renderEps() { const n = lastEp(story); $('eps').hidden = n < 2; if (n >
 $('generate').onclick = async () => {
   if (set.genre === 'ai') return openAi();
   const names = set.names[set.genre] || {};
-  useStory(set.minutes ? createStoryForMinutes({ genre: set.genre, cast: names, minutes: set.minutes, memory: made, lang: set.lang }) : createStory({ genre: set.genre, cast: names, arcs: set.arcs, memory: made })); saveMade(); renderSetup();
+  useStory(set.minutes ? createStoryForMinutes({ genre: set.genre, cast: names, minutes: set.minutes, memory: made, lang: set.lang, worldMix: Boolean(set.worldMix) }) : createStory({ genre: set.genre, cast: names, arcs: set.arcs, memory: made, worldMix: Boolean(set.worldMix) })); saveMade(); renderSetup();
   if (await produce()) play(0);
 };
 $('more').onclick = () => openAi(true);
 async function addLibrary() {
   const from = story.scenes.length, ch = story.chapters.length, ep = set.asEp !== '0'; $('ai').close();
-  let s = extendStory(story, ep ? 4 : 3, made); saveMade(); if (ep) s = asEpisode(s, ch); useStory(s, from); if (await produce()) play(startOf(from));
+  let s = extendStory(story, ep ? 4 : 3, made, { worldMix: Boolean(set.worldMix) }); saveMade(); if (ep) s = asEpisode(s, ch); useStory(s, from); if (await produce()) play(startOf(from));
 }
 $('apply').onclick = async () => { const at = pos; if (await produce()) play(at); };
 function markDirty() { dirty = true; audio = null; persist(); buttons(); showCheck(); }
@@ -625,5 +627,5 @@ await loadAiAssets();
 let saved = null; try { const s = read('kas-story'); if (s.v) saved = openProject(s); } catch { /* ignore a damaged autosave */ }
 useStory(saved || buildStory({ genre: set.genre === 'ai' ? 'farm' : set.genre, arcs: set.arcs, seed: 7 }));
 watchAi();
-window.studio = { get tl() { return tl; }, get story() { return story; }, get audio() { return audio; }, stage, go, set, paint, drawStrip, openThumbModal };
+window.studio = { get tl() { return tl; }, get story() { return story; }, get audio() { return audio; }, get playing() { return Boolean(playing); }, pause, stage, go, set, paint, drawStrip, openThumbModal };
 initAiDraw({ getStory: () => story, getSceneIndex: () => curScene, edited, renderScript, readPaste, recompile, paint, drawStrip, useStory, openProject, notice, stage });

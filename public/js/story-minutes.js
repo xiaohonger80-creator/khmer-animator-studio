@@ -13,15 +13,15 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const storySeconds = (story, lang = 'km') => compile(story, new Map(), { lang }).dur;
 
-export function createStoryForMinutes({ genre, cast, minutes, memory, lang = 'km', rand }) {
+export function createStoryForMinutes({ genre, cast, minutes, memory, lang = 'km', rand, worldMix = false }) {
   const target = clamp(Math.round(+minutes || MIN_MINUTES), MIN_MINUTES, MAX_MINUTES) * 60;
   const arcs = target <= 5 * 60 ? 2 : target <= 9 * 60 ? 4 : 7;
-  let s = createStory({ genre, cast, arcs, memory, rand }), d = storySeconds(s, lang);
+  let s = createStory({ genre, cast, arcs, memory, rand, worldMix }), d = storySeconds(s, lang);
   let partsDone = !s.plan, arcsDone = false;
   for (let guard = 0; d < target && guard < 80; guard++) {
     let next = null;
     if (!partsDone && (target - d > PART_SEC || arcsDone)) {
-      const n = extendStory(s, 1, memory);
+      const n = extendStory(s, 1, memory, { worldMix });
       if (n === s) partsDone = true; else next = n;
     }
     if (!next && !arcsDone) {
