@@ -55,7 +55,7 @@ n|សំណើច និងភ្លេងរាំវង់បានចងច�
 # class_shock|classroom|day|clear|tense|បាត់សៀវភៅប្រឡង|Missing Study Book|h:-.35 f:.25 e:.75|books:.1
 f|{h}! សៀវភៅមេរៀនខ្ញុំបាត់ហើយ ស្អែកប្រឡងធំ!|{h}! My study notebook is gone before tomorrow's exam!|f:cry!panic h:shock
 h|កុំភ័យ! យើងជួយរកទាំងអស់គ្នា មិនទុកឱ្យឯងធ្លាក់ទេ។|Do not panic! We will find it together!|h:comfort_pat f:nod!sad
-# peek|library|day|clear|tense|លួចមើលក្នុងបណ្ណាល័យ|Peeking in the Library|h:-.3 f:.3|books:.4
+# peek|library|day|clear|tense|លួចមើលក្នុងបណ្ណាល័យ|Peeking in the Library|h:-.3 f:.3 e:.75|books:.4
 n|{h} លួចមើលក្រោយធ្នើសៀវភៅ ហើយឃើញកាបូបចម្លែកមួយ។|{h} peeked behind the shelves and spotted a forgotten bag.|h:door_peek!confused f:hide_behind
 e|អរគុណកូនៗ! នេះសៀវភៅដែលភ្លេចនៅតុគ្រូ។|Found it! It was left right on the teacher's desk.|e:give h:handshake!relieved
 # pass|school|golden_hour|rainbow|happy|ជាប់ប្រឡងទាំងអស់គ្នា|Passing Together|h:-.3 f:.25 e:.7|trophy:.1
@@ -71,7 +71,7 @@ h|មីង! ត្រីនេះមួយគីឡូថ្លៃប៉ុន�
 f|ហាហា! បើតថ្លៃទៀត ខ្ញុំឲ្យពូហែលទឹកទៅចាប់ខ្លួនឯង!|Haha! Bargain lower and you can swim to catch them yourself!|f:angry h:shock!confused
 # chaos|market|day|clear|funny|ដួលកញ្ច្រែងបន្លែ|Tumbled Basket|h:-.3 f:.3 e:.8|vegetables:.05
 n|ពូជុំភ្ញាក់ផ្អើល រត់ជំពប់កញ្ច្រែងដួលផ្ងារពេញផ្សារ។|Startled, Uncle Chum tripped right over the vegetable basket!|h:trip_fall!panic f:laugh e:laugh
-# peace|market|day|clear|happy|សើចសប្បាយជាមួយគ្នា|Friends Over Laughs|h:-.3 f:.25 e:.75|money:.1
+# peace|market|golden_hour|clear|happy|សើចសប្បាយជាមួយគ្នា|Friends Over Laughs|h:-.3 f:.25 e:.75|money:.1
 e|អ៊ំៗឈប់ឈ្លោះគ្នាទៅ! អ្នកលក់ក៏ចំណេញ អ្នកទិញក៏សប្បាយ។|Laugh it off! Both buyer and seller leave smiling.|e:nod!happy h:handshake f:laugh`,
   },
   live_selling: {

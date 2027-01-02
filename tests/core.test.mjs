@@ -2774,3 +2774,15 @@ test('Phase 1.2: Cambodian genres use only Cambodian places and ordinary/Khmer l
   assert.ok(html.includes('id="worldMix"') && html.includes('ល្បាយពិភពលោក') && !/id="worldMix"[^>]*checked/i.test(html));
   assert.ok(appSrc.includes('worldMix: false'));
 });
+
+test('Phase 1.4: checkStory() reports zero problems on every built-in genre template', async () => {
+  const { GENRES } = await import('../public/js/stories.js');
+  const { buildStory, checkStory } = await import('../public/js/story.js');
+  const genres = Object.keys(GENRES);
+  assert.ok(genres.length >= 25, `expected >= 25 genres, got ${genres.length}`);
+  for (const genre of genres) {
+    const st = buildStory({ genre, arcs: 0, seed: 1 });
+    const probs = checkStory(st);
+    assert.deepEqual(probs, [], `${genre} failed checkStory(): ${probs.join('; ')}`);
+  }
+});

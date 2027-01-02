@@ -481,7 +481,7 @@ e|កុំប៉ះមកុដនោះ! វាជារបស់ស្តេ�
 n|ស្រាប់តែដីញ័ររញ្ជួយ! គម្របផ្នូរបើកឡើង ហើយស្តេចម៉ាំមីក្រោកឈរ!|Suddenly the ground shook! The sarcophagus opened and the Mummy King rose!|x:float h:shock f:scared e:scared
 x|អ្នកណាហ៊ានចូលមករំខានដំណេករាប់ពាន់ឆ្នាំរបស់យើង?|Who dares disturb my sleep of a thousand years?|x:angry!angry h:scared
 f|រត់ទៅ! គាត់ភ្ញាក់ហើយ!|Run! He is awake!|f:scared!scared e:scared
-# chase|crypt|night|fog|tense|ការរត់គេចក្នុងផ្នូរ|Chase Through the Crypt|h:-.68 f:-.42 e:-.15 x:.42|candle:-.75
+# chase|crypt|night|wind|tense|ការរត់គេចក្នុងផ្នូរ|Chase Through the Crypt|h:-.68 f:-.42 e:-.15 x:.42|candle:-.75
 n|ស្តេចម៉ាំមីដើរដេញតាមក្រោមពន្លឺភ្លើងទៀនញ័រទទ្រើត!|The Mummy King stalked forward beneath flickering tomb flames!|h:run>-.45 f:run>-.2 e:run>.05 x:walk>.28
 e|ដារ៉ា! ដាក់មកុដមាស និងត្បូងត្រឡប់ទៅកន្លែងដើមវិញ ទើបបណ្តាសារលាយ!|Dara! Return the golden crown and gem to break the curse!|e:point!scared h:nod
 # seal|crypt|night|clear|epic|បំបែកបណ្តាសា|Breaking the Curse|h:.12 f:-.32 e:-.62 x:.55|chest:.55 crown:.48
