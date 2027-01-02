@@ -174,10 +174,14 @@ export function importAi(raw, base) {
     }
     if (!cast.h) throw new Error('JSON មិនមានតួឯក (role h)');
   }
+  const warnings = [];
   const chapter = base ? base.chapters.length : 0;
-  const scenes = scenesIn.slice(0, 200).map((s, i) => {
+  if (scenesIn.length > 600) warnings.push({ scene: 0, field: 'scenes', original: String(scenesIn.length), replacement: 'kept 600 (dropped ' + (scenesIn.length - 600) + ')' });
+  const scenes = scenesIn.slice(0, 600).map((s, i) => {
     let actors = (s.actors || []).filter(a => cast[a.role]).map((a, k) => ({ role: a.role, x: num(a.x, -0.3 + k * 0.4, -1.8, 1.8) }));
-    const beats = (s.beats || []).slice(0, 40).map(b => {
+    const rawBeats = s.beats || [];
+    if (rawBeats.length > 120) warnings.push({ scene: i + 1, field: 'beats', original: String(rawBeats.length), replacement: 'kept 120 (dropped ' + (rawBeats.length - 120) + ')' });
+    const beats = rawBeats.slice(0, 120).map(b => {
       const who = b.who === 'n' || cast[b.who] ? b.who : 'n';
       const acts = (b.actions || []).filter(a => cast[a.role]).map(a => {
         const o = { role: a.role, action: validAction(a.action) ? a.action : 'idle' };
@@ -202,8 +206,11 @@ export function importAi(raw, base) {
   }).filter(s => s.beats.length);
   if (!scenes.length) throw new Error('JSON មិនមានប្រយោគនិយាយ');
   const title = { km: str(raw.title_km, 80) || 'រឿងថ្មី', en: str(raw.title_en, 80) };
-  if (base) return { ...base, cast, chapters: [...base.chapters, { ...title, ep: lastEp(base) }], scenes: [...base.scenes, ...scenes] };
-  return { v: 1, id: newId('p'), genre: 'ai', seed: 7, title, cast, usedArcs: [], chapters: [title], scenes };
+  const result = base
+    ? { ...base, cast, chapters: [...base.chapters, { ...title, ep: lastEp(base) }], scenes: [...base.scenes, ...scenes] }
+    : { v: 1, id: newId('p'), genre: 'ai', seed: 7, title, cast, usedArcs: [], chapters: [title], scenes };
+  if (warnings.length) result.importWarnings = warnings;
+  return result;
 }
 
 // Validates a saved project file by passing it through the same gate as AI output.
@@ -219,7 +226,7 @@ export function openProject(p) {
   clean.seed = num(p.seed, 1, 0, 1e9) | 0;
   if (p.plan && Array.isArray(p.plan.used)) clean.plan = { v: { km: str(p.plan.v?.km, 40), en: str(p.plan.v?.en, 40) }, used: p.plan.used.slice(0, 500).map(x => str(x, 80)) };
   clean.usedArcs = (p.usedArcs || []).filter(k => ARCS[k]);
-  clean.chapters = (p.chapters || []).slice(0, 60).map(c => ({ km: str(c.km, 80), en: str(c.en, 80), ep: num(c.ep, 1, 1, 99) | 0 }));
+  clean.chapters = (p.chapters || []).slice(0, 200).map(c => ({ km: str(c.km, 80), en: str(c.en, 80), ep: num(c.ep, 1, 1, 99) | 0 }));
   if (!clean.chapters.length) clean.chapters = [clean.title];
   clean.scenes = p.scenes.slice(0, 600).map(s => {
     const one = importAi({
@@ -229,7 +236,7 @@ export function openProject(p) {
       }],
     }).scenes[0];
     one.chapter = clamp(s.chapter | 0, 0, clean.chapters.length - 1);
-    one.beats = (s.beats || []).slice(0, 60).map(b => ({
+    one.beats = (s.beats || []).slice(0, 120).map(b => ({
       id: newId('b'), who: b.who === '-' || b.who === 'n' || clean.cast[b.who] ? b.who : 'n', km: str(b.km, 400), en: str(b.en, 400), ...extras(b),
       ...(b.who === '-' ? { dur: num(b.dur, 2, 0.5, 15) } : {}),
       acts: (b.acts || []).filter(a => clean.cast[a.role] && validAction(a.action)).map(a => ({

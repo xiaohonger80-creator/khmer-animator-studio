@@ -2974,3 +2974,92 @@ test('Phase 1.3 batch 4 (all 12 genres complete): time_travel, zombie_survival, 
   const wSt = createStory({ genre: 'wedding_drama', arcs: 2, memory: {}, rand: wRand });
   assert.notEqual(wSt.cast.h.gender, wSt.cast.f.gender, 'wedding_drama leads h/f should have complementary genders');
 });
+
+test('Phase 2.1: 150-scene JSON imports/saves/reopens/compiles intact, >600 reports truncation, and batched AI generation resumes cleanly', async () => {
+  const { importAi, openProject } = await import('../public/js/story.js');
+  const { compile } = await import('../public/js/stage.js');
+  const { normalizeStoryJson, generateFreeAiStory } = await import('../lib/free-ai-story.js');
+  const { loadBatchState, deleteBatchState } = await import('../lib/story-batches.js');
+
+  const mkScene = i => ({
+    title_km: `ឈុតទី ${i + 1}`, title_en: `Scene ${i + 1}`,
+    place: i % 2 ? 'market' : 'village', time: i % 2 ? 'day' : 'dawn', weather: 'clear', mood: 'calm',
+    actors: [{ role: 'h', x: -0.3 }],
+    beats: [{ who: 'h', km: `ប្រយោគសាកល្បងទី ${i + 1} នៅភូមិ។`, en: `Sample line ${i + 1}.`, actions: [{ role: 'h', action: 'talk' }] }],
+  });
+  const raw150 = {
+    title_km: 'រឿងវែង 150 ឈុត', title_en: 'Long 150 Scenes',
+    cast: [{ role: 'h', name_km: 'ដារ៉ា', name_en: 'Dara', gender: 'm', look: 'boy' }],
+    scenes: Array.from({ length: 150 }, (_, i) => mkScene(i)),
+  };
+
+  const imported = importAi(raw150);
+  assert.equal(imported.scenes.length, 150);
+  const reopened = openProject(JSON.parse(JSON.stringify(imported)));
+  assert.equal(reopened.scenes.length, 150);
+  const tl = compile(reopened, new Map(), { lang: 'km' });
+  assert.ok(tl.dur > 500 && tl.segs.filter(s => s.scene).length === 150);
+
+  const norm150 = normalizeStoryJson(raw150);
+  assert.equal(norm150.story.scenes.length, 150);
+  assert.equal(norm150.truncations.length, 0);
+
+  // Explicit truncation warning above 600 scenes
+  const raw605 = { ...raw150, scenes: Array.from({ length: 605 }, (_, i) => mkScene(i)) };
+  const imp605 = importAi(raw605);
+  assert.equal(imp605.scenes.length, 600);
+  assert.ok(imp605.importWarnings?.some(w => w.field === 'scenes' && w.original === '605'));
+  const norm605 = normalizeStoryJson(raw605);
+  assert.equal(norm605.story.scenes.length, 600);
+  assert.equal(norm605.truncations[0].dropped, 5);
+
+  // Batched generation: 25 scenes = 3 batches (10, 10, 5), fails on batch 2, resumes from batch 2
+  const prompts = [];
+  let callNum = 0;
+  let savedId = null;
+  await assert.rejects(
+    generateFreeAiStory({
+      idea: 'Long village saga',
+      scenes: 25,
+      _callOverride: async prompt => {
+        prompts.push(prompt);
+        callNum++;
+        if (callNum === 2) throw new Error('Simulated transient drop');
+        return {
+          modelUsed: 'mock-model',
+          text: JSON.stringify({
+            title_km: 'រឿងវែងសាក', title_en: 'Long Test',
+            cast: [{ role: 'h', name_km: 'ដារ៉ា', name_en: 'Dara', gender: 'm', look: 'boy' }],
+            scenes: Array.from({ length: 10 }, (_, i) => mkScene(i)),
+          }),
+        };
+      },
+    }),
+    err => { savedId = err.batchId; assert.equal(err.savedScenes, 10); return true; },
+  );
+  assert.ok(savedId && loadBatchState(savedId)?.scenes.length === 10);
+  try {
+    const resumed = await generateFreeAiStory({
+      idea: 'Long village saga',
+      scenes: 25,
+      batchId: savedId,
+      _callOverride: async prompt => {
+        prompts.push(prompt);
+        assert.ok(prompt.includes('BATCH CONTINUATION'), 'Resumed batch must include summary & last lines handoff');
+        return {
+          modelUsed: 'mock-model',
+          text: JSON.stringify({
+            title_km: 'រឿងវែងសាក', title_en: 'Long Test',
+            cast: [{ role: 'h', name_km: 'ដារ៉ា', name_en: 'Dara', gender: 'm', look: 'boy' }],
+            scenes: Array.from({ length: 10 }, (_, i) => mkScene(10 + i)),
+          }),
+        };
+      },
+    });
+    assert.equal(resumed.story.scenes.length, 25);
+    assert.equal(resumed.completedBatches, 3);
+    assert.equal(loadBatchState(savedId), null, 'Completed batch checkpoint must be cleaned up');
+  } finally {
+    deleteBatchState(savedId);
+  }
+});

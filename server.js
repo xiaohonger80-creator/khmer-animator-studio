@@ -217,14 +217,14 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'DELETE') { clearJob(); return json(res, 200, { job: null }); }
       if (req.method === 'POST') {
         const b = await body(req);
-        try { const m = await models(); return json(res, 200, { ...m, job: startJob({ idea: String(b.idea || '').slice(0, 2000), scenes: Math.max(4, Math.min(14, b.scenes | 0 || 8)), previous: b.previous }) }); } catch (e) { return json(res, 503, { error: e.message }); }
+        try { const m = await models(); return json(res, 200, { ...m, job: startJob({ idea: String(b.idea || '').slice(0, 2000), scenes: Math.max(4, Math.min(600, b.scenes | 0 || 8)), previous: b.previous, batchId: b.batchId || null }) }); } catch (e) { return json(res, 503, { error: e.message }); }
       }
     }
     if (req.method === 'POST' && p === '/api/story') {
       if (!checkRateLimit(req, 'story', { max: 20 })) return json(res, 429, { error: 'សំណើច្រើនពេក សូមរង់ចាំបន្តិច' });
       const { writeStory } = await import('./lib/ai.js');
       const b = await body(req);
-      try { return json(res, 200, await storyGate.run(() => writeStory({ idea: String(b.idea || '').slice(0, 4000), scenes: Math.max(4, Math.min(16, b.scenes | 0 || 10)), previous: b.previous }))); }
+      try { return json(res, 200, await storyGate.run(() => writeStory({ idea: String(b.idea || '').slice(0, 4000), scenes: Math.max(4, Math.min(600, b.scenes | 0 || 10)), previous: b.previous, batchId: b.batchId || null }))); }
       catch (e) { console.error('[story]', e.message); return json(res, e.statusCode || 502, { error: e.message }); }
     }
     if (req.method === 'GET' && p === '/api/exports') {
