@@ -3,7 +3,7 @@ import { GENRES, ARCS } from './stories.js';
 import { newStory, nextPart, plotsLeft, hasPlots } from './newstory.js';
 import { RIDES } from './vehicles.js';
 import { INDOOR } from './places.js';
-import { PLACES, TIMES, WEATHERS, MOODS, EMOTIONS, PROPS, LOOKS, ACTIONS, ROLES, CUTS, VIEWS } from './catalog.js';
+import { PLACES, TIMES, WEATHERS, MOODS, EMOTIONS, PROPS, LOOKS, ACTIONS, DOING, ROLES, CUTS, VIEWS } from './catalog.js';
 import { rng } from './rng.js';
 export { rng };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -161,32 +161,100 @@ const validAction = a => Boolean(ACTIONS[a]) || (/^(?:hold|wear|shoulder|head):[
 // what the camera should know about a line
 const extras = b => ({ ...(b.join ? { join: true } : {}), ...(Object.hasOwn(VIEWS, b.view || '') ? { view: b.view } : {}), ...(PROPS.includes(b.prop) ? { prop: b.prop } : {}), ...(b.scenic ? { scenic: true } : {}) });
 
-// Turns AI output (see aiShape in prompt.js) or an opened project into a safe story. Anything unknown gets a default.
+const KHMER_PLACE_ALIASES = new Map([
+  ...Object.entries(PLACES).map(([k, km]) => [String(km).trim(), k]),
+  ['ផ្សារ', 'market'], ['វាលស្រែ', 'field'], ['ទន្លេ', 'river'], ['មាត់ទន្លេ', 'river'], ['ភូមិ', 'village'],
+  ['ព្រៃ', 'forest'], ['ភ្នំ', 'mountain'], ['វត្ត', 'ruins'], ['ប្រាសាទ', 'ruins'], ['ផ្ទះ', 'home'],
+  ['ផ្ទះបាយ', 'kitchen'], ['សាលា', 'school'], ['ថ្នាក់រៀន', 'classroom'], ['បណ្ណាល័យ', 'library'],
+  ['បន្ទប់គេង', 'bedroom'], ['វាំង', 'palace'], ['រាជវាំង', 'palace'], ['ក្នុងវាំង', 'palace_hall'],
+  ['រោងការ', 'khmer_wedding'], ['រោងការខ្មែរ', 'khmer_wedding'], ['មន្ទីរពេទ្យ', 'hospital'],
+  ['សួន', 'garden'], ['សួនដំណាំ', 'garden'], ['សួនច្បារ', 'park'], ['ស្ពាន', 'bridge'],
+  ['រូងភ្នំ', 'cave'], ['ល្អាង', 'cave'], ['ផ្លូវ', 'road'], ['បឹង', 'lake'], ['ទីក្រុង', 'city'],
+  ['ហាងកាហ្វេ', 'cafe'], ['ការិយាល័យ', 'office'], ['ផ្សារទំនើប', 'mall'], ['ភោជនីយដ្ឋាន', 'restaurant'],
+  ['ពិធីបុណ្យ', 'festival'], ['កោះពេជ្រ', 'koh_pich'], ['ភ្នំភ្លើង', 'volcano'], ['សមរភូមិ', 'battlefield'],
+  ['វាលផ្នូរ', 'cemetery'], ['ផ្នូរ', 'crypt'], ['ផ្ទះចាស់', 'haunted'], ['ទីធ្លា', 'village'],
+]);
+const KHMER_ACTION_ALIASES = new Map([
+  ...Object.entries(DOING).map(([k, km]) => [String(km).trim(), k]),
+  ['ដើរ', 'walk'], ['រត់', 'run'], ['និយាយ', 'talk'], ['សំពះ', 'sampeah'], ['យំ', 'cry'], ['សើច', 'laugh'],
+  ['ខឹង', 'angry'], ['ភ័យ', 'scared'], ['ភ្ញាក់', 'shock'], ['ដួល', 'trip_fall'], ['ដួលផ្ងារ', 'trip_fall'],
+  ['ឱប', 'hug'], ['ចាប់ដៃ', 'handshake'], ['រាំ', 'dance'], ['គេង', 'sleep'], ['ដេក', 'sleep'],
+  ['អង្គុយ', 'sit'], ['លុតជង្គង់', 'kneel'], ['លោត', 'jump'], ['សរសេរ', 'write'], ['អាន', 'read'],
+  ['ដាំ', 'plant'], ['ចម្អិន', 'cook'], ['ធ្វើម្ហូប', 'cook'], ['ញ៉ាំ', 'eat'], ['ផឹក', 'drink'],
+  ['អុំទូក', 'row'], ['កាប់ដាវ', 'sword'], ['ដាវ', 'sword'], ['បាញ់ធ្នូ', 'bow'], ['ធ្នូ', 'bow'],
+  ['ខែល', 'shield'], ['លំពែង', 'spear'], ['ពូថៅ', 'axe'], ['លួចមើល', 'door_peek'],
+  ['លាក់ខ្លួន', 'hide_behind'], ['លាក់', 'hide_behind'], ['សូត្រមន្ត', 'cast_spell'],
+  ['ឱនគោរព', 'bow_respect'], ['គោរព', 'bow_respect'], ['ចាក់ទឹក', 'pour_water'],
+  ['លួងលោម', 'comfort_pat'], ['ទះ', 'slap'], ['ហោះ', 'fly'], ['ជីក', 'dig'], ['បោស', 'sweep'],
+  ['ទះដៃ', 'clap'], ['ស្រែកអបអរ', 'cheer'], ['អបអរ', 'cheer'], ['ចង្អុល', 'point'], ['គិត', 'think'],
+  ['ងក់ក្បាល', 'nod'], ['បក់ដៃ', 'wave'], ['កាន់', 'carry'], ['ហុច', 'give'], ['ឱ្យ', 'give'],
+  ['លី', 'carry'], ['ទូល', 'carry'], ['រែក', 'carry'], ['ស្រោចទឹក', 'water'], ['កាន់ចង្កៀង', 'lantern'],
+]);
+export function resolvePlaceKey(v) {
+  const s = String(v ?? '').trim();
+  if (Object.hasOwn(PLACES, s)) return { key: s, mapped: false };
+  const lo = s.toLowerCase();
+  if (Object.hasOwn(PLACES, lo)) return { key: lo, mapped: true };
+  if (KHMER_PLACE_ALIASES.has(s)) return { key: KHMER_PLACE_ALIASES.get(s), mapped: true };
+  for (const [kw, key] of KHMER_PLACE_ALIASES) if (kw.length >= 2 && s.includes(kw)) return { key, mapped: true };
+  return { key: null, mapped: false };
+}
+export function resolveActionKey(v) {
+  const s = String(v ?? '').trim();
+  if (validAction(s)) return { key: s, mapped: false };
+  const lo = s.toLowerCase();
+  if (validAction(lo)) return { key: lo, mapped: true };
+  if (KHMER_ACTION_ALIASES.has(s)) return { key: KHMER_ACTION_ALIASES.get(s), mapped: true };
+  for (const [kw, key] of KHMER_ACTION_ALIASES) if (kw.length >= 2 && s.includes(kw)) return { key, mapped: true };
+  return { key: null, mapped: false };
+}
+
+// Turns AI output (see aiShape in prompt.js) or an opened project into a safe story.
+// Maps common Khmer place/action words automatically and records warnings for every unknown/replaced/dropped value.
 export function importAi(raw, base) {
   const scenesIn = Array.isArray(raw?.scenes) ? raw.scenes : [];
   if (!scenesIn.length) throw new Error('JSON មិនមាន scenes');
+  const warnings = [];
   const cast = base ? structuredClone(base.cast) : {};
   {
-    for (const c of raw.cast || []) {
-      if (!ROLES.includes(c.role) || base?.cast[c.role]) continue; // a later episode may add people, never change them
+    const inCast = Array.isArray(raw.cast) ? raw.cast : [];
+    for (const c of inCast) {
+      if (!ROLES.includes(c.role)) {
+        warnings.push({ scene: 0, field: 'cast.role', original: String(c.role ?? ''), replacement: 'skipped (max 10 roles: ' + ROLES.join(',') + ')' });
+        continue;
+      }
+      if (base?.cast[c.role]) continue; // a later episode may add people, never change them
       const gender = c.gender === 'f' ? 'f' : 'm';
-      cast[c.role] = { name: { km: str(c.name_km, 40) || 'តួអង្គ', en: str(c.name_en, 40) || 'Character' }, gender, look: pick(c.look, LOOKS, gender === 'f' ? 'girl' : 'boy') };
+      const fallbackLook = gender === 'f' ? 'girl' : 'boy';
+      const look = pick(c.look, LOOKS, fallbackLook);
+      if (c.look && !LOOKS.includes(c.look)) {
+        warnings.push({ scene: 0, field: `cast.${c.role}.look`, original: String(c.look), replacement: look });
+      }
+      cast[c.role] = { name: { km: str(c.name_km, 40) || 'តួអង្គ', en: str(c.name_en, 40) || 'Character' }, gender, look };
     }
     if (!cast.h) throw new Error('JSON មិនមានតួឯក (role h)');
   }
-  const warnings = [];
   const chapter = base ? base.chapters.length : 0;
   if (scenesIn.length > 600) warnings.push({ scene: 0, field: 'scenes', original: String(scenesIn.length), replacement: 'kept 600 (dropped ' + (scenesIn.length - 600) + ')' });
   const scenes = scenesIn.slice(0, 600).map((s, i) => {
+    const scNo = i + 1;
     let actors = (s.actors || []).filter(a => cast[a.role]).map((a, k) => ({ role: a.role, x: num(a.x, -0.3 + k * 0.4, -1.8, 1.8) }));
     const rawBeats = s.beats || [];
-    if (rawBeats.length > 120) warnings.push({ scene: i + 1, field: 'beats', original: String(rawBeats.length), replacement: 'kept 120 (dropped ' + (rawBeats.length - 120) + ')' });
+    if (rawBeats.length > 120) warnings.push({ scene: scNo, field: 'beats', original: String(rawBeats.length), replacement: 'kept 120 (dropped ' + (rawBeats.length - 120) + ')' });
     const beats = rawBeats.slice(0, 120).map(b => {
-      const who = b.who === 'n' || cast[b.who] ? b.who : 'n';
+      const whoOk = b.who === 'n' || Boolean(cast[b.who]);
+      const who = whoOk ? b.who : 'n';
+      if (!whoOk && b.who !== undefined) warnings.push({ scene: scNo, field: 'beat.who', original: String(b.who), replacement: 'n' });
       const acts = (b.actions || []).filter(a => cast[a.role]).map(a => {
-        const o = { role: a.role, action: validAction(a.action) ? a.action : 'idle' };
+        const resAct = resolveActionKey(a.action);
+        const action = resAct.key || 'idle';
+        if (!resAct.key && a.action !== undefined && String(a.action).trim() !== '') {
+          warnings.push({ scene: scNo, field: 'action', original: String(a.action), replacement: 'idle' });
+        }
+        const o = { role: a.role, action };
         if (a.move_to !== null && a.move_to !== undefined) o.to = num(a.move_to, 0, -1.8, 1.8);
         if (EMOTIONS.includes(a.emotion) && a.emotion !== 'neutral') o.emo = a.emotion;
+        else if (a.emotion && a.emotion !== 'neutral') warnings.push({ scene: scNo, field: 'emotion', original: String(a.emotion), replacement: 'neutral' });
         return o;
       });
       return { id: newId('b'), who, km: str(b.km, 400), en: str(b.en, 400), ...extras(b), acts };
@@ -194,13 +262,31 @@ export function importAi(raw, base) {
     for (const b of beats) for (const r of [b.who, ...b.acts.map(a => a.role)]) {
       if (cast[r] && !actors.some(a => a.role === r)) actors.push({ role: r, x: clamp(-0.4 + actors.length * 0.4, -1, 1) });
     }
-    let place = pick(s.place, PLACES, 'village'); const acted = beats.flatMap(b => b.acts.map(a => a.action));
-    if (INDOOR.has(place) && acted.some(a => a !== 'row' && RIDES[a])) place = 'road'; if (INDOOR.has(place) && acted.includes('row')) place = 'river';
+    const resPlace = resolvePlaceKey(s.place);
+    let place = resPlace.key || 'village';
+    if (!resPlace.key && s.place !== undefined && String(s.place).trim() !== '') {
+      warnings.push({ scene: scNo, field: 'place', original: String(s.place), replacement: 'village' });
+    }
+    const acted = beats.flatMap(b => b.acts.map(a => a.action));
+    if (INDOOR.has(place) && acted.some(a => a !== 'row' && RIDES[a])) place = 'road';
+    if (INDOOR.has(place) && acted.includes('row')) place = 'river';
+    const time = pick(s.time, TIMES, 'day');
+    if (s.time && !Object.hasOwn(TIMES, s.time)) warnings.push({ scene: scNo, field: 'time', original: String(s.time), replacement: time });
+    const weather = pick(s.weather, WEATHERS, 'clear');
+    if (s.weather && !Object.hasOwn(WEATHERS, s.weather)) warnings.push({ scene: scNo, field: 'weather', original: String(s.weather), replacement: weather });
+    const mood = pick(s.mood, MOODS, 'calm');
+    if (s.mood && !Object.hasOwn(MOODS, s.mood)) warnings.push({ scene: scNo, field: 'mood', original: String(s.mood), replacement: mood });
+    const rawProps = s.props || [];
+    const validProps = rawProps.filter(p => PROPS.includes(p.name));
+    if (validProps.length < rawProps.length) {
+      for (const badP of rawProps.filter(p => !PROPS.includes(p.name))) warnings.push({ scene: scNo, field: 'prop', original: String(badP?.name ?? badP), replacement: 'skipped' });
+    }
+    if (validProps.length > 4) warnings.push({ scene: scNo, field: 'props', original: String(validProps.length), replacement: 'kept 4 (dropped ' + (validProps.length - 4) + ')' });
     return {
-      id: newId('s'), key: 'ai' + i, chapter, place, time: pick(s.time, TIMES, 'day'),
-      weather: pick(s.weather, WEATHERS, 'clear'), mood: pick(s.mood, MOODS, 'calm'),
+      id: newId('s'), key: 'ai' + i, chapter, place, time,
+      weather, mood,
       title: { km: str(s.title_km, 80), en: str(s.title_en, 80) }, actors, ...(Object.hasOwn(CUTS, s.cut || '') ? { cut: s.cut } : {}), ...(s.label ? { label: true } : {}),
-      props: (s.props || []).filter(p => PROPS.includes(p.name)).slice(0, 4).map(p => ({ name: p.name, x: num(p.x, 0.7, -1, 1) })),
+      props: validProps.slice(0, 4).map(p => ({ name: p.name, x: num(p.x, 0.7, -1, 1) })),
       grow: [num(s.growth_start, 0.5, 0, 1), num(s.growth_end, 0.5, 0, 1)], beats,
     };
   }).filter(s => s.beats.length);

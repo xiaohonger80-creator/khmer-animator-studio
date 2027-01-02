@@ -345,10 +345,18 @@ const aiReq = () => ({ idea: $('idea').value.trim(), scenes: +$('aiScenes').valu
 
 // Adds one or more written parts to `base` (or starts a new story) and produces the film. Each part after the first is a new episode.
 async function acceptParts(parts, base) {
-  let s = base || null; const from = base ? base.scenes.length : 0;
-  parts.forEach((raw, i) => { const ch = s ? s.chapters.length : 0, next = importAi(raw, s); s = s && (i || set.asEp !== '0') ? asEpisode(next, ch) : next; });
+  let s = base || null; const from = base ? base.scenes.length : 0; const warnings = [];
+  parts.forEach((raw, i) => {
+    const ch = s ? s.chapters.length : 0, next = importAi(raw, s);
+    if (Array.isArray(next.importWarnings)) warnings.push(...next.importWarnings);
+    s = s && (i || set.asEp !== '0') ? asEpisode(next, ch) : next;
+  });
   if (!base && parts[0].film) s = { ...s, title: { km: parts[0].film.slice(0, 80), en: s.title.en && parts[0].film } };
   if ($('ai').open) $('ai').close(); useStory(s, from); if (!from && lastEp(s) > 1) { curEp = 1; recompile(); renderScript(); paint(); }
+  if (warnings.length) {
+    const sample = warnings.slice(0, 3).map(w => `${w.scene ? `ឈុត ${kmNum(w.scene)} ` : ''}${w.field}: «${w.original}» → «${w.replacement}»`).join(' · ');
+    notice(`⚠ កត់សម្គាល់ Import ${kmNum(warnings.length)} ចំណុច៖ ${sample}${warnings.length > 3 ? '…' : ''}`);
+  }
   if (await produce()) play(startOf(from));
 }
 
@@ -358,7 +366,7 @@ function readPaste() {
   const t = $('aiJson').value.trim(), info = $('pasteInfo'); pasted = null; $('pasteCast').replaceChildren(); $('aiPaste').disabled = true; $('aiMsg').textContent = '';
   if (!t) { info.textContent = 'ប្រើបានទាំងអត្ថបទធម្មតា រឿងមានសន្ទនា និង JSON។'; return; }
   try {
-    if (/"scenes"\s*:/.test(t)) { let j; try { j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch { throw new Error('JSON មិនពេញលេញ។ សូមចម្លងចម្លើយទាំងមូលម្តងទៀត។'); } importAi(j, aiNext ? story : null); pasted = { parts: () => [j] }; info.textContent = `រកឃើញ ${kmNum(j.scenes.length)} ឈុត (JSON)។`; }
+    if (/"scenes"\s*:/.test(t)) { let j; try { j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch { throw new Error('JSON មិនពេញលេញ។ សូមចម្លងចម្លើយទាំងមូលម្តងទៀត។'); } const checked = importAi(j, aiNext ? story : null); const ws = checked.importWarnings || []; pasted = { parts: () => [j] }; info.textContent = `រកឃើញ ${kmNum(j.scenes.length)} ឈុត (JSON)។${ws.length ? ` ⚠ មាន ${kmNum(ws.length)} ចំណុចត្រូវជំនួស/កាត់៖ ${ws.slice(0, 3).map(w => `${w.scene ? `ឈុត ${kmNum(w.scene)} ` : ''}${w.field} «${w.original}»→«${w.replacement}»`).join(', ')}${ws.length > 3 ? '…' : ''}` : ''}`; }
     else {
       const known = [...(aiNext ? Object.values(story.cast).map(c => ({ name: c.name.km, look: c.look })) : []), ...extra.filter(x => t.includes(x.name))], p = parseText(t, known), { cast, left } = castText(p, aiNext ? story.cast : null);
       for (const c of Object.values(cast)) if (picked[c.name] && !c.fixed) c.look = picked[c.name];

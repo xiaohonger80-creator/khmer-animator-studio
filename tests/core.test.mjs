@@ -3085,3 +3085,38 @@ test('Phase 2.2: pasted text flags uncertain gender (ពៅ), maps creatures (�
   assert.equal(yak2?.look, 'yak');
   assert.equal(dev2?.look, 'angel');
 });
+
+test('Phase 2.3: importAi() maps Khmer places/actions and records structured warnings for unknown/replaced/skipped values', async () => {
+  const { importAi } = await import('../public/js/story.js');
+  const raw = {
+    title_km: 'សាក Warning', title_en: 'Warning Test',
+    cast: Array.from({ length: 12 }, (_, i) => ({
+      role: ['h', 'f', 'e', 'x', 'a', 'b', 'c', 'd', 'g', 'k', 'extra1', 'extra2'][i],
+      name_km: 'តួ' + i, name_en: 'C' + i, gender: 'm', look: i === 0 ? 'unknown_look' : 'boy',
+    })),
+    scenes: [
+      {
+        place: 'ផ្សារ', time: 'day', weather: 'clear', mood: 'calm',
+        beats: [{ who: 'h', km: 'សាកសកម្មភាពខ្មែរ។', en: 'Try Khmer action.', actions: [{ role: 'h', action: 'សូត្រមន្ត' }] }],
+      },
+      {
+        place: 'mars_nonexistent_xyz', time: 'weird_time', weather: 'clear', mood: 'calm',
+        props: [{ name: 'nonexistent_prop', x: 0 }],
+        beats: [{ who: 'h', km: 'សាកទីកន្លែងខុស។', en: 'Try unknown place.', actions: [{ role: 'h', action: 'bogus_act_xyz' }] }],
+      },
+    ],
+  };
+  const out = importAi(raw);
+  assert.equal(out.scenes[0].place, 'market');
+  assert.equal(out.scenes[0].beats[0].acts[0].action, 'cast_spell');
+  assert.equal(out.scenes[1].place, 'village');
+  assert.equal(out.scenes[1].beats[0].acts[0].action, 'idle');
+  assert.equal(Object.keys(out.cast).length, 10);
+  const ws = out.importWarnings || [];
+  assert.ok(ws.some(w => w.field === 'cast.role' && w.original === 'extra1'));
+  assert.ok(ws.some(w => w.field === 'cast.h.look' && w.original === 'unknown_look' && w.replacement === 'boy'));
+  assert.ok(ws.some(w => w.scene === 2 && w.field === 'place' && w.original === 'mars_nonexistent_xyz' && w.replacement === 'village'));
+  assert.ok(ws.some(w => w.scene === 2 && w.field === 'time' && w.original === 'weird_time'));
+  assert.ok(ws.some(w => w.scene === 2 && w.field === 'action' && w.original === 'bogus_act_xyz' && w.replacement === 'idle'));
+  assert.ok(ws.some(w => w.scene === 2 && w.field === 'prop' && w.original === 'nonexistent_prop'));
+});
