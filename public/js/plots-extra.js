@@ -341,4 +341,172 @@ h|ភ្ញៀវសរសើរហើយ! យើង{r}!|Buyers loved it! We {r}
 n|សារអរគុណលោតពេញអេក្រង់ នាំក្តីសង្ឃឹមដល់អ្នកភូមិ។|Glowing buyer messages filled the screen with hope.|e:clap!happy h:hug!happy
 R ការបំពេញ{a}ជួយលើកស្ទួយផលិតផលខ្មែរឱ្យល្បីឆ្ងាយ។|Delivering {a} lifted local Khmer craft far and wide.|
 `,
+
+  detective: `
+@missing_relic!early|រក{a}ដែលបាត់មកវិញ|recover the missing {a}
+T អាថ៌កំបាំង{a}នៅភូមិ{v}|Mystery of the {a} in {v}
+T {h} {t} និងករណី{a}|{h} {t} and the {a} Case
+T ភស្តុតាងលាក់កំបាំង៖ {a}|Hidden Clue: {a}
+A ខ្សែកមាសបុរាណ=Golden Necklace,កូនសោប្រាសាទ=Temple Key,ក្រវិលត្បូង=Jade Earring,សៀវភៅកំណត់ត្រា=Village Ledger,កែវត្បូងទឹក=Blue Gem
+B ស្នាមជើងភក់បាត់នៅមាត់ទ្វារ|muddy prints fading at the gate|ផ្ទៀងស្នាមជើង និងទិសដៅខ្យល់ដោយស្ងប់ស្ងាត់|trace every footprint and clue calmly
+B អ្នកភូមិសង្ស័យអ្នកជិតខាងខុស|villagers blaming the wrong neighbour|ស្តាប់សាក្សីទាំងអស់សិន មុនសម្រេចការពិត|listen to every witness before judging
+B ចង្កៀងរលត់កណ្តាលការស៊ើប|the lantern fading mid-search|យកចង្កៀងបម្រុងមកបំភ្លឺកន្លែងលាក់តម្រុយ|bring a spare lantern to inspect the dark corner
+B សំបុត្រតម្រុយរហែកជាបំណែក|a torn clue note in pieces|ផ្គុំក្រដាសម្តងមួយបំណែក រហូតអានដឹងការពិត|piece the torn note together carefully
+B កូនស្វាព្រៃលួចលាក់វត្ថុ|a cheeky monkey hiding the relic|តាមសំឡេងរោទិ៍លើដើមឈើ ហើយលួងដោយផ្លែឈើ|follow the chatter up the tree with gentle fruit
+# palace_hall@night|clear|tense|បាត់{a}កណ្តាលយប់|The {a} Vanished at Midnight|gem:.2 lamp:.7
+n|យប់មួយ {a}បាត់ពីបន្ទប់រក្សាទុកក្នុងភូមិ{v}។|One night the {a} vanished from its safe room in {v}.|e:shock!panic h:think
+e|{h}! អ្នកណាហ៊ានចូលមកយក{a}ទៅបាត់ហើយ!|{h}! Someone sneaked in and took the {a}!|e:angry!scared
+n|ពេលចាប់ផ្តើមស៊ើប ស្រាប់តែជួបឧបសគ្គ៖ {b}។|As the search began, a puzzle appeared: {b}.|h:door_peek!confused
+C កុំចោទអ្នកណាផ្តេសផ្តាស ត្រូវ{r}។|Never accuse blindly. Simply {r}.
+J ទៅសួរសាក្សីចំណាស់នៅផ្ទះក្បែរផ្លូវដើម្បីដឹងម៉ោងពិត។|Ask the elder witness near the lane for the exact hour.|
+K ពួកគេរកឃើញស្នាមជើងតូចចម្លែកនាំទៅសួនក្រោយ។|They spotted tiny unusual tracks leading toward the garden.|
+D មេឃព្រលប់ងងឹត ហើយគ្មានអ្នកណាហ៊ាននិយាយការពិត។|Night deepened as neighbours stayed nervous and silent.|
+# bridge@dawn|fog|tense|តាមរកស្នាមជើងអាថ៌កំបាំង|Tracking the Clues|lamp:.4
+n|{h} និង {f} លួចមើលក្រោយគុម្ពឈើតាមស្នាមជើង។|{h} and {f} peeked behind the bushes following the trail.|h:door_peek f:hide_behind
+h|ឈប់មើល {f}! នោះជាស្នាមកូនសោធ្លាក់នៅលើស្ពាន!|Look, {f}! A tiny key dropped right by the bridge!|h:point!happy
+# village@day|clear|happy|ការពិតត្រូវបានបើកបង្ហាញ|Truth Revealed|flowers:.4
+CHANGE
+h|ការពិតច្បាស់ហើយ! យើង{r}!|The truth is clear! We {r}!|h:point!proud f:shock!relieved
+n|គ្រប់គ្នាញញឹមធូរទ្រូង គ្មានអ្នកជិតខាងណាមានទោសឡើយ។|Everyone sighed in relief — no innocent neighbour was blamed.|e:clap!happy h:handshake!happy
+R ការស៊ើបដោយភស្តុតាងបាននាំ{a} និងសន្តិភាពមកវិញ។|Honest proof restored both the {a} and village peace.|
+
+@secret_letter!late|ដោះស្រាយរឿង{a}|solve the mystery of the {a}
+T សំបុត្រសម្ងាត់ និង{a}|Secret Letter and the {a}
+T {h} {t} និងល្បែង{a}|{h} {t} and the {a} Puzzle
+T អ្នកស៊ើបឆ្លាត៖ {a}|Clever Detective: {a}
+A ផែនទីបុរាណ=Ancient Map,កំណត់ត្រាវត្ត=Pagoda Record,កូនសោហិប=Chest Key,តម្រុយទូកចាស់=Old Boat Clue,លេខកូដសម្ងាត់=Secret Note
+B អក្សរចាស់រលុបពិបាកអាន|faded ink hard to read|ដុតភ្លើងចង្កៀងបញ្ចាំងពីក្រោយក្រដាសថ្នមៗ|hold a soft lantern behind the paper to read it
+B អ្នកកុហកលាក់ព័ត៌មាន|a nervous witness hiding facts|និយាយលួងលោមដោយស្លូតបូតឱ្យគេហ៊ានប្រាប់ពិត|speak kindly until the witness feels safe to share
+B ទ្វារឃ្លាំងចាក់សោតឹង|a stuck storeroom latch|រកកូនសោបម្រុងនៅក្រោមផើងផ្កាមុខផ្ទះ|find the spare key tucked beneath the porch jar
+B ព្យុះខ្យល់បោកបិទស្នាម|gusts sweeping away marks|សាកសួរមនុស្សជុំវិញជំនួសឱ្យការរកដីទទេ|interview nearby shoppers instead of empty dust
+B ភស្តុតាងពីរច្រឡំគ្នា|two look-alike clues mixed up|តម្រៀបតាមពេលវេលាម្តងមួយជំហានយ៉ាងម៉ត់ចត់|sort both clues by exact time order calmly
+# library@day|clear|tense|រកឃើញ{a}ចម្លែក|Finding the Strange {a}|books:.4
+n|{h} បើកសៀវភៅចាស់ ហើយឃើញ{a}បិទភ្ជាប់នៅខាងក្នុង។|{h} opened an old book and spotted a strange {a} inside.|h:read f:think
+f|តើអ្នកណាសរសេររឿងនេះទុកតាំងពីយូរហើយ?|Who tucked this secret clue away so long ago?|f:shock!confused
+n|ពេលចាប់ផ្តើមបកស្រាយ ស្រាប់តែជួបបញ្ហា៖ {b}។|Right as they dug deeper, trouble hit: {b}.|h:think!scared
+C បញ្ញាស្ងប់ស្ងាត់បើកទ្វារគ្រប់អាថ៌កំបាំង៖ {r}។|A calm mind unlocks every secret: {r}.
+J ជួបតាចាស់នៅប្រាសាទ គាត់ចាំរឿងរ៉ាវកាលពីដើម។|Ask the elder at the temple who remembers old times.|
+K តម្រុយចាស់បានភ្ជាប់ទៅកន្លែងលាក់ពិតក្នុងភូមិ។|The old clue pointed straight to the real hiding spot.|
+D ភ្លៀងរលឹមធ្លាក់ ធ្វើឱ្យផ្លូវស្វែងរកកាន់តែងងឹត។|Rain drizzled down, dimming the dusty trail.|
+# ruins@dusk|rain|tense|បកស្រាយល្បែង{a}|Cracking the {a}|chest:.4
+n|{h} ដាក់តម្រុយតម្រៀបគ្នា ហើយញញឹមភ្លាម។|{h} lined up every clue and suddenly smiled.|h:point!happy f:nod
+h|យល់ហើយ! ចំណុចសំខាន់លាក់នៅទីនេះឯង!|Aha! The hidden answer was right here all along!|h:cheer!proud
+# village@dawn|clear|happy|ភូមិស្ងប់សុខឡើងវិញ|Peace Returns to the Village|flowers:.5
+CHANGE
+h|យើងដោះស្រាយបានហើយ! យើង{r}!|Case closed! We {r}!|h:nod!proud f:clap!happy
+n|អ្នកភូមិសរសើរប្រាជ្ញា និងចិត្តយុត្តិធម៌របស់ {h}។|Villagers praised {h}'s wisdom and fair heart.|e:handshake!happy h:bow_respect!happy
+R {a}ក្លាយជាមេរៀនឱ្យគ្រប់គ្នារកការពិតមុនជឿពាក្យគេ។|The {a} taught everyone to seek truth before rumours.|
+`,
+
+  karma_tale: `
+@seed_kindness!early|ជួយ{a}ដោយចិត្តបរិសុទ្ធ|help {a} with a pure heart
+T រឿងកម្មផល និង{a}|Karma Tale and the {a}
+T {h} {t} និងផ្លែបុណ្យ{a}|{h} {t} and the Harvest of {a}
+T ចិត្តមេត្តា៖ {a}|Kind Heart: {a}
+A ឃ្លាំងស្រូវភូមិ=Village Rice Store,អណ្តូងទឹករួម=Shared Well,គ្រួសារអ្នកក្រ=Poor Neighbour,កូនដើមឈើ=Young Orchard,ស្ពានឈើចាស់=Old Footbridge
+B អ្នកមានមើលងាយអ្នកក្រ|a rich neighbour mocking the poor|ញញឹមអត់ធ្មត់ ហើយបន្តធ្វើល្អដោយស្មោះ|stay patient and keep doing good honestly
+B ព្យុះលិចដំបូលផ្ទះមិត្ត|a storm flooding a rival's home|រត់ទៅជួយសង្គ្រោះទ្រព្យសម្បត្តិដោយមិនចងគំនុំ|rush to help save their home without grudge
+B ពាក្យបំភ្លៃបំបែកមិត្ត|unfair gossip splitting friends|ឆ្លើយតបដោយទង្វើស្មោះត្រង់ មិនឈ្លោះតបត|answer with honest deeds instead of anger
+B គ្រោះរាំងស្ងួតខ្វះទឹក|a dry season emptying jars|ចែកទឹកពីអណ្តូងផ្ទាល់ខ្លួនឱ្យអ្នកជិតខាងប្រើ|share cool well water freely with neighbours
+B ខ្ចីអង្ករហើយភ្លេចសង|a forgotten debt of rice|ជូនដំណឹងថ្នមៗដោយក្តីមេត្តា និងយល់ចិត្ត|speak gently with patience and compassion
+# road@day|clear|tense|ការសាកល្បងចិត្តល្អ|A Test of Kindness|sack:.4
+n|នៅតាមផ្លូវភូមិ{v} មានអ្នកខ្លះអំនួត ខ្លះចិត្តមេត្តា។|On the lane of {v}, pride met humble kindness.|h:carry f:angry
+f|ហឹស! អ្នកក្រដូចឯង កុំមកប្រៀបធៀបនឹងខ្ញុំ!|Hmph! Someone poor like you cannot stand beside me!|f:point!jealous
+n|ក្រៅពីសម្តីមើលងាយ នៅមានបញ្ហា៖ {b}។|Beyond harsh words, a greater test arrived: {b}.|h:bow_respect!sad
+C ដាំដើមអ្វីបានផលនោះ ចៅត្រូវ{r}។|You reap what you sow, so {r}.
+J ទៅស្តាប់ធម៌ពីតាចាស់នៅវត្ត ដើម្បីឱ្យចិត្តត្រជាក់។|Listen to the elder at the temple to calm the heart.|
+K ចិត្តអត់ធ្មត់ធ្វើឱ្យ {h} មិនធ្លាក់ក្នុងកំហឹងឡើយ។|Patience kept {h} calm and free of resentment.|
+D ពេលយប់ព្យុះបក់បោក ហើយអ្នកធ្លាប់អំនួតស្រែករកជំនួយ។|Night storms raged and the proud rival cried for help.|
+# village@night|storm|tense|ព្យុះសាកល្បងកម្មផល|The Storm Tests All|lamp:.5
+n|{h} មិនគិតរឿងចាស់ទេ រត់ទៅជួយ {f} ទាំងភ្លៀង!|{h} forgot past insults and rushed to help {f}!|h:pour_water f:cry!panic
+f|ឯង... ហេតុអ្វីឯងនៅតែជួយខ្ញុំ ទាំងខ្ញុំធ្លាប់ខឹងឯង?|You... why help me after I was so cruel to you?|f:shock!shy
+# ruins@golden_hour|clear|happy|ផ្លែល្អចេញពីចិត្តល្អ|Good Deeds Return|flowers:.4
+CHANGE
+h|ព្រោះយើងជាអ្នកភូមិដូចគ្នា! ខ្ញុំ{r}!|Because we are neighbours! I {r}!|h:handshake!relieved f:sampeah!shy
+n|ពន្លឺថ្ងៃមាសចាំងលើភូមិ មិត្តភាពរឹងមាំជាងមាស។|Golden light shone as kindness turned rivals to friends.|e:nod!happy h:hug!happy
+R កម្មផលមិនដែលភ្លេចឡើយ ការជួយ{a}នាំសុខមកគ្រប់គ្នា។|Karma never forgets — helping {a} blessed everyone.|
+
+@honest_gold!late|រក្សា{a}ដោយស្មោះត្រង់|keep the {a} honestly
+T កញ្ចប់{a} និងមេរៀនកម្មផល|The {a} and Karma's Lesson
+T {h} {t} និងការសាកល្បង{a}|{h} {t} and the {a} Test
+T ផ្លែនៃភាពស្មោះត្រង់៖ {a}|Reward of Honesty: {a}
+A ថង់មាសដែលជ្រុះ=Dropped Gold Pouch,កាក់ប្រាក់ចាស់=Old Silver Coins,ខ្សែដៃត្បូង=Jade Bracelet,សៀវភៅដីធ្លី=Land Deed,បណ្តាំមត៌ក=Heirloom Ring
+B ចង់លាក់ទុកជារបស់ខ្លួន|temptation to keep it secret|នឹកដល់ទុក្ខម្ចាស់ ហើយប្រញាប់រកប្រគល់វិញ|remember the owner's grief and return it right away
+B អ្នកលោភចង់បែងចែកពាក់កណ្តាល|a greedy peer urging to split it|បដិសេធដោយសុភាព និងរក្សាភាពស្អាតស្អំ|decline gently and guard an honest conscience
+B ម្ចាស់រកមិនឃើញទីលំនៅ|trouble locating the true owner|ផ្ញើដំណឹងតាមមេភូមិ និងផ្សារភូមិឱ្យច្បាស់|post honest word with the elder and village market
+B មិត្តចំអកថាជាមនុស្សល្ងង់|friends teasing honesty as foolish|ញញឹមស្ងប់ ព្រោះដឹងថាចិត្តស្ងប់ថ្លៃជាងមាស|smile calmly knowing peace outweighs gold
+B ភ្លៀងធ្លាក់ជ្រុះបិទស្នាមផ្លូវ|rain erasing tracks back home|រង់ចាំព្រឹកភ្លឺ រួចដើរទៅប្រគល់ដល់ដៃម្ចាស់|wait till dawn and place it safely in their hands
+# field@dawn|clear|calm|រើសបាន{a}តាមផ្លូវ|Finding the {a}|basket:.4
+n|ពេលដើរទៅវាលស្រែ {h} ប្រទះឃើញ{a}ជ្រុះលើស្មៅ។|Walking past the field, {h} found a {a} in the grass.|h:walk f:shock
+f|អូហូ! យើងយកទុកចាយបានពេញមួយឆ្នាំហើយ!|Whoa! We could spend that for a whole year!|f:laugh!jealous
+n|ភ្លាមៗនោះ ចិត្ត{h}ត្រូវសាកល្បងដោយ៖ {b}។|Right then, {h}'s heart faced a test: {b}.|h:think!confused
+C ទ្រព្យមិនស្មោះដុតដៃ ទ្រព្យស្មោះឱ្យសុខ៖ {r}។|Unfair gain burns; honest deeds bring peace: {r}.
+J សុំដំបូន្មានលោកតា ដើម្បីរកវិធីប្រគល់ដល់ម្ចាស់។|Ask the elder how to trace the rightful owner.|
+K ដំណឹងរាលដាលពេញភូមិ ហើយម្ចាស់មកដល់ទាំងទឹកភ្នែក។|Word spread and the tearful owner arrived soon.|
+D មេឃងងឹត ចិត្តមិត្តនៅតែស្ទាក់ស្ទើរមិនទាន់យល់។|Night fell while the friend still wavered in doubt.|
+# home@dusk|clear|calm|ប្រគល់{a}ដោយស្នាមញញឹម|Returning the {a}|lamp:.5
+n|{h} ហុច{a}ជូនម្ចាស់វិញទាំងគោរព។|{h} handed the {a} back with quiet respect.|h:give e:sampeah!happy
+e|បើគ្មានចិត្តស្មោះរបស់ចៅ ខ្ញុំគ្មានថ្ងៃរកឃើញវិញទេ!|Without your honest heart, I would have lost everything!|e:hug!relieved
+# village@day|clear|happy|ពរជ័យពីចិត្តស្មោះ|Blessing of Honesty|flowers:.5
+CHANGE
+h|ខ្ញុំគ្រាន់តែ{r}!|I simply chose to {r}!|h:bow_respect!happy f:nod!happy
+n|ស្នាមញញឹម និងការគោរពពីអ្នកភូមិ ក្លាយជាទ្រព្យថ្លៃបំផុត។|Respect from every neighbour became the richest gift.|e:clap!happy h:cheer!happy
+R រឿង{a}បញ្ជាក់ថា អំពើល្អតែងវិលត្រឡប់មកវិញ។|The {a} proved good deeds always return home.|
+`,
+
+  cooking_battle: `
+@khmer_stew!early|ចម្អិន{a}ឈ្នះការប្រកួត|cook winning {a} in the contest
+T ប្រកួតធ្វើ{a}ភូមិ{v}|The {a} Cook-Off of {v}
+T {h} {t} និងរសជាតិ{a}|{h} {t} and the {a} Flavor
+T ស្នាដៃមេចុងភៅ៖ {a}|Chef's Pride: {a}
+A សម្លកកូរ=Samlor Korko,នំបញ្ចុកសម្លខ្មែរ=Khmer Noodles,អាម៉ុកត្រី=Fish Amok,សម្លម្ជូរគ្រឿង=Sour Herb Stew,សម្លការីខ្មែរ=Khmer Curry
+B ភ្លើងចង្ក្រានរលត់កណ្តាលការចម្អិន|the stove fire dying mid-cook|រៀបអុសស្ងួត និងបក់ខ្យល់ថ្នមៗឱ្យឆេះស្មើ|rebuild dry firewood and fan a steady flame
+B អំបិលច្រឡំដាក់លើសបន្តិច|too much salt slipping in|បន្ថែមបន្លែស្រស់ និងទឹកដូងស្រទន់ឱ្យមានតុល្យភាព|balance it gently with fresh greens and coconut
+B ខ្វះគ្រឿងផ្សំស្លឹកម្រុំស្រស់|running low on fresh herbs|សុំខ្ចីពីសួនអ្នកជិតខាង ហើយចែករសជាតិវិញ|pick fresh herbs from neighbours and share a bowl
+B ចានបម្រុងបែកមុនលើកជូន|a serving bowl cracking early|រៀបដាក់ចានស្លឹកចេកខ្មែរស្អាតបាតគួរឱ្យចាប់អារម្មណ៍|serve warmly in neat handmade banana-leaf bowls
+B ភ្លេចកំណត់ម៉ោងជិតផុត|the timer running down fast|បែងចែកការងារគ្នាហាន់ និងភ្លក្សឱ្យត្រូវចង្វាក់|split chopping and tasting calmly in rhythm
+# kitchen@dawn|clear|epic|បើកការប្រកួត{a}|Starting the {a} Battle|pot:.2
+n|ក្លិនស្លឹកគ្រៃ និងរមៀតឈ្ងុយពេញភូមិ{v}ក្នុងថ្ងៃប្រកួត។|Lemongrass and turmeric filled {v} as the cook-off began.|h:cook f:cook
+f|សម្លខ្ញុំឈ្ងុយជាងឯងដប់ដង! ត្រៀមចាញ់ទៅ!|My stew smells ten times better! Get ready to lose!|f:point!jealous
+n|ស្រាប់តែកណ្តាលការប្រកួត កើតបញ្ហា៖ {b}។|Right mid-simmer, a kitchen snag struck: {b}.|h:shock!scared
+C មុខម្ហូបឆ្ងាញ់ចេញពីចិត្តស្ងប់៖ {r}។|Great cooking comes from calm hearts, so {r}.
+J សាកទៅសួនសួរយាយចាស់អំពីគន្លឹះរសជាតិបុរាណ។|Ask the grandmother in the garden for old spice secrets.|
+K ពួកគេរៀនសមាមាត្រគ្រឿងខ្មែរ និងកំដៅភ្លើងស្មើ។|They learned true herb balance and gentle heat.|
+D ពេលលើកជូនគណៈកម្មការជិតដល់ តែឆ្នាំងនៅមិនទាន់ឆ្អិន។|Tasting time neared while the pot still simmered.|
+# restaurant@day|clear|funny|ភ្លក្សរសជាតិភ្ញាក់ផ្អើល|The Surprising Taste Test|plate:.2
+n|គណៈកម្មការដួសភ្លក្ស{a}មួយស្លាបព្រា ហើយឈរស្ងៀម។|The judge tasted a spoonful of {a} and froze.|e:eat h:think
+e|អូហូ! ផ្អែម ជូរ ប្រៃ... ឆ្ងាញ់ដល់ស្រក់ទឹកភ្នែក!|Oh! Balanced Khmer flavor — delicious beyond words!|e:cheer!happy f:shock!surprised
+# festival@golden_hour|clear|happy|រសជាតិសាមគ្គីភូមិ|Taste of Village Unity|trophy:.4
+CHANGE
+h|យើងឈ្នះព្រោះ{r}!|We won because we {r}!|h:handshake!happy f:nod!relieved
+n|មនុស្សគ្រប់គ្នាចែក{a}គ្នាញ៉ាំដោយក្តីស្រឡាញ់។|Everyone shared bowls of {a} with warm smiles.|e:hug!happy h:clap!happy
+R រសជាតិ{a}ខ្មែរឆ្ងាញ់បំផុត ពេលចម្អិនដោយចិត្តរួមគ្នា។|{a} tastes richest when cooked with shared love.|
+
+@street_chef!late|រៀបចំតូប{a}ប្រចាំភូមិ|open a hit {a} food stall
+T តូប{a}ដ៏ល្បីនៅភូមិ{v}|The Famous {a} Stall of {v}
+T {h} {t} និងក្លិនឈ្ងុយ{a}|{h} {t} and the {a} Aroma
+T ម្ហូបភូមិ៖ {a}|Village Dish: {a}
+A នំប៉័ងប៉ាតេខ្មែរ=Khmer Baguette,គុយទាវភូមិ=Village Noodle Soup,ចេកចៀន=Crispy Banana Fritters,លតឆាភូមិ=Wok Rice Noodles,បបរមាន់ក្តៅ=Warm Chicken Porridge
+B ភ្លៀងល្បះធ្វើឱ្យភ្ញៀវមិនហ៊ានចេញ|a quick shower keeping diners away|ដាក់តង់ស្អាត និងបញ្ចេញក្លិនឈ្ងុយហៅអ្នកដំណើរ|set up a cozy tarp and let warm aroma invite guests
+B ចង្រ្កានហុយផ្សែងចូលភ្នែក|smoke stinging the chef's eyes|រៀបចង្ក្រានតាមទិសខ្យល់ឱ្យចំហស្រួលដកដង្ហើម|reposition the stove downwind for clean cooking
+B គ្រឿងបន្លែអស់លឿនពេក|fresh toppings selling out early|រត់ទៅទិញបន្លែស្រស់ពីសួនភូមិមកបន្ថែម|restock crisp herbs straight from the village garden
+B ភ្ញៀវតម្រង់ជួរវែងចាំយូរ|a long line growing impatient|ចាក់តែក្តៅចែកភ្ញៀវញ៉ាំបណ្តើរ និងញញឹមគួរសម|serve warm tea with smiles while plates sizzle
+B មិត្តលាយទឹកជ្រលក់ខុសរសជាតិ|a dipping sauce mixed too sour|បន្ថែមស្ករត្នោតបន្តិច និងភ្លក្សរួមគ្នាម្តងទៀត|soften it with palm sugar and taste together
+# market@dawn|clear|happy|បើកតូប{a}ដំបូង|Opening the {a} Stall|pot:.3
+n|ព្រឹកឡើង {h} រៀបចំតូប{a}ថ្មីនៅកាច់ជ្រុងផ្សារ។|At dawn {h} opened a fresh {a} stall at the market corner.|h:cook f:carry
+h|មកភ្លក្ស{a}ក្តៅៗ ធ្វើថ្មីៗរាល់ព្រឹកណាបងប្អូន!|Come taste fresh {a}, cooked warm every morning!|h:wave!happy
+n|តែមិនទាន់អស់ម៉ោងដំបូងផង ក៏មានបញ្ហា៖ {b}។|Before the first hour passed, trouble hit: {b}.|f:shock!confused
+C រសជាតិល្អផ្សំពីសេវាល្អ និងចិត្តស្មោះ៖ {r}។|Great flavor meets warm care, so {r}.
+J សាកសួរតាជាងម្ហូបនៅភូមិខាងលើអំពីរបៀបទទួលភ្ញៀវ។|Ask the veteran village cook how to delight diners.|
+K ពួកគេចេះរៀបចំតូបស្អាត និងទាក់ទាញភ្ញៀវដោយស្នាមញញឹម។|They learned tidy charm that drew guests right in.|
+D មេឃល្ងាចចុះខ្យល់ ហើយភ្ញៀវកាន់តែច្រើនតម្រង់ជួរ។|Evening breeze blew as the crowd line grew even longer.|
+# garden@dusk|wind|funny|ក្រុមចុងភៅប្រញាប់ដៃ|Kitchen Team Rush|basket:.4
+n|{h} និង {f} ហុចចានញាប់ដៃ រហូត {f} សើចគឹល!|{h} and {f} passed bowls so fast that {f} burst laughing!|h:give f:laugh!happy
+f|ប្រយ័ត្នទឹកសម្លហៀរដាក់ជើងខ្ញុំអស់ហើយ!|Watch out or warm soup will season my sandals too!|f:trip_fall!shy
+# village@day|clear|happy|តូប{a}ក្លាយជាមោទកភាព|Pride of the {a} Stall|plate:.4
+CHANGE
+h|យើងធ្វើបានហើយ! យើង{r}!|We pulled it off! We {r}!|h:cheer!proud f:clap!happy
+n|អ្នកភូមិមកជុំគ្នាញ៉ាំ{a}ដោយស្នាមញញឹមគ្រប់ផ្ទះ។|Neighbours gathered for warm {a} and joyful chatter.|e:eat!happy h:bow_respect!happy
+R តូប{a}បង្ហាញថា ការខិតខំដោយស្នាមញញឹមមិនដែលខកបំណង។|The {a} stall showed cheerful effort never fails.|
+`,
 };
