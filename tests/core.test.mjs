@@ -3120,3 +3120,34 @@ test('Phase 2.3: importAi() maps Khmer places/actions and records structured war
   assert.ok(ws.some(w => w.scene === 2 && w.field === 'action' && w.original === 'bogus_act_xyz' && w.replacement === 'idle'));
   assert.ok(ws.some(w => w.scene === 2 && w.field === 'prop' && w.original === 'nonexistent_prop'));
 });
+
+test('Phase 2.4: splitKhmerLine splits long built-in lines cleanly without breaking Khmer clusters (0 lines >90 across 1,500 stories)', async () => {
+  const { GENRES } = await import('../public/js/stories.js');
+  const { createStory } = await import('../public/js/story.js');
+  const { splitKhmerLine } = await import('../public/js/newstory.js');
+
+  const sample = 'អ្នកដែលជាន់ជើង គឺជាមនុស្សតែម្នាក់ ដែលដឹងវិធីជូនតានួនទៅបោះបាយបិណ្ឌ ដោយថាសចង្ហាន់។ គាត់ដើរចេញទៅបាត់។';
+  const parts = splitKhmerLine(sample, 'It was the one person who knew how to help. He walked away.', 70);
+  assert.ok(parts.length >= 2);
+  for (const p of parts) {
+    assert.ok(p.km.length <= 70, `part exceeded 70 chars: ${p.km.length}`);
+    assert.ok(!/[\u17B6-\u17D3\u17DD]/.test(p.km[0] || ''), `part starts with orphan vowel/coeng: ${p.km}`);
+    assert.ok(!p.km.endsWith('\u17D2'), `part ends with dangling coeng: ${p.km}`);
+  }
+
+  let over70 = 0, over90 = 0, brokenCluster = 0;
+  const seeded = s => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; };
+  for (const g of Object.keys(GENRES)) {
+    const rand = seeded(17 + g.length), mem = {};
+    for (let i = 0; i < 60; i++) {
+      const st = createStory({ genre: g, arcs: 2, memory: mem, rand });
+      for (const sc of st.scenes) for (const b of sc.beats) if (b.km) {
+        if (b.km.length > 70) over70++;
+        if (b.km.length > 90) over90++;
+        if (/^[\u17B6-\u17D3\u17DD]/.test(b.km) || b.km.endsWith('\u17D2')) brokenCluster++;
+      }
+    }
+  }
+  assert.equal(brokenCluster, 0, `found ${brokenCluster} broken Khmer clusters`);
+  assert.equal(over90, 0, `found ${over90} lines still > 90 chars across 1,500 stories (over70=${over70})`);
+});

@@ -10,6 +10,71 @@ import { stageScene } from './staging.js';
 import { PLACES, TIMES, WEATHERS, MOODS, PROPS, ACTIONS, EMOTIONS } from './catalog.js';
 import { WORLD_STORY_CAST_POOLS, WORLD_STORY_PLACE_POOLS } from './world-pack-data.js';
 
+const kmWordSeg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('km', { granularity: 'word' }) : null;
+const KH_CLUSTER_CONT = /^[\u17B6-\u17D3\u17DD]/;
+const isSafeKmCut = (s, idx) => idx > 8 && idx < s.length - 8 && s[idx - 1] !== '\u17D2' && !KH_CLUSTER_CONT.test(s[idx] || '');
+
+function findKmSplitAt(s, maxLen = 70) {
+  const mid = Math.min(maxLen - 4, Math.floor(s.length / 2));
+  const lo = Math.max(12, Math.floor(s.length * 0.25));
+  const hi = Math.min(s.length - 12, maxLen);
+  const pickBest = candidates => candidates
+    .filter(i => i >= lo && i <= hi && isSafeKmCut(s, i))
+    .sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+
+  // 1. Sentence boundaries (។ ! ? ៕)
+  const sent = [];
+  for (const m of s.matchAll(/[។!?៕]\s*/g)) sent.push(m.index + m[0].length);
+  const hitSent = pickBest(sent);
+  if (hitSent) return hitSent;
+
+  // 2. Spaces, colons, commas, and Khmer phrase connectors
+  const clause = [];
+  for (const m of s.matchAll(/[៖,;…]\s*|\s+/g)) clause.push(m.index + m[0].length);
+  for (const m of s.matchAll(/(?:ប៉ុន្តែ|ខណៈដែល|រហូតដល់|រហូត|ព្រោះតែ|ព្រោះ|ដើម្បី|ហើយ|តែ|ដោយ|ទើប)/g)) clause.push(m.index);
+  const hitClause = pickBest(clause);
+  if (hitClause) return hitClause;
+
+  // 3. Word segmenter boundaries (never breaks inside a Khmer word or subscript cluster!)
+  if (kmWordSeg) {
+    const words = [];
+    for (const seg of kmWordSeg.segment(s)) words.push(seg.index);
+    const hitWord = pickBest(words);
+    if (hitWord) return hitWord;
+    const wider = words.filter(i => i >= 10 && i < s.length - 8 && isSafeKmCut(s, i)).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))[0];
+    if (wider) return wider;
+  }
+  return -1;
+}
+
+function splitEnAt(en, ratio) {
+  const s = String(en || '').trim();
+  if (!s || s.length < 18) return [s, ''];
+  const target = Math.max(8, Math.min(s.length - 8, Math.round(s.length * ratio)));
+  const candidates = [];
+  for (const m of s.matchAll(/[.!?]\s+|[,;:]\s+|\s+/g)) candidates.push(m.index + m[0].length);
+  const sent = [...s.matchAll(/[.!?]\s+/g)].map(m => m.index + m[0].length).filter(i => i > 6 && i < s.length - 6);
+  const pool = sent.length ? sent : candidates.filter(i => i > 6 && i < s.length - 6);
+  const cut = pool.sort((a, b) => Math.abs(a - target) - Math.abs(b - target))[0];
+  return cut ? [s.slice(0, cut).trim(), s.slice(cut).trim()] : [s, ''];
+}
+
+// Splits long Khmer lines (> maxLen chars) into shorter beats at natural phrase boundaries without cutting words or coeng clusters.
+export function splitKhmerLine(km, en = '', maxLen = 70, depth = 0) {
+  const s = String(km || '').trim();
+  if (!s || s.length <= maxLen || depth >= 4) return [{ km: s, en: String(en || '').trim() }];
+  const cut = findKmSplitAt(s, maxLen);
+  if (cut <= 0) return [{ km: s, en: String(en || '').trim() }];
+  const leftKm = s.slice(0, cut).trim();
+  const rightKm = s.slice(cut).trim();
+  if (!leftKm || !rightKm) return [{ km: s, en: String(en || '').trim() }];
+  const [leftEn, rightEn] = splitEnAt(en, leftKm.length / s.length);
+  return [
+    ...splitKhmerLine(leftKm, leftEn, maxLen, depth + 1),
+    ...splitKhmerLine(rightKm, rightEn, maxLen, depth + 1),
+  ];
+}
+
 const list = s => s.trim().split(',').map(x => { const [km, en] = x.split('='); return { km, en }; });
 const rows = s => s.split('\n').map(x => x.trim()).filter(Boolean);
 function act(s) { const m = /^([hfex]):([a-z_]+)(?:!([a-z_]+))?$/.exec(s); if (!m || !ACTIONS[m[2]] || (m[3] && !EMOTIONS.includes(m[3]))) throw new Error('bad action ' + s); return { role: m[1], action: m[2], emotion: m[3] || 'neutral' }; }
@@ -130,9 +195,10 @@ function writePart({ genre, plan, cast, rand, memory, trialCount, worldMix = fal
   const roles = Object.keys(cast); let prev = null;
   const raw = plot.map((s, i) => {
     let time = s.time; if (!time) { const l = ['day', 'dawn', 'dusk', 'day'].filter(x => !(prev && prev.place === s.place && prev.time === x)); time = one(l.filter(x => x !== prev?.time).length ? l.filter(x => x !== prev?.time) : l); }
-    const R = r => r === 'x' ? xr : r, lines = s.lines.map(l => {
+    const R = r => r === 'x' ? xr : r, lines = s.lines.flatMap(l => {
       if (l.mark) l = MARK[l.mark]; const who = R(l.who), acts = l.acts.map(q => ({ ...q, role: R(q.role) })), mine = who === 'n' ? acts[0] : acts.find(q => q.role === who) || { role: who, action: 'talk', emotion: 'neutral' }, me = mine || { role: 'h', action: 'idle', emotion: 'neutral' }, text = both(l);
-      return { who, km: text.km, line: text.en, exact: true, actor: me.role, action: me.action, emotion: me.emotion, also: acts.filter(q => q.role !== me.role), with: acts.map(q => q.role) };
+      const chunks = splitKhmerLine(text.km, text.en, 70);
+      return chunks.map((ch, ci) => ({ who, km: ch.km, line: ch.en || (ci === 0 ? text.en : ''), exact: true, actor: me.role, action: me.action, emotion: me.emotion, also: acts.filter(q => q.role !== me.role), with: acts.map(q => q.role) }));
     }), name = both({ km: s.km, en: s.en }, true); prev = { place: s.place, time };
     return stageScene({ title: name.en, place: s.place, time, weather: s.weather, mood: s.mood, cut: i ? 'fade' : 'iris', props: s.props }, lines, name.km, i, plot.length, roles);
   });
