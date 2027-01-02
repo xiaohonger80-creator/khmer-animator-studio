@@ -3156,3 +3156,50 @@ test('Phase 3.2: coldOpenTeaser defaults to false', async () => {
   const { defaultCinemaConfig } = await import('../public/js/cinema-config.js');
   assert.equal(defaultCinemaConfig().coldOpenTeaser, false);
 });
+
+test('Phase 3.1: optional 4-step Simple Mode is wired cleanly without deleting Pro DOM or using innerHTML/shadowBlur', async () => {
+  const fs = await import('node:fs');
+  const html = fs.readFileSync('public/index.html', 'utf8');
+  const jsSrc = fs.readFileSync('public/js/simple-mode.js', 'utf8');
+  const cssSrc = fs.readFileSync('public/simple-mode.css', 'utf8');
+  const sm = await import('../public/js/simple-mode.js');
+
+  assert.equal(sm.SIMPLE_STEPS.length, 4);
+  assert.deepEqual(sm.SIMPLE_STEPS.map(s => s.step), [1, 2, 3, 4]);
+  assert.ok(html.includes('href="/simple-mode.css"'));
+  assert.ok(html.includes('src="/js/simple-mode.js"'));
+  assert.ok(cssSrc.includes('body.kas-simple-mode'));
+  assert.ok(!/\.innerHTML\b/.test(jsSrc), 'simple-mode.js must not use innerHTML');
+  assert.ok(!/\.shadowBlur\s*=/.test(jsSrc), 'simple-mode.js must not use shadowBlur');
+
+  // Verify tagSetupStepSections hides plugin widgets before first H2 as 'pro' and groups real headings into steps 1..4
+  const fakeScroll = {
+    children: [
+      { tagName: 'DIV', id: 'kasBrandPresetsBox', dataset: {} },
+      { tagName: 'H2', textContent: 'ប្រភេទរឿង', dataset: {} },
+      { tagName: 'DIV', id: 'genres', dataset: {} },
+      { tagName: 'H2', textContent: 'តួអង្គ', dataset: {} },
+      { tagName: 'DIV', id: 'cast', dataset: {} },
+      { tagName: 'H2', textContent: 'ប្រវែងរឿង', dataset: {} },
+      { tagName: 'DIV', id: 'length', dataset: {} },
+      { tagName: 'H2', textContent: 'សម្លេង និងអក្សររត់', dataset: {} },
+      { tagName: 'DIV', className: 'rows', dataset: {} },
+      { tagName: 'H2', textContent: 'ទំហំវីដេអូ', dataset: {} },
+      { tagName: 'DIV', id: 'ratio', dataset: {} },
+      { tagName: 'DIV', id: 'kasSimpleExportCard', dataset: {} },
+    ],
+  };
+  assert.equal(sm.tagSetupStepSections(fakeScroll), 12);
+  assert.equal(fakeScroll.children[0].dataset.kasStep, 'pro');
+  assert.equal(fakeScroll.children[2].dataset.kasStep, '1');
+  assert.equal(fakeScroll.children[4].dataset.kasStep, '2');
+  assert.equal(fakeScroll.children[6].dataset.kasStep, '1');
+  assert.equal(fakeScroll.children[8].dataset.kasStep, '3');
+  assert.equal(fakeScroll.children[10].dataset.kasStep, '4');
+  assert.equal(fakeScroll.children[11].dataset.kasStep, '4');
+
+  // Verify key Pro IDs are still present in public/index.html
+  for (const id of ['open', 'save', 'srt', 'thumb', 'export', 'genres', 'cast', 'worldMix', 'length', 'lang', 'narrator', 'subs', 'music', 'sfx', 'ratio', 'generate', 'pasteOpen']) {
+    assert.ok(html.includes(`id="${id}"`), `Missing preserved DOM id #${id}`);
+  }
+});

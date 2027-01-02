@@ -1,0 +1,134 @@
+/* Optional 4-step Simple Mode overlay (`public/simple-mode.css`).
+   Hides Pro menus/packs non-destructively when `body.kas-simple-mode` is set. */
+
+#kasSimpleToggle {
+  min-height: 30px;
+  padding: 3px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 196, 77, 0.42);
+  background: rgba(240, 196, 77, 0.12);
+  color: var(--gold, #f3c94b);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#kasSimpleToggle:hover {
+  background: rgba(240, 196, 77, 0.22);
+  border-color: rgba(240, 196, 77, 0.8);
+}
+
+body.kas-simple-mode #kasSimpleToggle {
+  background: var(--gold, #f3c94b);
+  border-color: var(--gold, #f3c94b);
+  color: #211605;
+}
+
+/* Calm header & stage in Simple Mode — Pro DOM stays intact, just hidden */
+body.kas-simple-mode #kasMenuBar,
+body.kas-simple-mode #kasMenuSearchBtn,
+body.kas-simple-mode #thumb,
+body.kas-simple-mode #open,
+body.kas-simple-mode #save,
+body.kas-simple-mode #srt,
+body.kas-simple-mode #kasSoundLibBtn,
+body.kas-simple-mode #kasToolsBtn,
+body.kas-simple-mode #kasProFab,
+body.kas-simple-mode #kasSuiteFab,
+body.kas-simple-mode #kasModeSwitch,
+body.kas-simple-mode #kasShortsKitModeBtn {
+  display: none !important;
+}
+
+#kasSimpleSteps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line, #463653);
+  background: var(--panel-2, #1b1422);
+}
+
+#kasSimpleSteps .kas-step-btn {
+  min-height: 44px;
+  padding: 4px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #463653);
+  background: var(--raise, #30243b);
+  color: var(--soft, #bfb0c4);
+  font-size: 11.5px;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#kasSimpleSteps .kas-step-btn b {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#kasSimpleSteps .kas-step-btn[aria-current="step"] {
+  border-color: var(--gold, #f3c94b);
+  background: #4e3819;
+  color: #fff6da;
+}
+
+body.kas-simple-mode #setup .scroll > [data-kas-step]:not([data-kas-step-active="1"]) {
+  display: none !important;
+}
+
+#kasSimpleExportCard {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--line-strong, rgba(255, 255, 255, 0.16));
+  border-radius: 10px;
+  background: var(--raise, #241c2c);
+}
+
+#kasSimpleExportCard p {
+  font-size: 13px;
+  color: var(--soft, #bfb0c4);
+}
+
+#kasSimpleExportCard .kas-simple-export-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+#kasSimpleExportCard .kas-simple-export-row button {
+  font-size: 13px;
+  min-height: 38px;
+  padding: 4px 8px;
+}
+
+#kasSimpleNav {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+#kasSimpleNav button {
+  flex: 1;
+  min-height: 38px;
+  font-size: 13.5px;
+}
+
+@media (max-width: 760px) {
+  #kasSimpleSteps {
+    padding: 8px 10px;
+  }
+  #kasSimpleSteps .kas-step-btn {
+    font-size: 11px;
+    min-height: 44px;
+  }
+  #kasSimpleExportCard .kas-simple-export-row {
+    grid-template-columns: 1fr;
+  }
+}
