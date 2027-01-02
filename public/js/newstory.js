@@ -54,12 +54,13 @@ const WHO = {
   battle: ['មេទ័ពអង្គរ', 'an Angkor commander'], ap_horror: ['ក្មេងភូមិក្លាហាន', 'a brave villager'], egypt_horror: ['អ្នកស្រាវជ្រាវ', 'an explorer'],
   dragon_legend: ['អ្នករុករកទេវកថា', 'a myth seeker'], kaiju_city: ['យុវជនក្លាហាន', 'a brave citizen'], hero_team: ['វីរបុរស', 'a superhero'],
   pchum_ben: ['ចៅកតញ្ញូ', 'a devoted grandchild'], water_festival: ['កីឡាករអុំទូក', 'a young boat racer'], khmer_new_year: ['យុវជនភូមិរីករាយ', 'a cheerful villager'],
+  school_drama: ['សិស្សសាលាឧស្សាហ៍', 'a hardworking student'], market_comedy: ['អ្នកភូមិកំប្លែង', 'a cheeky villager'], live_selling: ['អ្នកលក់អនឡាញវ័យក្មេង', 'a young online seller'],
 };
 const INTRO = [['នៅភូមិ{v} មាន{w}ម្នាក់ឈ្មោះ {h}។', 'In the village of {v} lived {w} named {h}.'], ['រឿងនេះកើតឡើងនៅភូមិ{v} ចំពោះ{w}ម្នាក់ឈ្មោះ {h}។', 'This happened in {v}, to {w} named {h}.'], ['អ្នកណាៗនៅភូមិ{v} សុទ្ធតែស្គាល់ {h} ដែលជា{w}ម្នាក់។', 'Everyone in {v} knew {h}, {w}.'], ['នៅភូមិ{v}ដ៏ស្ងប់ស្ងាត់ {w}ម្នាក់ឈ្មោះ {h} កំពុងរង់ចាំថ្ងៃដែលជីវិតនឹងផ្លាស់ប្តូរ។', 'In quiet {v}, {w} named {h} was waiting for the day when life would change.']];
 const OLD = [['កាលពីព្រេងនាយ នៅស្រុក{v} មាន{w}ម្នាក់ឈ្មោះ {h}។', 'Long, long ago in {v} lived {w} named {h}.'], ['ចាស់ៗតំណាលថា នៅស្រុក{v} ធ្លាប់មាន{w}ម្នាក់ឈ្មោះ {h}។', 'The old people tell that in {v} there once lived {w} named {h}.']];
 const AGAIN = [['មួយរដូវកន្លងផុតទៅ។ {h} ស្មានថាអ្វីៗស្ងប់ហើយ តែរឿងថ្មីមួយកំពុងមកដល់។', 'A season went by. {h} thought all was calm, but a new story was on its way.'], ['ប៉ុន្មានខែក្រោយមក {h} និងមិត្តៗត្រូវប្រឈមនឹងរឿងថ្មីមួយទៀត។', 'Some months later {h} and friends had to face something new.'], ['ពេលគ្រប់គ្នាកំពុងរីករាយ គ្មានអ្នកណាដឹងថា រឿងមួយទៀតចាប់ផ្តើមហើយ។', 'While everyone was still happy, nobody knew that another story had begun.'], ['ជីវិតនៅភូមិ{v}មិនដែលស្ងៀមបានយូរទេ សម្រាប់ {h}។', 'Life in {v} never stayed quiet for long, not for {h}.']];
-const LOOK = { m: ['boy', 'farmer', 'sporty', 'man', 'man2'], f: ['girl', 'girl2', 'sportyf', 'woman'] }, PREFER = { farm: { m: 'farmer', f: 'girl' }, health: { m: 'sporty', f: 'sportyf' }, battle: { m: 'prince', f: 'princess' }, ap_horror: { m: 'boy', f: 'girl' }, egypt_horror: { m: 'boy', f: 'girl' }, dragon_legend: { m: 'prince', f: 'ice_dragon' }, kaiju_city: { m: 'boy', f: 'girl' }, hero_team: { m: 'hero_thor', f: 'hero_wonder' }, water_festival: { m: 'sporty', f: 'sportyf' }, pchum_ben: { m: 'boy', f: 'girl' }, khmer_new_year: { m: 'boy', f: 'girl2' } };
-const SPARE = ['x', 'a', 'b', 'c', 'd', 'g', 'k'], SKIP = { ghost: ['bike', 'work', 'ferry'], folk: ['bike', 'thief', 'stranger', 'An Old Classmate'], pchum_ben: ['bike', 'thief', 'ferry'], water_festival: ['bike', 'thief'], khmer_new_year: ['thief', 'ferry'] };
+const LOOK = { m: ['boy', 'farmer', 'sporty', 'man', 'man2'], f: ['girl', 'girl2', 'sportyf', 'woman'] }, PREFER = { farm: { m: 'farmer', f: 'girl' }, health: { m: 'sporty', f: 'sportyf' }, battle: { m: 'prince', f: 'princess' }, ap_horror: { m: 'boy', f: 'girl' }, egypt_horror: { m: 'boy', f: 'girl' }, dragon_legend: { m: 'prince', f: 'ice_dragon' }, kaiju_city: { m: 'boy', f: 'girl' }, hero_team: { m: 'hero_thor', f: 'hero_wonder' }, water_festival: { m: 'sporty', f: 'sportyf' }, pchum_ben: { m: 'boy', f: 'girl' }, khmer_new_year: { m: 'boy', f: 'girl2' }, school_drama: { m: 'boy', f: 'girl' }, market_comedy: { m: 'man', f: 'woman' }, live_selling: { m: 'boy', f: 'girl2' } };
+const SPARE = ['x', 'a', 'b', 'c', 'd', 'g', 'k'], SKIP = { ghost: ['bike', 'work', 'ferry'], folk: ['bike', 'thief', 'stranger', 'An Old Classmate'], pchum_ben: ['bike', 'thief', 'ferry'], water_festival: ['bike', 'thief'], khmer_new_year: ['thief', 'ferry'], school_drama: ['ferry'], market_comedy: ['ferry'], live_selling: ['ferry'] };
 // nights and turns that only make sense at home, or only on the road
 const HOME = ['The Longest Night', 'Under the Stars', 'The Rumour', '{e} Falls Ill', 'Everyone Comes to Help'], AWAY = ['The Dying Fire', 'The Campfire', 'A Letter from Home', 'Lost in the Fog'];
 
@@ -147,10 +148,10 @@ export const CAMBODIAN_GENRES = new Set([
   'battle', 'ap_horror',
 ]);
 
-const WORLD_PLACE_REMAP_KH = {
-  ruins: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /angkor|bayon|taprohm|preahvihear|watphnom|indep/.test(k)),
+export const WORLD_PLACE_REMAP_KH = {
+  ruins: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /angkor|bayon|taprohm|preahvihear/.test(k)),
   mountain: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /bokor|kulen|mondulkiri/.test(k)),
-  river: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /tonlesap|kratie|kohrong|kep|yeaklaom/.test(k)),
+  river: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /tonlesap|kratie|yeaklaom/.test(k)),
   town: WORLD_STORY_PLACE_POOLS.land_kh.filter(k => /pubstreet|indep|chaktomuk/.test(k)),
 };
 

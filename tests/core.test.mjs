@@ -2791,9 +2791,12 @@ test('Sponsor overlay scrolling motions: static, LTR, RTL, TTB, BTT loop continu
 });
 
 test('Phase 1.2: Cambodian genres use only Cambodian places and ordinary/Khmer looks by default (worldMix opt-in)', async () => {
-  const { newStory, hasPlots, CAMBODIAN_GENRES } = await import('../public/js/newstory.js');
+  const { newStory, hasPlots, CAMBODIAN_GENRES, WORLD_PLACE_REMAP_KH } = await import('../public/js/newstory.js');
   const { buildStory } = await import('../public/js/story.js');
   const { WORLD_STORY_CAST_POOLS, WORLD_STORY_PLACE_POOLS } = await import('../public/js/world-pack-data.js');
+
+  assert.ok(WORLD_PLACE_REMAP_KH.river.every(k => !/kohrong|kep/.test(k)), 'river remap must not include beaches');
+  assert.ok(WORLD_PLACE_REMAP_KH.ruins.every(k => !/indep|watphnom/.test(k)), 'ruins remap must contain only ancient temples');
 
   const foreignPlaces = new Set([
     ...WORLD_STORY_PLACE_POOLS.land_world,
@@ -2816,6 +2819,7 @@ test('Phase 1.2: Cambodian genres use only Cambodian places and ordinary/Khmer l
         }
         for (const sc of part.scenes) {
           assert.ok(!foreignPlaces.has(sc.place), `${genre} story #${i} scene moved to foreign/fantasy place ${sc.place}`);
+          assert.ok(!/^wp_kh_(kohrong|kep|watphnom)_/.test(sc.place), `${genre} story #${i} mismatched landmark ${sc.place}`);
         }
       }
     } else {
@@ -2873,6 +2877,33 @@ test('Phase 1.3 batch 1: pchum_ben, water_festival, khmer_new_year have >=10 sce
     assert.deepEqual(checkStory(st), [], `${genre} generated story failed checkStory()`);
 
     const st5 = createStoryForMinutes({ genre, minutes: 5, memory: {}, rand: seeded(77) });
+    assert.ok(st5.scenes.length >= 18, `${genre} 5-minute story should have >= 18 scenes`);
+    for (const ch of st5.chapters) {
+      assert.ok(!unrelatedArcTitles.has(ch.km), `${genre} appended unrelated arc: ${ch.km}`);
+    }
+    assert.equal(arcsLeft(st5), 0, `${genre} should report 0 arcs left once its own plots are used`);
+    const stExt = extendStory(st5, 1, {});
+    assert.equal(stExt.chapters.length, st5.chapters.length, `${genre} must not append unrelated arcs when exhausted`);
+  }
+});
+
+test('Phase 1.3 batch 2: school_drama, market_comedy, live_selling have >=10 scenes, stay in-genre on extend, and pass checkStory()', async () => {
+  const { ARCS } = await import('../public/js/stories.js');
+  const { hasPlots, storiesLeft } = await import('../public/js/newstory.js');
+  const { createStory, extendStory, checkStory, arcsLeft } = await import('../public/js/story.js');
+  const { createStoryForMinutes } = await import('../public/js/story-minutes.js');
+
+  const unrelatedArcTitles = new Set(Object.values(ARCS).map(a => a.title[0]));
+  const seeded = seed => { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; }; };
+
+  for (const genre of ['school_drama', 'market_comedy', 'live_selling']) {
+    assert.equal(hasPlots(genre), true, `${genre} should have its own plot pool`);
+    assert.ok(storiesLeft(genre, {}) >= 100, `${genre} should offer >= 100 unique stories`);
+    const st = createStory({ genre, arcs: 2, memory: {}, rand: seeded(300 + genre.length) });
+    assert.ok(st.scenes.length >= 10, `${genre} should produce >= 10 scenes, got ${st.scenes.length}`);
+    assert.deepEqual(checkStory(st), [], `${genre} generated story failed checkStory()`);
+
+    const st5 = createStoryForMinutes({ genre, minutes: 5, memory: {}, rand: seeded(88) });
     assert.ok(st5.scenes.length >= 18, `${genre} 5-minute story should have >= 18 scenes`);
     for (const ch of st5.chapters) {
       assert.ok(!unrelatedArcTitles.has(ch.km), `${genre} appended unrelated arc: ${ch.km}`);
