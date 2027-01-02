@@ -3151,3 +3151,8 @@ test('Phase 2.4: splitKhmerLine splits long built-in lines cleanly without break
   assert.equal(brokenCluster, 0, `found ${brokenCluster} broken Khmer clusters`);
   assert.equal(over90, 0, `found ${over90} lines still > 90 chars across 1,500 stories (over70=${over70})`);
 });
+
+test('Phase 3.2: coldOpenTeaser defaults to false', async () => {
+  const { defaultCinemaConfig } = await import('../public/js/cinema-config.js');
+  assert.equal(defaultCinemaConfig().coldOpenTeaser, false);
+});

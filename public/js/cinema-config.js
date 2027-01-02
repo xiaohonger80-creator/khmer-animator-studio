@@ -169,7 +169,7 @@ export function defaultCinemaConfig() {
     sceneNumberPill: true,
     engagementCta: true,
     // --- Retention & Wardrobe 2 Features (Total: 49) ---
-    coldOpenTeaser: true,
+    coldOpenTeaser: false,
     sceneWardrobe: true,
     // --- Viral Boost 4 High-Retention FX (Total: 53) ---
     anamorphicScope: true,
