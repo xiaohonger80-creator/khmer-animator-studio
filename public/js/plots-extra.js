@@ -509,4 +509,172 @@ h|យើងធ្វើបានហើយ! យើង{r}!|We pulled it off! We {r
 n|អ្នកភូមិមកជុំគ្នាញ៉ាំ{a}ដោយស្នាមញញឹមគ្រប់ផ្ទះ។|Neighbours gathered for warm {a} and joyful chatter.|e:eat!happy h:bow_respect!happy
 R តូប{a}បង្ហាញថា ការខិតខំដោយស្នាមញញឹមមិនដែលខកបំណង។|The {a} stall showed cheerful effort never fails.|
 `,
+
+  time_travel: `
+@angkor_portal!early|រក្សា{a}ឆ្លងពេលវេលា|protect the {a} across time
+T ឆ្លងពេលវេលា និង{a}|Time Travel and the {a}
+T {h} {t} និងសម័យអង្គរ៖ {a}|{h} {t} and Angkor: {a}
+T គ្រីស្តាល់ពេលវេលា៖ {a}|Time Crystal: {a}
+A គ្រីស្តាល់បុរាណ=Ancient Crystal,សៀវភៅប្រវត្តិសាស្ត្រ=History Scroll,នាឡិកាពន្លឺ=Light Dial,មកុដមាសតូច=Small Crown,កូនសោប្រាសាទ=Temple Key
+B ច្រកពេលវេលាចាប់ផ្តើមបិទ|the time gate beginning to close|តាំងចិត្តស្ងប់ ហើយប្រើពន្លឺ{a}បើកផ្លូវត្រឡប់|stay calm and align the {a} light safely
+B មនុស្សសម័យអង្គរភ្ញាក់ផ្អើលសម្លៀកបំពាក់|ancient villagers startled by modern clothes|សំពះគោរព និងនិយាយពាក្យសុភាពឱ្យគេជឿជាក់|greet respectfully with a warm sampeah first
+B អ័ព្ទពេលវេលាបាំងផ្លូវប្រាសាទ|time mist hiding the temple gate|តាមសំឡេងស្គរ និងពន្លឺផ្កាយដុះកន្ទុយលើមេឃ|follow the distant drums and glowing starlight
+B ព្យុះថាមពលរង្គោះរង្គើប្រាសាទ|an energy storm shaking the stones|ដាក់{a}ចំកណ្តាលថ្មបុរាណឱ្យថាមពលស្ងប់|set the {a} firmly on the carved altar stone
+B ចង់នាំវត្ថុបុរាណមកអនាគត|temptation to take a relic home|គោរពប្រវត្តិសាស្ត្រ ហើយរក្សារបស់ទុកកន្លែងដើម|honor history and leave every relic untouched
+# ruins@night|aurora|epic|ពន្លឺឆ្លងពេលវេលា|The Glowing Time Portal|crystal:.2
+n|ពន្លឺអូរ៉ូរ៉ាចាំងលើប្រាសាទបុរាណ នៅយប់ស្ងាត់។|Aurora glowed over ancient temple stones at night.|h:cast_spell!surprised f:shock
+h|អូហូ! {a}កំពុងភ្លឺឡើង ដូចទាញយើងឆ្លងសម័យ!|Whoa! The {a} is glowing like a gate through time!|h:point!happy
+n|ពេលឈានចូលភ្លាម ស្រាប់តែជួបឧបសគ្គ៖ {b}។|Right as they stepped through, trouble struck: {b}.|f:scared!scared
+C កុំភ័យចៅ! ចិត្តគោរពដូនតានាំផ្លូវ៖ {r}។|Do not fear. Respect for ancestors guides you: {r}.
+J ជួបតាឥសីនៅមាត់ទ្វារប្រាសាទ គាត់យល់ពីអាថ៌កំបាំងពេល។|Meet the temple sage who understands shifting time.|
+K ពួកគេរៀនអានសញ្ញាផ្កាយ និងសញ្ញាថ្មបុរាណបានច្បាស់។|They learned to read both starlight and carved stone.|
+D ផ្កាយដុះកន្ទុយធ្លាក់កាត់មេឃ ហើយពន្លឺច្រកជិតរលត់។|Meteors crossed the sky as the time gate dimmed.|
+# palace@golden_hour|clear|epic|ជួបព្រះនាងអង្គរ|Meeting the Angkor Court|flowers:.4
+n|{h} និង {f} ឃើញភាពរុងរឿងរបស់មហានគរអង្គរ។|{h} and {f} gazed upon the splendor of mighty Angkor.|h:bow_respect!love f:sampeah!proud
+f|ស្អាតដូចសុបិន! មរតកដូនតាយើងពិតជាអស្ចារ្យ!|Like a dream! Our ancestors built true wonders!|f:cheer!happy
+# ruins@dawn|meteor|happy|ត្រឡប់មករក្សាមរតក|Return to Protect Heritage|crystal:.1
+CHANGE
+h|យើងត្រឡប់បានហើយ! យើង{r}!|We made it back! We {r}!|h:cheer!relieved f:clap!happy
+n|ពួកគេយល់ច្បាស់ថា មរតកខ្មែរមានតម្លៃមិនអាចកាត់ថ្លៃ។|They returned knowing Khmer heritage is priceless.|e:comfort_pat!happy h:nod!proud
+R ដំណើរឆ្លងពេលជាមួយ{a} ដាស់ក្តីស្រឡាញ់វប្បធម៌។|Traveling with the {a} awakened deep cultural pride.|
+
+@future_echo!late|កែប្រែ{a}ឱ្យអនាគតភ្លឺ|restore the {a} for the future
+T សំឡេងពីអនាគត និង{a}|Echo of the Future and {a}
+T {h} {t} និងកូនសោពេល៖ {a}|{h} {t} and Time's Key: {a}
+T រក្សា{a}ឱ្យគង់វង្ស|Keeping the {a} Alive
+A កំណត់ហេតុដូនតា=Ancestor Journal,ផែនទីវប្បធម៌=Heritage Map,ភ្លេងពិណពាទ្យ=Pinpeat Song,ត្បូងពន្លឺ=Light Gem,ស្លឹករឹតបុរាណ=Palm Manuscript
+B ទំព័រស្លឹករឹតរលុបបាត់|faded manuscript lines vanishing|សហការកត់ត្រាពាក្យពិតពីតាចាស់ឡើងវិញ|write down every true word from the elder calmly
+B ក្មេងជំនាន់ថ្មីភ្លេចរឿងបុរាណ|youths forgetting old traditions|រៀបចំរឿងនិទានសប្បាយៗឱ្យគ្រប់គ្នាចង់ស្តាប់|share the old lore as lively joyful stories
+B ខ្យល់ព្យុះបោកច្រកពេលវេលា|a storm tossing the time portal|ចាប់ដៃគ្នាឱ្យជាប់ ហើយតាំងចិត្តរក្សា{a}|hold hands tightly and shield the {a} together
+B នាឡិកាពេលរត់លឿនពេក|the time dial spinning too fast|រាប់ចង្វាក់ស្គរបុរាណយឺតៗដើម្បីបញ្ឈប់វា|slow it down with steady ancient drum rhythm
+B ច្រឡំសម័យកាលបាត់ផ្លូវ|landing in the wrong era|សួរមនុស្សជុំវិញដោយសុភាពរកសញ្ញាប្រាសាទ|politely ask locals for the ancient temple spire
+# village@dawn|fog|tense|រកឃើញសញ្ញា{a}|Discovering the {a} Signal|lamp:.4
+n|ព្រលឹមមួយ {h} រកឃើញ{a}ចែងចាំងពន្លឺចម្លែកនៅក្បែរផ្ទះ។|One dawn {h} found the {a} humming with strange light.|h:think f:shock
+h|វាដូចជាសំឡេងហៅពីដូនតាយើងកាលពីពាន់ឆ្នាំមុន!|It sounds like a call from a thousand years ago!|h:point!surprised
+n|ភ្លាមៗនោះ ក៏កើតបញ្ហា៖ {b}។|Right then a sudden hurdle hit: {b}.|h:scared!confused
+C អនាគតភ្លឺច្បាស់ពេលយើងស្គាល់ឫសគល់៖ {r}។|The future shines when roots hold firm: {r}.
+J ជួបតាចាស់អ្នកចេះចាំប្រវត្តិសាស្ត្រនៅសាលាឆទាន។|Visit the old storyteller beneath the pavilion.|
+K ពួកគេយល់អត្ថន័យពិតនៃ{a} និងរក្សាវាបានល្អ។|They grasped the true gift of the {a} clearly.|
+D ភ្លៀងធ្លាក់ខ្លាំង ហើយពន្លឺ{a}ចាប់ផ្តើមព្រិលបាត់។|Heavy rain fell and the {a}'s glow began fading.|
+# palace_hall@dusk|wind|tense|រក្សា{a}មុនពេលរលត់|Saving the {a} Before It Fades|drum:.4
+n|{h} និង {f} ការពារ{a}ពីខ្យល់ព្យុះដោយសាមគ្គី។|{h} and {f} guarded the {a} together in the gust.|h:cast_spell f:nod
+f|យើងមិនបណ្តោយឱ្យរឿងរ៉ាវដូនតារលុបបាត់ឡើយ!|We will never let our ancestors' story vanish!|f:cheer!proud
+# ruins@day|clear|happy|ស្ពានភ្ជាប់អតីត និងអនាគត|Bridge of Past and Future|flowers:.5
+CHANGE
+h|យើងរក្សាបានហើយ! យើង{r}!|We preserved it! We {r}!|h:bow_respect!happy f:clap!happy
+n|កូនចៅគ្រប់ជំនាន់រីករាយនឹងរៀនសូត្រពី{a}។|Generations smiled as the {a} shone once more.|e:hug!happy h:cheer!happy
+R ការរក្សា{a}បានភ្ជាប់អតីតកាលទៅអនាគតដ៏ភ្លឺ។|Guarding the {a} joined past pride with future hope.|
+`,
+
+  zombie_survival: `
+@red_moon!early|ការពារ{a}ពីហ្សុំប៊ី|defend {a} from the zombies|zombie|ហ្សុំប៊ី|Zombie|m
+T រាត្រីចន្ទក្រហមនៅ{a}|Red Moon Night at {a}
+T {h} {t} និងការតស៊ូនៅ{a}|{h} {t} and the Stand at {a}
+T រស់រានពីយប់ងងឹត៖ {a}|Surviving the Night: {a}
+A ខ្លោងទ្វារភូមិ=Village Gate,ស្ពានឈើ=Wooden Bridge,ទីធ្លាវត្ត=Pagoda Yard,បន្ទាយថ្ម=Stone Wall,ច្រកភូមិ{v}={v} Gate
+B របងឈើចាប់ផ្តើមប្រេះ|the wooden fence starting to crack|រួមគ្នាទ្របង្គោល និងដាក់របាំងខែលការពារ|brace the fence together behind sturdy shields
+B ចង្កៀងភ្លើងជិតអស់ប្រេង|lantern oil running dangerously low|ប្រមូលចន្លុះបម្រុង ហើយឈរជិតគ្នាការពារ|gather spare torches and keep the circle tight
+B ហ្សុំប៊ីដើរមកពីទិសផ្សេងៗ|zombies approaching from both sides|ឱ្យ {f} ការពារខាងក្រោយ ហើយ {h} ការពារមុខ|guard front and back together without panic
+B ផេះភ្នំភ្លើងបាំងភ្នែកមើលមិនច្បាស់|drifting ash obscuring the lane|ស្តាប់សំឡេងជំហាន និងបំភ្លឺផ្លូវដោយភ្លើងគោម|listen closely and sweep bright lantern beams
+B មិត្តម្នាក់ភ័យញ័រជើងដើរមិនរួច|a friend frozen in sudden fear|លួងលោមឱ្យដកដង្ហើមវែងៗ ហើយដើរជាមួយគ្នា|calm them gently and move forward side by side
+# cemetery@blood_moon|ashfall|tense|ចន្ទក្រហមរះលើ{a}|Blood Moon Over {a}|lamp:.2
+n|ចន្ទក្រហមរះឡើង ផេះហោះពេញមេឃ ហើយ {x} លេចមុខ!|Under a blood moon and drifting ash, {x} appeared!|x:walk h:scared!panic f:hide_behind
+f|{h}! ពួកវាមកដល់{a}ហើយ យើងគួរធ្វើម៉េច?|{h}! They are nearing {a}! What do we do?|f:cry!scared
+n|ភ្លាមៗនោះ កើតបញ្ហាធំ៖ {b}។|Then another sudden danger hit: {b}.|h:shock!scared
+C ក្លាហាន និងសាមគ្គីជួយយើងរស់រាន៖ {r}។|Courage and unity save us all: {r}.
+J ប្រមូលឧបករណ៍ និងអ្នកជួយនៅសាលាកណ្តាលភូមិ។|Gather sturdy gear and friends at the village center.|
+K គ្រប់គ្នារួមគ្នារៀបចំរបាំងការពារបានរឹងមាំ។|Everyone linked together to reinforce the barricade.|
+D សំឡេងជំហាន {x} កាន់តែជិតនៅខាងក្រៅរបង។|{x}'s footsteps crept closer just beyond the gate.|
+# battlefield@night|sandstorm|epic|តស៊ូការពារ{a}|Holding the Line at {a}|flag:.3
+n|{h} លើកដាវ និងខែលឈរមុខគេការពារអ្នកភូមិ។|{h} stood boldly forward with blade and shield.|h:sword!angry f:bow!panic x:angry
+h|កុំរត់ឱ្យសោះ! យើងត្រូវទប់ទល់រហូតដល់ព្រឹក!|Do not run! Hold steady until sunrise breaks!|h:shield!proud
+# village@dawn|rainbow|happy|ពន្លឺព្រឹកជ័យជម្នះ|Saved by Sunrise|flowers:.4
+CHANGE
+h|ព្រះអាទិត្យរះហើយ! យើង{r}!|Sunrise is here! We {r}!|h:cheer!relieved f:hug!happy
+n|ឥន្ទធនូផុសឡើងលើមេឃ ហើយ {x} ថយចូលស្រមោលបាត់។|A bright rainbow rose as {x} faded back into shadow.|e:clap!happy h:nod!proud
+R ការការពារ{a}បង្ហាញថា មិត្តភាពឈ្នះរាល់ភាពភ័យខ្លាច។|Defending {a} proved friendship conquers fear.|
+
+@night_escape!late|នាំអ្នកភូមិគេចពី{a}|guide everyone safely from {a}|zombie|ហ្សុំប៊ីយប់|Night Zombie|m
+T ផ្លូវរត់គេចពី{a}|Escape From {a}
+T {h} {t} និងយប់រន្ធត់នៅ{a}|{h} {t} and the Night at {a}
+T រួចជីវិតនៅ{a}|Alive Past {a}
+A ផ្ទះចាស់ចុងភូមិ=Old Village House,ផ្លូវស្ពានងងឹត=Dark Bridge Road,សាលារៀនស្ងាត់=Quiet Schoolyard,មាត់ព្រៃធំ=Forest Edge,ប្រាសាទអាថ៌កំបាំង=Ancient Ruins
+B ទ្វារច្រកចេញជាប់សោ|the exit gate latched shut|រកកូនសោបម្រុង ហើយបើកថ្នមៗកុំឱ្យឮសូរ|find the spare key and unlock it silently
+B កង់រទេះជាប់ភក់កណ្តាលផ្លូវ|the supply cart stuck in mud|រួមគ្នាទាញរទេះឡើងយ៉ាងស្ងាត់ស្ងៀម|lift and free the stuck cart quietly together
+B ព្យុះខ្យល់ផ្តួលដើមឈើបាំងផ្លូវ|a storm knocking a branch across the path|នាំគ្នាចុះរកផ្លូវវាងតាមច្រាំងស្ងប់ស្ងាត់|guide everyone along the safe side path
+B សំឡេងរំខានហៅ {x} មកជិត|a loud clatter drawing {x} closer|ដកដង្ហើមស្ងប់ រួចលាក់ខ្លួនក្រោយជញ្ជាំង|stay silent and duck neatly behind the wall
+B ក្មេងតូចបាត់ស្បែកជើងរត់យឺត|a slow runner losing a sandal|ចែកវេនគ្នាជួយទ្រ និងមិនទុកអ្នកណាចោល|take turns helping them — leave nobody behind
+# home@night|fog|tense|យប់ងងឹតនៅ{a}|Dark Night at {a}|lamp:.3
+n|ក្រោមអ័ព្ទក្រាស់ អ្នកភូមិលបចេញពី{a}យ៉ាងស្ងាត់។|Under thick fog, villagers slipped quietly past {a}.|h:door_peek f:hide_behind x:walk
+h|ស៊ឺត! ស្ងាត់សិន {x} កំពុងដើរកាត់មុខផ្ទះ!|Shh! Hold still — {x} is walking right outside!|h:point!scared
+n|ពេលរត់ចេញ ក៏ជួបឧបសគ្គ៖ {b}។|Right along the escape route, trouble hit: {b}.|f:scared!panic
+C កុំបែកគ្នាឱ្យសោះ ចូរ{r}។|Stay together no matter what: {r}.
+J ជួបតាចាស់នៅមាត់ស្ពាន គាត់ស្គាល់ផ្លូវកាត់សុវត្ថិភាព។|Meet the elder by the bridge who knows the safe shortcut.|
+K ក្រុមដឹងផ្លូវស្ងាត់ឆ្ពោះទៅទីខ្ពស់មានពន្លឺ។|They learned a quiet trail leading to safe bright ground.|
+D ភ្លៀងធ្លាក់ ហើយ {x} ស្រែករោទិ៍កណ្តាលអ័ព្ទ។|Rain fell as {x} groaned sharply through the fog.|
+# bridge@dusk|storm|tense|ឆ្លងស្ពានរត់គេច|Crossing the Bridge to Safety|lamp:.5
+n|{h} និង {f} នាំគ្នារត់ឆ្លងស្ពានក្រោមផ្គរលាន់។|{h} and {f} crossed the bridge beneath rolling thunder.|h:run f:run x:angry
+f|ឃើញពន្លឺភ្លើងភូមិនៅខាងមុខហើយ! ជិតដល់ហើយ!|I see village lights ahead! Almost safe!|f:cheer!relieved
+# village@dawn|clear|happy|រួចផុតដល់ព្រឹកថ្មី|Safe in the Morning Light|flowers:.5
+CHANGE
+h|យើងរួចហើយ! យើង{r}!|We survived! We {r}!|h:handshake!relieved f:clap!happy
+n|ស្នាមញញឹម និងភាពកក់ក្តៅត្រឡប់មកភូមិវិញ។|Warm relief and laughter returned across the village.|e:hug!happy h:bow_respect!happy
+R ការរួមគ្នាគេចពី{a} បង្ហាញតម្លៃនៃការមិនបោះបង់គ្នា។|Escaping {a} proved nobody gets left behind.|
+`,
+
+  wedding_drama: `
+@wedding_trust!early|ដោះស្រាយការយល់ច្រឡំមុន{a}|clear up the misunderstanding before {a}
+T រោងការខ្មែរ និង{a}|Khmer Wedding and the {a}
+T {h} {t} និងស្នេហ៍ស្មោះ៖ {a}|{h} {t} and True Love: {a}
+T ចងដៃស្នេហ៍៖ {a}|Tied in Love: {a}
+A ពិធីហែកូនកំលោះ=Groom Procession,ពិធីចងដៃ=Knot-Tying Ceremony,ភ្លេងការបុរាណ=Wedding Music,ថាសផ្លែឈើ=Fruit Tray,រោងការភូមិ=Village Wedding Hall
+B ពាក្យចចាមអារ៉ាមធ្វើឱ្យគ្រួសារយល់ច្រឡំ|rumours causing a family mix-up|និយាយពាក្យពិតដោយសុភាព ឱ្យគ្រប់គ្នាយល់ចិត្ត|speak the gentle truth openly before both families
+B ភ្លៀងល្បះមុនម៉ោងហែជំនូន|a quick shower before the procession|ជួយគ្នាចងតង់ និងបន្តពិធីដោយស្នាមញញឹម|raise the awning together and celebrate smiling
+B ថាសជំនូនផ្លែឈើខ្វះផ្កាស្លា|missing betel flowers on the tray|រត់ទៅសួនជិតខាងបេះផ្កាស្រស់មកតុបតែង|gather fresh blossoms from the neighbour's garden
+B ខ្សែអំបោះចងដៃច្រឡំទុក|misplaced cotton blessing strings|ឱ្យ {e} រៀបចំអំបោះថ្មី និងប្រសិទ្ធពរដោយចិត្តស្មោះ|ask {e} to bring fresh blessing threads warmly
+B សំឡេងភ្លេងការមិនទាន់ត្រូវគ្នា|wedding musicians starting out of time|ស្តាប់ចង្វាក់ {e} ហើយលេងថ្នមៗឱ្យពីរោះ|sync softly to the elder's traditional beat
+# khmer_wedding@day|clear|tense|ការយល់ច្រឡំក្នុងរោងការ|Dispute at the Wedding Hall|flowers:.2
+n|មុនម៉ោង{a} ស្រាប់តែមានការយល់ច្រឡំក្នុងរោងការខ្មែរ។|Before the {a}, a tense misunderstanding broke out.|f:cry!sad h:shock!confused
+h|ឈប់សិន! ខ្ញុំមិនដែលក្បត់ចិត្ត {f} ឡើយ!|Wait! I have never broken faith with {f}!|h:kneel!love f:door_peek!shy
+n|លើសពីនេះទៀត នៅមានបញ្ហា៖ {b}។|On top of that, a wedding hurdle struck: {b}.|e:angry!angry
+C ស្នេហាពិត និងគ្រួសារត្រូវ{r}។|True love and family trust require you to {r}.
+J ជួប{ep} និងចាស់ទុំ ដើម្បីបកស្រាយរឿងរ៉ាវឱ្យច្បាស់។|Speak honestly with the elders to clear the air.|
+K ការពិតលាតត្រដាង ហើយចិត្តគ្រប់គ្នាចាប់ផ្តើមទន់។|The truth shone clearly and tense hearts softened.|
+D មេឃល្ងាចបក់ខ្យល់ ហើយភ្ញៀវរង់ចាំមើលចម្លើយ។|Evening breeze stirred as guests waited quietly.|
+# khmer_wedding@golden_hour|sakura|happy|ភ្លេងការបន្លឺការអភ័យទោស|Music of Forgiveness|flowers:.4
+n|ក្រោមពន្លឺល្ងាច គ្រប់គ្នាញញឹមទទួលក្តីស្មោះត្រង់។|In golden light, both families welcomed honest love.|e:comfort_pat!relieved h:hug!love
+e|បើស្រឡាញ់ដោយស្មោះ {ep}ជូនពរឱ្យសុខចម្រើន!|With pure hearts, I give you both my blessing!|e:clap!happy f:hug!love
+# festival@dusk|clear|happy|រាំវង់អបអរគូស្វាមី|Celebrating the Happy Couple|lamp:.5 drum:.2
+CHANGE
+h|យើងឆ្លងផុតហើយ! យើង{r}!|We made it through! We {r}!|h:handshake!happy f:sampeah!love
+n|ភ្លេងការបុរាណបន្លឺឡើង ជូនពរគូស្វាមីសុខសាន្ត។|Wedding music played on, wishing them lasting joy.|h:dance!happy f:dance!happy
+R ពិធី{a}បញ្ជាក់ថា ភាពស្មោះត្រង់រក្សាស្នេហាឱ្យយូរ។|The {a} proved honesty keeps love strong forever.|
+
+@blessing_ring!late|រៀបចំ{a}ជូនគូស្វាមី|prepare the {a} for the couple
+T ក្តីស្រឡាញ់ និង{a}|Love and the {a}
+T {h} {t} និងរោងការ{a}|{h} {t} and the {a} Wedding
+T ពរជ័យគ្រួសារ៖ {a}|Family Blessing: {a}
+A ចិញ្ចៀនមត៌ក=Heirloom Ring,កម្រងផ្កាម្លិះ=Jasmine Garland,ក្រមាសូត្រគូ=Pair of Silk Krama,ថាសនំអន្សម=Ansom Gift Tray,ខ្សែចងដៃមាស=Gold Blessing Thread
+B ចិញ្ចៀនមត៌កភ្លេចនៅផ្ទះចាស់|the heirloom ring left at home|រត់ទៅយកដោយប្រញាប់ ហើយប្រគល់ដោយគោរព|hurry back for it and deliver it with respect
+B ភ្ញៀវចំណាស់ដើរមកយឺត|an elder guest running late|រង់ចាំបន្តិចដោយគោរព ហើយទទួលរាក់ទាក់|wait patiently and welcome them warmly inside
+B ផ្កាម្លិះជ្រុះតាមផ្លូវ|jasmine garlands slipping on the road|បត់ក្រងផ្កាថ្មីពីសួនភូមិទាំងស្នាមញញឹម|weave fresh garlands cheerfully from village blooms
+B ក្រមាសូត្រប្រឡាក់ទឹកតែ|tea spilling on the gift silk|ប្តូរក្រមាសូត្រថ្មីពីអ្នកជិតខាងជួយទាន់ពេល|swap in clean heirloom silk lent by a neighbour
+B ក្មេងៗចាក់ភ្លេងច្រឡំបទ|kids queuing up the wrong song|សើចសប្បាយ ហើយចាក់ភ្លេងការបុរាណឡើងវិញ|laugh together and switch to the classic wedding tune
+# home@dawn|clear|happy|រៀបចំ{a}មុនថ្ងៃរះ|Preparing {a} at Dawn|plate:.3
+n|ព្រឹកថ្ងៃរៀបការ គ្រួសារជុំគ្នារៀបចំ{a}យ៉ាងសប្បាយ។|On wedding morning, family gathered happily for the {a}.|h:carry f:nod
+f|ថ្ងៃនេះជាថ្ងៃសំខាន់បំផុត ត្រូវរៀបចំឱ្យល្អឥតខ្ចោះ!|Today matters so much — let us make every detail shine!|f:cheer!happy
+n|តែពេលជិតចេញដំណើរ ស្រាប់តែជួបរឿង៖ {b}។|Right before leaving, a sudden hiccup struck: {b}.|h:shock!confused
+C រោងការល្អមិនមែនល្អតែគ្រឿងទេ គឺចិត្ត៖ {r}។|A blessed wedding shines from warm hearts: {r}.
+J ទាក់ទងអ្នកជិតខាង និងចាស់ទុំភូមិមកជួយគ្នា។|Invite caring neighbours and elders to lend a hand.|
+K អ្នកភូមិទាំងអស់សប្បាយចិត្តជួយតុបតែងឡើងវិញ។|Whole families pitched in joyfully to make it shine.|
+D ព្រះអាទិត្យឡើងខ្ពស់ ហើយក្បួនហែជិតចាប់ផ្តើម។|The sun rose high as the procession hour arrived.|
+# garden@day|wind|funny|ប្រញាប់តុបតែងផ្កាសើច|Rushing the Floral Garland|flowers:.5
+n|{h} និង {f} ប្រញាប់រត់ចេញ ជំពប់ដួលក្បែរកញ្ជើផ្កា!|{h} and {f} hurried past and tumbled by the flowers!|h:trip_fall!shy f:laugh!happy
+f|ហាហា! ថ្ងៃការក៏នៅតែកំប្លែងដូចកាលនៅតូច!|Haha! Even on wedding day we tumble like kids!|f:laugh!happy
+# khmer_wedding@dusk|clear|happy|ពិធីចងដៃដ៏កក់ក្តៅ|The Warm Blessing Ceremony|lamp:.6 drum:.3
+CHANGE
+h|គ្រប់យ៉ាងរួចរាល់! យើង{r}!|Everything is ready! We {r}!|h:bow_respect!happy f:hug!love
+n|គ្រប់គ្នាចងដៃជូនពរ និងទះដៃសប្បាយពេញរោងការ។|Everyone tied blessing threads and clapped with joy.|e:clap!happy h:dance!happy
+R ពិធី{a}បានចងភ្ជាប់គ្រួសារទាំងពីរឱ្យសុខចម្រើន។|The {a} united both families in warmth and blessing.|
+`,
 };

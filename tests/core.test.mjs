@@ -2940,3 +2940,37 @@ test('Phase 1.3 batch 3: detective, karma_tale, cooking_battle have >=10 scenes,
     assert.equal(stExt.chapters.length, st5.chapters.length, `${genre} must not append unrelated arcs when exhausted`);
   }
 });
+
+test('Phase 1.3 batch 4 (all 12 genres complete): time_travel, zombie_survival, wedding_drama have >=10 scenes, stay in-genre, and ALL 25 genres have plots', async () => {
+  const { GENRES, ARCS } = await import('../public/js/stories.js');
+  const { hasPlots, storiesLeft } = await import('../public/js/newstory.js');
+  const { createStory, extendStory, checkStory, arcsLeft } = await import('../public/js/story.js');
+  const { createStoryForMinutes } = await import('../public/js/story-minutes.js');
+
+  const unrelatedArcTitles = new Set(Object.values(ARCS).map(a => a.title[0]));
+  const seeded = seed => { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; }; };
+
+  for (const genre of ['time_travel', 'zombie_survival', 'wedding_drama']) {
+    assert.equal(hasPlots(genre), true, `${genre} should have its own plot pool`);
+    assert.ok(storiesLeft(genre, {}) >= 100, `${genre} should offer >= 100 unique stories`);
+    const st = createStory({ genre, arcs: 2, memory: {}, rand: seeded(500 + genre.length) });
+    assert.ok(st.scenes.length >= 10, `${genre} should produce >= 10 scenes, got ${st.scenes.length}`);
+    assert.deepEqual(checkStory(st), [], `${genre} generated story failed checkStory()`);
+
+    const st5 = createStoryForMinutes({ genre, minutes: 5, memory: {}, rand: seeded(111) });
+    assert.ok(st5.scenes.length >= 18, `${genre} 5-minute story should have >= 18 scenes`);
+    for (const ch of st5.chapters) {
+      assert.ok(!unrelatedArcTitles.has(ch.km), `${genre} appended unrelated arc: ${ch.km}`);
+    }
+    assert.equal(arcsLeft(st5), 0, `${genre} should report 0 arcs left once its own plots are used`);
+    const stExt = extendStory(st5, 1, {});
+    assert.equal(stExt.chapters.length, st5.chapters.length, `${genre} must not append unrelated arcs when exhausted`);
+  }
+
+  for (const g of Object.keys(GENRES)) {
+    assert.equal(hasPlots(g), true, `Every genre (${g}) must now have its own multi-plot pool`);
+  }
+  const wRand = seeded(500 + 'wedding_drama'.length);
+  const wSt = createStory({ genre: 'wedding_drama', arcs: 2, memory: {}, rand: wRand });
+  assert.notEqual(wSt.cast.h.gender, wSt.cast.f.gender, 'wedding_drama leads h/f should have complementary genders');
+});
