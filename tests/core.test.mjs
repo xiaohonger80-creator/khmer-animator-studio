@@ -3203,3 +3203,38 @@ test('Phase 3.1: optional 4-step Simple Mode is wired cleanly without deleting P
     assert.ok(html.includes(`id="${id}"`), `Missing preserved DOM id #${id}`);
   }
 });
+
+test('Phase 3.4: Story Studio bridge maps all wp_kh_* landmarks onto valid Story Studio sets', async () => {
+  const { mapKhmerPlaceForStoryStudio, toTwenty4Story } = await import('../lib/story-studio-bridge.js');
+  const { WORLD_PLACES_LIST } = await import('../public/js/world-pack-data.js');
+  const validSets = new Set([
+    'village', 'field', 'garden', 'farm', 'orchard', 'market', 'nightmarket',
+    'forest', 'river', 'beach', 'mountain', 'school', 'temple', 'road', 'city',
+    'park', 'cemetery', 'palace', 'home', 'kitchen', 'classroom', 'office', 'cave', 'space',
+  ]);
+
+  assert.equal(mapKhmerPlaceForStoryStudio('wp_kh_preahvihear_mystic'), 'temple');
+  assert.equal(mapKhmerPlaceForStoryStudio('wp_kh_kratie_golden'), 'river');
+  assert.equal(mapKhmerPlaceForStoryStudio('wp_kh_angkor_dawn'), 'temple');
+  assert.equal(mapKhmerPlaceForStoryStudio('wp_kh_pubstreet_neon'), 'nightmarket');
+  assert.equal(mapKhmerPlaceForStoryStudio('wp_kh_kampot_golden'), 'farm');
+  assert.equal(mapKhmerPlaceForStoryStudio('wp_kh_battambang_dawn'), 'field');
+  assert.equal(mapKhmerPlaceForStoryStudio('market'), 'market');
+
+  const khPlaces = WORLD_PLACES_LIST.filter(p => p.key.startsWith('wp_kh_'));
+  assert.ok(khPlaces.length >= 100, `Expected >=100 wp_kh_* places, got ${khPlaces.length}`);
+  for (const p of khPlaces) {
+    const mapped = mapKhmerPlaceForStoryStudio(p.key);
+    assert.ok(validSets.has(mapped), `${p.key} mapped to invalid set: ${mapped}`);
+    assert.ok(!mapped.startsWith('wp_kh_'), `${p.key} leaked raw wp_kh_* key`);
+  }
+
+  const converted = toTwenty4Story({
+    title: { km: 'តេស្ត' },
+    cast: { h: { look: 'farmer' } },
+    scenes: [
+      { place: 'wp_kh_preahvihear_mystic', time: 'dusk', actors: [{ role: 'h', x: 0 }], beats: [{ who: 'h', km: 'សួស្តី។', en: 'Hello.' }] },
+    ],
+  });
+  assert.equal(converted.scenes[0].place, 'temple');
+});
