@@ -152,7 +152,7 @@ export function parseText(text, known = []) {
     if ((m = CAST.exec(bare)) && !scene_started()) { mode = 'cast'; if (m[1]) for (const n of m[1].split(/[,،;]|\s+និង\s+/)) { const k = /^([^(]+?)\s*(?:\((.*)\))?$/.exec(n.trim()); if (k && k[1].length < 30) about[k[1].trim()] = k[2] || ''; } continue; }
     if (SKIP.test(bare)) { if (!/^[-–—=_*•\s]+$/.test(bare)) mode = ''; continue; }
     if ((m = META.exec(bare))) { const v = first(VIEW, m[1], null); if (v) cam = v; else scene().note += ' ' + m[1]; continue; }
-    if (mode === 'cast' && (m = /^(?:[០-៩\d]+[.)៖]\s*)?([^៖:(–—]{1,28}?)\s*(?:[:៖(–—]|\s-\s)\s*(.*)$/.exec(s)) && !/[«“"]/.test(m[2])) { let n = m[1].trim(), d = m[2]; if (MAIN.test(n)) { const k = /^([^,(–—\-៖:។]{1,24})(.*)$/.exec(d); if (k) { n = k[1].replace(/^ឈ្មោះ\s*/, '').trim(); d = k[2]; } } about[n] = d; continue; }
+    if (mode === 'cast' && (m = /^(?:[០-៩\d]+[.)៖]\s*)?([^៖:(–—|]{1,28}?)\s*(?:[:៖(–—|]|\s-\s)\s*(.*)$/.exec(s)) && !/[«“"]/.test(m[2])) { let n = m[1].trim(), d = m[2].replace(/\)$/, '').trim(); if (MAIN.test(n)) { const k = /^([^,(–—\-៖:។|]{1,24})(.*)$/.exec(d); if (k) { n = k[1].replace(/^ឈ្មោះ\s*/, '').trim(); d = k[2]; } } about[n] = d; continue; }
     if (mode === 'cast' && s.length < 28 && !/[។!?]/.test(s)) { about[s] = ''; continue; }
     mode = '';
     if (head && !title && !eps.length) { title = unquote(s); continue; }
@@ -188,16 +188,21 @@ export function parseText(text, known = []) {
 // Decides who plays which role. `base` is the cast of the story being continued.
 const MORE = { oldm: ['grandpa', 'grandpa2'], oldf: ['grandma', 'grandma2'], m: ['man', 'father', 'man2', 'farmer'], f: ['woman', 'mother', 'woman2'], ym: ['boy', 'kid', 'sporty', 'farmer', 'man'], yf: ['girl', 'kidf', 'girl2', 'sportyf', 'woman'] };
 export function castText(p, base) {
-  const out = {}, rest = p.people.map(x => ({ name: x.name, look: x.look, girl: x.girl, alias: [...new Set(x.alias)], noun: x.noun }));
+  const out = {}, rest = p.people.map(x => ({ name: x.name, look: x.look, girl: x.girl, genderUncertain: Boolean(x.genderUncertain && !x.explicitCast), alias: [...new Set(x.alias)], noun: x.noun }));
   if (base) for (const [r, c] of Object.entries(base)) {
     const km = c.name.km, n = rest.find(x => [x.name, ...x.alias].some(y => y === km || y === c.name.en)) || rest.find(x => x.name.length > 2 && (km.includes(x.name) || x.name.includes(km))) || rest.find(x => x.noun && kind(x.noun) === kind(c.look) && Object.values(base).filter(y => kind(y.look) === kind(c.look)).length === 1);
-    if (n) rest.splice(rest.indexOf(n), 1); out[r] = { name: km, alias: n ? [n.name, ...n.alias] : [], look: c.look, girl: c.gender === 'f', fixed: true };
+    if (n) rest.splice(rest.indexOf(n), 1); out[r] = { name: km, alias: n ? [n.name, ...n.alias] : [], look: c.look, girl: c.gender === 'f', genderUncertain: false, fixed: true };
   }
   const put = (r, c) => { if (!c || out[r]) return; rest.splice(rest.indexOf(c), 1); out[r] = c; };
   put('h', p.people[0]?.main && rest.find(c => c.name === p.people[0].name)); put('h', rest.find(c => !/^old/.test(kind(c.look)) && !c.noun) || rest[0]); put('e', rest.find(c => /^old|^[mf]$/.test(kind(c.look)))); for (const r of ['f', 'x', 'a', 'b', 'c', 'd', 'g', 'k', 'e']) put(r, rest[0]);
-  if (!out.h) out.h = { name: 'តួឯក', look: 'boy', alias: [], girl: false };
+  if (!out.h) out.h = { name: 'តួឯក', look: 'boy', alias: [], girl: false, genderUncertain: true };
   const used = new Set(Object.values(out).filter(c => c.fixed).map(c => c.look)); // no two people look the same while there is a choice
-  for (const c of Object.values(out).filter(c => !c.fixed).sort((a, b) => !a.look - !b.look)) { const want = c.look || (c.girl ? 'girl' : 'boy'); c.look = !used.has(want) ? want : (MORE[kind(want)] || []).find(l => !used.has(l)) || want; used.add(c.look); }
+  for (const c of Object.values(out).filter(c => !c.fixed).sort((a, b) => !a.look - !b.look)) {
+    if (!c.look && (c.girl === null || c.girl === undefined)) c.genderUncertain = true;
+    const want = c.look || (c.girl ? 'girl' : 'boy');
+    c.look = !used.has(want) ? want : (MORE[kind(want)] || []).find(l => !used.has(l)) || want;
+    used.add(c.look);
+  }
   return { cast: Object.fromEntries(ROLES.filter(r => out[r]).map(r => [r, out[r]])), left: rest.map(c => c.name) };
 }
 

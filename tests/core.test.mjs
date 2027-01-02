@@ -3063,3 +3063,25 @@ test('Phase 2.1: 150-scene JSON imports/saves/reopens/compiles intact, >600 repo
     deleteBatchState(savedId);
   }
 });
+
+test('Phase 2.2: pasted text flags uncertain gender (ពៅ), maps creatures (នាគ/យក្ស/ទេវតា), and parses optional cast block', async () => {
+  const { parseText, castText } = await import('../public/js/paste.js');
+
+  const pt = parseText('ឈុត ១៖ ព្រៃ\nពៅ៖ ទៅមុខទៀត!\nនាគ៖ ឈប់សិន!');
+  const ct = castText(pt);
+  const pov = Object.values(ct.cast).find(c => c.name === 'ពៅ');
+  const neak = Object.values(ct.cast).find(c => c.name === 'នាគ');
+  assert.ok(pov && pov.genderUncertain === true, `ពៅ must be flagged genderUncertain, got ${JSON.stringify(pov)}`);
+  assert.ok(neak && neak.look === 'khmer_naga', `នាគ must map to khmer_naga, got ${JSON.stringify(neak)}`);
+
+  const pt2 = parseText('តួអង្គ:\nពៅ | ស្រី | 20 | girl2\nយក្ស | ប្រុស | 500 | yak\nទេវតា | ប្រុស | 900 | angel\nឈុត ១៖ ប្រាសាទ\nពៅ៖ តោះទៅ!\nយក្ស៖ ហាមចូល!\nទេវតា៖ កុំភ័យ!');
+  const ct2 = castText(pt2);
+  const pov2 = Object.values(ct2.cast).find(c => c.name === 'ពៅ');
+  const yak2 = Object.values(ct2.cast).find(c => c.name === 'យក្ស');
+  const dev2 = Object.values(ct2.cast).find(c => c.name === 'ទេវតា');
+  assert.equal(pov2?.look, 'girl2');
+  assert.equal(pov2?.girl, true);
+  assert.equal(pov2?.genderUncertain, false);
+  assert.equal(yak2?.look, 'yak');
+  assert.equal(dev2?.look, 'angel');
+});

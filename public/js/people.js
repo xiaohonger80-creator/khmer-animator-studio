@@ -1,4 +1,5 @@
 import { INFO, TALKING, findThings, wordEdges } from './names.js';
+import { LOOKS } from './catalog.js';
 import { isRealKhmerTitle, extractKhmerTitle, analyzeKhmerName, NON_ELDER_TA_NAMES, NON_CHILD_CHAO_WORDS } from './khmer-identity.js';
 // Finds the people of a pasted story: names, "grandpa", "a man", "the children", also in plain prose without any dialogue.
 const seg = new Intl.Segmenter('km', { granularity: 'word' });
@@ -28,6 +29,24 @@ const WORDS = {
   robot_mech: 'មនុស្សយន្តយក្ស|មេកា|mech robot|giant robot', robot_nano: 'មនុស្សយន្តតូច|ណាណូ|nano robot|mini robot',
   robot_cyber: 'មនុស្សយន្តអនាគត|សាយប័រ|cyber robot|android', robot_gold: 'មនុស្សយន្តមាស|golden robot',
   ghost: 'ខ្មោច|វិញ្ញាណ|ghost', robot: 'រ៉ូបូត|មនុស្សយន្ត|robot',
+  khmer_naga: 'នាគរាជ|ព្រះនាគ|នាគ|naga',
+  asian_dragon: 'នាគអាស៊ី|នាគបៃតង|dragon',
+  euro_dragon: 'នាគភ្លើង|fire dragon',
+  ice_dragon: 'នាគទឹកកក|ice dragon|frost dragon',
+  phoenix_myth: 'ហង្សភ្លើង|គ្រុឌភ្លើង|ហង្ស|phoenix',
+  unicorn_myth: 'សេះស្នែងទិព្វ|unicorn',
+  griffin_myth: 'សិង្ហឥន្ទ្រី|griffin',
+  kitsune_myth: 'កញ្ជ្រោងកន្ទុយប្រាំបួន|kitsune',
+  kingkong: 'គីងកុង|ស្វាយក្ស|king ?kong',
+  godzilla: 'ហ្កតស៊ីឡា|godzilla',
+  ap: 'ខ្មោចអាប|អាប|កាសូ|krasue',
+  preta: 'ខ្មោចប្រេត|ប្រេត|preta',
+  prey: 'ខ្មោចព្រាយ|ព្រាយ|prey',
+  mummy: 'ស្តេចម៉ាំមី|ម៉ាំមី|mummy',
+  mummy_queen: 'ព្រះនាងម៉ាំមី|mummy queen',
+  zombie: 'ហ្សុំប៊ី|zombie',
+  vampire: 'វ៉ាំផាយអឺ|បិសាចជញ្ជក់ឈាម|vampire',
+  skeleton: 'គ្រោងឆ្អឹង|skeleton',
   tapos: 'តាបស|ឥសី|hermit|sage|ascetic',
   tapos_elder: 'ឥសីព្រឹទ្ធាចារ្យ|តាបសចាស់|elder sage',
   sil_man: 'អ្នកកាន់សីលប្រុស|ឧបាសក|male layman|precept man',
@@ -98,8 +117,11 @@ function talkingBeasts(beats, about, story) {
 const digits = s => +s.replace(/[០-៩]/g, d => d.charCodeAt(0) - 0x17e0);
 // The look a description asks for: "អាយុ ៧០ ឆ្នាំ", "ក្មេងស្រីឆ្លាត", "an old farmer".
 export function lookOf(desc, girl) {
-  if (!desc) return null; const n = scan(desc, [...HUMANS, ...BEASTS].filter(([, l]) => l.length === 1))[0]?.v[0] || null, fem = n ? isGirl(n) : /ស្រី|នាង|girl|female|woman/i.test(desc) || (girl && !/ប្រុស|\bmale|\bman\b/i.test(desc));
-  const m = /(?:អាយុ|age[d]?)\D{0,8}([០-៩\d]{1,3})|([០-៩\d]{1,3})\s*(?:ឆ្នាំ|years?)/i.exec(desc), age = m ? digits(m[1] || m[2]) : 0;
+  if (!desc) return null;
+  const parts = String(desc).split(/[|,;]/).map(x => x.trim()).filter(Boolean);
+  for (const tok of parts) if (LOOKS.includes(tok)) return tok;
+  const n = scan(desc, [...HUMANS, ...BEASTS].filter(([, l]) => l.length === 1))[0]?.v[0] || null, fem = n ? isGirl(n) : /ស្រី|នាង|girl|female|woman/i.test(desc) || (girl && !/ប្រុស|\bmale|\bman\b/i.test(desc));
+  const m = /(?:អាយុ|age[d]?)\D{0,8}([០-៩\d]{1,3})|([០-៩\d]{1,3})\s*(?:ឆ្នាំ|years?)|(?:^|[|,;\s])([០-៩\d]{1,3})(?:$|[|,;\s])/i.exec(desc), age = m ? digits(m[1] || m[2] || m[3]) : 0;
   if (age && (!n || ['ym', 'yf', 'm', 'f', 'oldm', 'oldf'].includes(kind(n)))) return age >= 55 ? (fem ? 'grandma' : 'grandpa') : age >= 25 ? (n && 'mf'.includes(kind(n)) ? n : fem ? 'woman' : 'man') : age >= 13 ? (fem ? 'girl' : 'boy') : fem ? 'kidf' : 'kid';
   return n || (/កសិករ|farmer/i.test(desc) ? 'farmer' : null);
 }
@@ -137,12 +159,15 @@ export function findPeople(beats, about = {}, known = []) {
   };
 
   for (const [n, d] of Object.entries(about)) {
-    const g = gender(n) ?? (/ស្រី|នាង|girl|female|woman|sister|granddaughter|daughter/i.test(d) ? true : /ប្រុស|boy|male|\bman\b|brother|grandson|son/i.test(d) ? false : undefined);
+    const descGender = /(?:^|[|,;\s(])(?:ស្រី|female|girl|woman|f)(?:$|[|,;\s)])/i.test(d) ? true : /(?:^|[|,;\s(])(?:ប្រុស|male|boy|man|m)(?:$|[|,;\s)])/i.test(d) ? false : undefined;
+    const g = descGender ?? gender(n);
     const descLook = lookOf(d, g);
     const nameLook = own(n) || titled(n)?.look;
-    // Prefer explicit age/gender from description when name is ambiguous or child/grandchild
-    const picked = nameLook && (!descLook || ['grandma', 'grandpa'].includes(nameLook)) ? nameLook : (descLook || nameLook);
-    add(n, { look: picked, girl: g ?? (picked ? isGirl(picked) : undefined), sure: true });
+    const exactLookTok = String(d || '').split(/[|,;]/).map(x => x.trim()).find(tok => LOOKS.includes(tok));
+    // Prefer explicit cast-block look, then description age/gender, then name/title look.
+    const picked = exactLookTok || (nameLook && (!descLook || ['grandma', 'grandpa'].includes(nameLook)) ? nameLook : (descLook || nameLook));
+    const p = add(n, { look: picked, girl: g ?? (picked ? isGirl(picked) : undefined), sure: true });
+    if (descGender !== undefined || exactLookTok) p.explicitCast = true;
   }
   for (const k of known) add(k.name, { look: k.look, girl: gender(k.name), sure: true });
   for (const b of beats) if (b.name && !b.phrase) add(b.name, { look: titled(b.name)?.look || own(b.name), girl: gender(b.name), sure: true }).said++;
@@ -185,7 +210,10 @@ export function findPeople(beats, about = {}, known = []) {
   for (const a of [...people.values()]) { const b = [...people.values()].find(x => x !== a && same(a, x) && !(a.name in about && x.name in about)); if (!b || !people.has(a.name)) continue; const [keep, drop] = a.said > b.said || a.name in about ? [a, b] : [b, a]; keep.alias.push(drop.name, ...drop.alias); keep.said += drop.said; keep.look ||= drop.look; people.delete(drop.name); }
   // "X ជា(ក្មេងប្រុស)" tells the look; "នាង" soon after the name tells the gender
   for (const p of people.values()) if (!p.look) for (const m of story.matchAll(new RegExp(esc(p.name), 'g'))) { const after = story.slice(m.index + p.name.length, m.index + p.name.length + 60).split(/[។!?¶]/), x = /^\s*(?:គឺ)?(?:ជា|is an?|was an?)\s*([\s\S]{2,30})/.exec(after[0]); if (x) { const h = scan(x[1], NOUNS.filter(([, l]) => l.length === 1))[0]; if (h && h.a < 8) { p.look = h.v[0]; break; } } if (p.girl === null && /^\s*(?:នាង|She)(?![ក-៿])/.test(after[1] || '')) p.girl = true; }
-  for (const p of people.values()) if (p.girl === null) p.girl = p.look ? isGirl(p.look) : false;
+  for (const p of people.values()) {
+    if (p.girl === null && p.look) p.girl = isGirl(p.look);
+    else if (p.girl === null && !p.look) p.genderUncertain = true;
+  }
 
   // plain words for people: the same person as a named one when that is clear, otherwise somebody new
   const lines = [...prose, ...beats.filter(b => b.hint && !b.phrase).map(b => b.hint)], named = [...people.values()], group = new Map();
