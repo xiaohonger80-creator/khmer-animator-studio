@@ -1883,30 +1883,99 @@ test('Desktop auto-updater v1.1.9: detached WMI script waits, avoids blind /T ki
   assert.ok(issSrc.includes('CloseRunningStudio(False);') && issSrc.includes('CloseRunningStudio(True);'), 'InitializeSetup must not expand {app} before initialization');
 });
 
-test('500+ line TTS never hits local 429 and auto-waits/retries until complete or user Cancel', async () => {
+test('500+ line TTS never hits local 429, stops on permanent errors, caps transient retries at 3 rounds, and supports partial retry', async () => {
   const { checkRateLimit } = await import('../lib/perf-scale.js');
   const localReq = { headers: {}, socket: { remoteAddress: '127.0.0.1' } };
   for (let i = 0; i < 2000; i++) {
     assert.equal(checkRateLimit(localReq, 'tts', { max: 120 }), true, `Local TTS blocked at req #${i}`);
   }
   const prevOAC = globalThis.OfflineAudioContext;
-  if (!prevOAC) globalThis.OfflineAudioContext = class {};
-  let isTransientTtsError;
+  const prevFetch = globalThis.fetch;
+  if (!prevOAC) globalThis.OfflineAudioContext = class {
+    async decodeAudioData() {
+      const pcm = new Float32Array(48000);
+      for (let i = 0; i < pcm.length; i++) pcm[i] = Math.sin(i * 0.05) * 0.25;
+      return { getChannelData: () => pcm };
+    }
+  };
+  let audioMod;
   try {
-    ({ isTransientTtsError } = await import('../public/js/audio.js'));
+    audioMod = await import('../public/js/audio.js');
+    const { isTransientTtsError, isPermanentTtsError, loadVoices, MAX_TRANSIENT_RETRY_ROUNDS } = audioMod;
+    assert.equal(MAX_TRANSIENT_RETRY_ROUNDS, 3);
+    assert.equal(isTransientTtsError('សំណើច្រើនពេក សូមរង់ចាំបន្តិច', 429), true);
+    assert.equal(isTransientTtsError('HTTP 502 Bad Gateway', 502), true);
+    assert.equal(isTransientTtsError('Failed to fetch', 0), true);
+    assert.equal(isTransientTtsError('អស់ Quota ប្រចាំថ្ងៃ', 429), false);
+    assert.equal(isPermanentTtsError('Unauthorized', 401), true);
+    assert.equal(isPermanentTtsError('Forbidden', 403), true);
+    assert.equal(isPermanentTtsError('Python edge_tts not installed', 500), true);
+    assert.equal(isPermanentTtsError('spawn python ENOENT', 500), true);
+    assert.equal(isPermanentTtsError('TTS daemon exited repeatedly', 500), true);
+    assert.equal(isTransientTtsError('Python edge_tts not installed', 500), false);
+    assert.equal(isTransientTtsError('spawn python ENOENT', 500), false);
+
+    const miniStory = {
+      cast: { h: { look: 'boy', gender: 'm' } },
+      scenes: [{ id: 's1', beats: [
+        { id: 'b1', who: 'h', km: 'សួស្តីអ្នកទាំងអស់គ្នា ថ្ងៃនេះសប្បាយណាស់។', en: 'Hello everyone today is happy.' },
+        { id: 'b2', who: 'h', km: 'យើងទៅរៀនជាមួយគ្នា នៅសាលាភូមិ។', en: 'Let us go study together at school.' },
+      ] }],
+    };
+
+    // 1. Permanent 403 stops immediately with zero retry rounds
+    let calls = 0;
+    globalThis.fetch = async url => {
+      if (String(url).includes('status') || String(url).includes('cache-batch')) return new Response(JSON.stringify({ hits: [] }), { status: 200 });
+      calls++;
+      return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 });
+    };
+    const r403 = await loadVoices(miniStory, 'km', 'f', () => {}, () => false, null, { retryDelaysMs: [1] });
+    assert.equal(r403.permanentError, true);
+    assert.equal(r403.roundsUsed, 0);
+    assert.equal(r403.failed.length, 2);
+    assert.equal(calls, 1, `403 must stop on first attempt, got ${calls}`);
+
+    // 2. Transient 503 caps at exactly 3 retry rounds
+    calls = 0;
+    globalThis.fetch = async url => {
+      if (String(url).includes('status') || String(url).includes('cache-batch')) return new Response(JSON.stringify({ hits: [] }), { status: 200 });
+      calls++;
+      return new Response(JSON.stringify({ error: 'Service Unavailable' }), { status: 503 });
+    };
+    const r503 = await loadVoices(miniStory, 'km', 'f', () => {}, () => false, null, { retryDelaysMs: [1, 1, 1] });
+    assert.equal(r503.permanentError, false);
+    assert.equal(r503.roundsUsed, 3);
+    assert.equal(r503.failed.length, 2);
+    assert.ok(r503.lastError.includes('Service Unavailable'));
+
+    // 3. Partial retry fetches ONLY the missing line while preserving existing clips
+    const fetchedTexts = [];
+    const existing = new Map([['b1', { pcm: new Float32Array(100), env: new Float32Array(10), dur: 0.5 }]]);
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('status') || String(url).includes('cache-batch')) return new Response(JSON.stringify({ hits: [] }), { status: 200 });
+      if (String(url).includes('batch-synth')) {
+        const body = JSON.parse(init.body);
+        fetchedTexts.push(...body.items.map(x => x.text));
+        return new Response(JSON.stringify({ results: body.items.map(() => ({ ok: true, b64: 'AAAA', engineUsed: 'builtin-neural' })) }), { status: 200 });
+      }
+      return new Response(new ArrayBuffer(64), { status: 200, headers: { 'X-TTS-Engine': 'builtin-neural' } });
+    };
+    const rPart = await loadVoices(miniStory, 'km', 'f', () => {}, () => false, null, { existingClips: existing, retryIds: ['b2'], retryDelaysMs: [1] });
+    assert.equal(rPart.failed.length, 0);
+    assert.equal(rPart.clips.size, 2);
+    assert.deepEqual(fetchedTexts, [miniStory.scenes[0].beats[1].km]);
   } finally {
+    globalThis.fetch = prevFetch;
     if (prevOAC === undefined) delete globalThis.OfflineAudioContext;
     else globalThis.OfflineAudioContext = prevOAC;
   }
-  assert.equal(isTransientTtsError('សំណើច្រើនពេក សូមរង់ចាំបន្តិច', 429), true);
-  assert.equal(isTransientTtsError('HTTP 502 Bad Gateway', 502), true);
-  assert.equal(isTransientTtsError('Failed to fetch', 0), true);
-  assert.equal(isTransientTtsError('អស់ Quota ប្រចាំថ្ងៃ', 429), false);
 
   const audioSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/audio.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(process.cwd(), 'public/js/app.js'), 'utf8');
   const srvSrc = fs.readFileSync(path.join(process.cwd(), 'server.js'), 'utf8');
-  assert.ok(!audioSrc.includes('failed.length < total'), 'Must retry even when all lines hit transient error');
-  assert.ok(audioSrc.includes('while (failed.length && !cancelled() && !quotaExhausted)') && audioSrc.includes('sleepCancellable('));
+  assert.ok(audioSrc.includes('while (failed.length && round < maxRetryRounds && !cancelled() && !quotaExhausted && !permanentError)'));
+  assert.ok(appSrc.includes('startSilentPreview') && appSrc.includes('retryOnly') && appSrc.includes('isExportReady'));
   assert.ok(srvSrc.includes("res.setHeader('Retry-After', '3')"));
 });
 

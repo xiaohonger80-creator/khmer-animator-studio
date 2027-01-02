@@ -175,16 +175,24 @@ async function sleepCancellable(ms, cancelled = null) {
   return !cancelled?.();
 }
 
-export function isTransientTtsError(msg = '', status = 0) {
-  if ([408, 425, 429, 500, 502, 503, 504].includes(Number(status))) {
-    return !/អស់ Quota ប្រចាំថ្ងៃ/i.test(String(msg || ''));
-  }
-  return /សំណើច្រើនពេក|too many|rate.?limit|busy|queue|timeout|timed out|failed to fetch|network|econnreset|etimedout|socket|502|503|504|429/i.test(String(msg || ''))
-    && !/អស់ Quota ប្រចាំថ្ងៃ/i.test(String(msg || ''));
+export const MAX_FETCH_TRANSIENT_ATTEMPTS = 3;
+export const MAX_TRANSIENT_RETRY_ROUNDS = 3;
+
+export function isPermanentTtsError(msg = '', status = 0) {
+  const code = Number(status) || 0;
+  if ([400, 401, 403, 404, 422].includes(code)) return true;
+  const text = String(msg || '');
+  return /unauthorized|forbidden|invalid.?api.?key|missing.?engine|engine.?missing|not.?installed|no.?such.?file|enoent|module.?not.?found|modulenotfounderror|importerror|daemon.?exit|exited.?repeatedly|crash.?loop|អស់ Quota ប្រចាំថ្ងៃ|daily.?quota|license.?invalid|permission.?denied|disabled/i.test(text);
 }
 
-// Zero-socket-hold async TTS fetch with automatic wait & retry on transient/429 errors:
-// frees Chrome's 6-connection HTTP/1.1 limit immediately and ONLY stops when cancelled by the user!
+export function isTransientTtsError(msg = '', status = 0) {
+  if (isPermanentTtsError(msg, status)) return false;
+  if ([408, 425, 429, 500, 502, 503, 504].includes(Number(status))) return true;
+  return /សំណើច្រើនពេក|too many|rate.?limit|busy|queue|timeout|timed out|failed to fetch|network|econnreset|etimedout|socket|502|503|504|429/i.test(String(msg || ''));
+}
+
+// Zero-socket-hold async TTS fetch with bounded retries:
+// stops immediately on permanent errors (401/403/missing engine/daemon crash) and caps transient retries at 3 attempts.
 async function fetchVoxAudio(payload, cancelled = null, onWait = null) {
   let attempt = 0;
   while (!cancelled?.()) {
@@ -197,14 +205,14 @@ async function fetchVoxAudio(payload, cancelled = null, onWait = null) {
         if (!r.ok) {
           const errJson = await r.json().catch(() => ({}));
           const msg = errJson.error || 'TTS HTTP ' + r.status;
-          if (isTransientTtsError(msg, r.status)) {
+          if (isTransientTtsError(msg, r.status) && attempt < MAX_FETCH_TRANSIENT_ATTEMPTS) {
             attempt++;
-            const waitMs = min(12_000, max(1200, (Number(r.headers?.get?.('Retry-After')) * 1000) || Number(errJson.retryAfterMs) || (1500 * attempt)));
-            onWait?.(`⏳ ${msg} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញស្វ័យប្រវត្តិ (លើកទី ${attempt})`);
+            const waitMs = min(6_000, max(600, (Number(r.headers?.get?.('Retry-After')) * 1000) || Number(errJson.retryAfterMs) || (1000 * attempt)));
+            onWait?.(`⏳ ${msg} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញ (${attempt}/${MAX_FETCH_TRANSIENT_ATTEMPTS})`);
             if (!(await sleepCancellable(waitMs, cancelled))) throw new Error('cancelled');
             continue;
           }
-          throw new Error(msg);
+          throw Object.assign(new Error(msg), { status: r.status, permanent: isPermanentTtsError(msg, r.status) });
         }
         const eng = r.headers?.get?.('X-TTS-Engine') || '';
         return { pcm: (await decoder.decodeAudioData(await r.arrayBuffer())).getChannelData(0), engineUsed: eng };
@@ -217,32 +225,33 @@ async function fetchVoxAudio(payload, cancelled = null, onWait = null) {
       if (r.status !== 202) {
         const errJson = await r.json().catch(() => ({}));
         const msg = errJson.error || 'TTS HTTP ' + r.status;
-        if (isTransientTtsError(msg, r.status)) {
+        if (isTransientTtsError(msg, r.status) && attempt < MAX_FETCH_TRANSIENT_ATTEMPTS) {
           attempt++;
-          const waitMs = min(12_000, max(1200, (Number(r.headers?.get?.('Retry-After')) * 1000) || Number(errJson.retryAfterMs) || (1500 * attempt)));
-          onWait?.(`⏳ ${msg} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញស្វ័យប្រវត្តិ (លើកទី ${attempt})`);
+          const waitMs = min(6_000, max(600, (Number(r.headers?.get?.('Retry-After')) * 1000) || Number(errJson.retryAfterMs) || (1000 * attempt)));
+          onWait?.(`⏳ ${msg} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញ (${attempt}/${MAX_FETCH_TRANSIENT_ATTEMPTS})`);
           if (!(await sleepCancellable(waitMs, cancelled))) throw new Error('cancelled');
           continue;
         }
-        throw new Error(msg);
+        throw Object.assign(new Error(msg), { status: r.status, permanent: isPermanentTtsError(msg, r.status) });
       }
     } catch (netErr) {
       if (netErr?.message === 'cancelled' || cancelled?.()) throw new Error('cancelled');
+      if (netErr?.permanent) throw netErr;
       const msg = netErr?.message || String(netErr);
-      if (isTransientTtsError(msg, 0)) {
+      if (isTransientTtsError(msg, netErr?.status || 0) && attempt < MAX_FETCH_TRANSIENT_ATTEMPTS) {
         attempt++;
-        const waitMs = min(12_000, 1500 * attempt);
-        onWait?.(`⏳ កំពុងរង់ចាំការភ្ជាប់សម្លេង ${Math.ceil(waitMs / 1000)}s... (លើកទី ${attempt})`);
+        const waitMs = min(6_000, 1000 * attempt);
+        onWait?.(`⏳ កំពុងរង់ចាំការភ្ជាប់សម្លេង ${Math.ceil(waitMs / 1000)}s... (${attempt}/${MAX_FETCH_TRANSIENT_ATTEMPTS})`);
         if (!(await sleepCancellable(waitMs, cancelled))) throw new Error('cancelled');
         continue;
       }
-      throw netErr;
+      throw Object.assign(new Error(msg), { status: netErr?.status || 0, permanent: isPermanentTtsError(msg, netErr?.status || 0) });
     }
 
     const { jobId } = await r.json();
     if (!jobId) throw new Error('Server returned no TTS jobId');
 
-    const deadline = Date.now() + 180_000;
+    const deadline = Date.now() + 90_000;
     let pollMs = 60;
     let timedOut = false;
     while (Date.now() < deadline) {
@@ -262,8 +271,8 @@ async function fetchVoxAudio(payload, cancelled = null, onWait = null) {
         if (!audioUrl) throw new Error('TTS job completed without audioUrl');
         const ar = await fetch(audioUrl);
         if (!ar.ok) {
-          if (isTransientTtsError('', ar.status)) { timedOut = true; break; }
-          throw new Error('Failed to download cached TTS audio HTTP ' + ar.status);
+          if (isTransientTtsError('', ar.status) && attempt < MAX_FETCH_TRANSIENT_ATTEMPTS) { attempt++; timedOut = true; break; }
+          throw Object.assign(new Error('Failed to download cached TTS audio HTTP ' + ar.status), { status: ar.status, permanent: isPermanentTtsError('', ar.status) });
         }
         const eng = job.result?.engineUsed || ar.headers?.get?.('X-TTS-Engine') || '';
         const fallbackUsed = Boolean(job.result?.fallbackUsed);
@@ -271,21 +280,22 @@ async function fetchVoxAudio(payload, cancelled = null, onWait = null) {
       }
       if (job.status === 'failed' || job.status === 'cancelled') {
         const msg = job.error || 'TTS job failed';
-        if (isTransientTtsError(msg, 0)) {
+        if (isTransientTtsError(msg, 0) && attempt < MAX_FETCH_TRANSIENT_ATTEMPTS) {
           attempt++;
-          const waitMs = min(12_000, 1800 * attempt);
-          onWait?.(`⏳ ${msg.slice(0, 80)} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញ`);
+          const waitMs = min(6_000, 1200 * attempt);
+          onWait?.(`⏳ ${msg.slice(0, 80)} — រង់ចាំ ${Math.ceil(waitMs / 1000)}s រួចសាកវិញ (${attempt}/${MAX_FETCH_TRANSIENT_ATTEMPTS})`);
           if (!(await sleepCancellable(waitMs, cancelled))) throw new Error('cancelled');
           timedOut = true;
           break;
         }
-        throw new Error(msg);
+        throw Object.assign(new Error(msg), { permanent: isPermanentTtsError(msg, 0) });
       }
     }
     if (!timedOut) {
+      if (attempt >= MAX_FETCH_TRANSIENT_ATTEMPTS) throw new Error('TTS job timed out');
       attempt++;
-      onWait?.(`⏳ TTS job យឺត — កំពុងសាកម្តងទៀតស្វ័យប្រវត្តិ (លើកទី ${attempt})`);
-      if (!(await sleepCancellable(2000, cancelled))) throw new Error('cancelled');
+      onWait?.(`⏳ TTS job យឺត — កំពុងសាកម្តងទៀត (${attempt}/${MAX_FETCH_TRANSIENT_ATTEMPTS})`);
+      if (!(await sleepCancellable(1200, cancelled))) throw new Error('cancelled');
     }
   }
   throw new Error('cancelled');
@@ -661,8 +671,11 @@ async function detectTransportInfo(speedProfile) {
   return { concurrency: max(8, min(32, Number(speedProfile?.maxParallelLocal) || 24)), voxOnline: false, isBuiltin: true, isVoxCpm: false, isHybrid: false, provider: 'edge', keyCount: 0 };
 }
 
-export async function loadVoices(story, lang, narrator, onProgress, cancelled, onStatus = null) {
-  const clips = new Map();
+export async function loadVoices(story, lang, narrator, onProgress, cancelled, onStatus = null, opts = {}) {
+  const clips = new Map(opts?.existingClips instanceof Map ? opts.existingClips : []);
+  const retryIdSet = opts?.retryIds ? new Set(opts.retryIds) : null;
+  const maxRetryRounds = Math.max(0, Number.isFinite(Number(opts?.maxRetryRounds)) ? Number(opts.maxRetryRounds) : MAX_TRANSIENT_RETRY_ROUNDS);
+  const retryDelays = Array.isArray(opts?.retryDelaysMs) && opts.retryDelaysMs.length ? opts.retryDelaysMs : [2000, 4000, 6000];
   const prefs = getStoryVoicePrefs();
   const profile = prefs.speedProfile || { steps: 5, batchMaxBeats: 20, batchMaxChars: 1400, groupByEmotion: false, maxParallelCloud: 2, maxParallelLocal: 8 };
 
@@ -714,16 +727,20 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
   const total = allJobs.length;
   let done = 0;
   const uncached = [];
-  // 0ms instant hit for in-memory cached beats (strictly matching per-job provider!)
+  // 0ms instant hit for already-supplied clips or in-memory cached beats (strictly matching per-job provider!)
   for (const job of allJobs) {
-    if (clipCache.has(job.cacheKey)) {
+    if (clips.has(job.b.id) && (!retryIdSet || !retryIdSet.has(job.b.id))) {
+      onProgress(++done / total, done, total);
+    } else if (clipCache.has(job.cacheKey) && (!retryIdSet || !retryIdSet.has(job.b.id))) {
       clips.set(job.b.id, clipCache.get(job.cacheKey));
+      onProgress(++done / total, done, total);
+    } else if (retryIdSet && !retryIdSet.has(job.b.id)) {
       onProgress(++done / total, done, total);
     } else {
       uncached.push(job);
     }
   }
-  if (!uncached.length || cancelled()) return { clips, failed: [] };
+  if (!uncached.length || cancelled()) return { clips, failed: [], failedDetails: [], lastError: '', permanentError: false, quotaExhausted: false, roundsUsed: 0 };
 
   // Parallel server disk/RAM cache pre-check split cleanly by per-job provider (Edge + VoxCPM2)!
   const serverHits = new Set();
@@ -800,6 +817,52 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
   const failed = [];
   let lastError = '';
   let quotaExhausted = false;
+  let permanentError = false;
+  let daemonExitHits = 0;
+  const recordJobError = (it, e, status = 0) => {
+    const msg = e?.message || String(e || 'TTS error');
+    lastError = msg;
+    it._err = msg;
+    if (/អស់ Quota ប្រចាំថ្ងៃ|daily.?quota/i.test(msg)) quotaExhausted = true;
+    if (/daemon.?exit|exited.?repeatedly|crash.?loop|enoent/i.test(msg)) {
+      daemonExitHits++;
+      if (daemonExitHits >= 2 || /enoent|not.?installed|exited.?repeatedly/i.test(msg)) permanentError = true;
+    }
+    if (e?.permanent || isPermanentTtsError(msg, status || e?.status || 0)) permanentError = true;
+  };
+  const finalizeResult = (roundUsed = 0) => {
+    const seen = new Set();
+    const uniqueFailed = [];
+    for (const it of failed) {
+      if (!clips.has(it.b.id) && !seen.has(it.b.id)) {
+        seen.add(it.b.id);
+        uniqueFailed.push(it);
+      }
+    }
+    if (permanentError || quotaExhausted || cancelled()) {
+      for (const it of uncached) {
+        if (!clips.has(it.b.id) && !seen.has(it.b.id)) {
+          seen.add(it.b.id);
+          if (!it._err) it._err = lastError;
+          uniqueFailed.push(it);
+        }
+      }
+    }
+    return {
+      clips,
+      failed: uniqueFailed.map(x => x.b),
+      failedDetails: uniqueFailed.map(x => ({
+        id: x.b.id,
+        who: x.b.who,
+        text: String(x.req?.text || '').slice(0, 70),
+        reason: x._err || lastError || 'TTS error',
+      })),
+      lastError,
+      permanentError,
+      quotaExhausted,
+      roundsUsed: roundUsed,
+    };
+  };
 
   // Pull server-cached beats first at high concurrency (<2ms each from RAM/disk cache)
   if (warmJobs.length && !cancelled()) {
@@ -817,7 +880,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
     };
     await Promise.all(Array.from({ length: min(12, warmJobs.length) }, warmWorker));
   }
-  if (!coldJobs.length || cancelled()) return { clips, failed: [] };
+  if (!coldJobs.length || cancelled()) return finalizeResult(0);
 
   voxTotalCount = coldJobs.filter(j => j.req.provider === 'voxcpm').length;
   hasVoxJobs = voxTotalCount > 0;
@@ -853,7 +916,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
     };
 
     const runBulkChunk = async chunk => {
-      if (cancelled() || batchDisabled) { for (const it of chunk) bulkFailedSet.add(it); return; }
+      if (cancelled() || batchDisabled || permanentError || quotaExhausted) { for (const it of chunk) bulkFailedSet.add(it); return; }
       try {
         const resp = await fetch('/api/edge-tts/batch-synth', {
           method: 'POST',
@@ -872,7 +935,12 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
           signal: AbortSignal.timeout(95_000),
         });
         if (resp.status === 404) { batchDisabled = true; for (const it of chunk) bulkFailedSet.add(it); return; }
-        if (!resp.ok) { for (const it of chunk) bulkFailedSet.add(it); return; }
+        if (!resp.ok) {
+          const errJson = await resp.json().catch(() => ({}));
+          const msg = errJson.error || 'TTS HTTP ' + resp.status;
+          for (const it of chunk) { recordJobError(it, Object.assign(new Error(msg), { status: resp.status }), resp.status); bulkFailedSet.add(it); }
+          return;
+        }
         const data = await resp.json();
         const arr = Array.isArray(data?.results) ? data.results : [];
         await Promise.all(chunk.map(async (it, i) => {
@@ -883,32 +951,39 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
               clips.set(it.b.id, clip);
               onProgress(min(1, ++done / total), min(done, total), total);
               return;
-            } catch { /* fall through to single-beat retry */ }
+            } catch (decErr) { recordJobError(it, decErr); }
+          } else if (ri?.error) {
+            recordJobError(it, new Error(ri.error));
           }
           bulkFailedSet.add(it);
         }));
-      } catch {
-        for (const it of chunk) bulkFailedSet.add(it);
+      } catch (bulkErr) {
+        for (const it of chunk) { recordJobError(it, bulkErr); bulkFailedSet.add(it); }
       }
     };
 
     // Fire up to 2 bulk HTTP requests concurrently (never starves Chrome's 6-socket pool!)
     let ci = 0;
     const bulkWorker = async () => {
-      while (ci < chunks.length && !cancelled()) {
+      while (ci < chunks.length && !cancelled() && !permanentError && !quotaExhausted) {
         const ch = chunks[ci++];
         await runBulkChunk(ch);
       }
     };
     await Promise.all(Array.from({ length: min(2, chunks.length) }, bulkWorker));
 
-    // Remove succeeded Edge jobs from coldJobs; only failed items go through legacy laneWorker retries
+    if (permanentError || quotaExhausted) {
+      for (const it of coldJobs) if (!clips.has(it.b.id)) failed.push(it);
+      return finalizeResult(0);
+    }
+
+    // Remove succeeded Edge jobs from coldJobs; only failed items go through laneWorker retries
     for (let i = coldJobs.length - 1; i >= 0; i--) {
       if (coldJobs[i].req.provider !== 'voxcpm' && !bulkFailedSet.has(coldJobs[i])) {
         coldJobs.splice(i, 1);
       }
     }
-    if (!coldJobs.length || cancelled()) return { clips, failed: [] };
+    if (!coldJobs.length || cancelled()) return finalizeResult(0);
   }
 
   // Group cold beats strictly within the SAME SCENE + speaker + language + voice identity.
@@ -1031,7 +1106,10 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
   }
 
   const runBatch = async batch => {
-    if (cancelled() || quotaExhausted) return;
+    if (cancelled() || quotaExhausted || permanentError) {
+      for (const it of batch) if (!clips.has(it.b.id)) failed.push(it);
+      return;
+    }
     if (batch.length === 1) {
       const it = batch[0];
       const itemProvider = it.req.provider === 'voxcpm' ? 'voxcpm' : 'edge';
@@ -1045,8 +1123,7 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
         }
       } catch (e) {
         if (e?.message === 'cancelled') return;
-        lastError = e?.message || String(e || 'TTS error');
-        if (/អស់ Quota ប្រចាំថ្ងៃ/i.test(lastError)) quotaExhausted = true;
+        recordJobError(it, e);
         console.warn('[tts]', it.b.id, lastError);
         failed.push(it);
       }
@@ -1200,37 +1277,25 @@ export async function loadVoices(story, lang, narrator, onProgress, cancelled, o
     await runPool(individualFallback.map(it => [it]), edgeConcurrency);
   }
 
-  // Persistent auto-wait & retry loop: NEVER stops early on transient / 429 / network glitches!
-  // Keeps retrying failed beats smoothly (preserving every completed clip!) until ALL finish,
-  // or until the user explicitly clicks Cancel (បោះបង់).
-  const retryDelays = [3000, 5000, 8000, 12_000, 15_000];
+  // Bounded retry loop: stops immediately on permanent errors (401/403/missing engine/daemon crash)
+  // and caps transient retries at maxRetryRounds (default 3) so the studio never locks forever.
   let round = 0;
-  while (failed.length && !cancelled() && !quotaExhausted) {
+  while (failed.length && round < maxRetryRounds && !cancelled() && !quotaExhausted && !permanentError) {
     round++;
     const waitMs = retryDelays[min(round - 1, retryDelays.length - 1)];
     const remCount = failed.length;
     for (let s = Math.ceil(waitMs / 1000); s > 0; s--) {
-      if (cancelled()) break;
-      onStatus?.(`⏳ នៅខ្វះ ${remCount} ប្រយោគ — រង់ចាំ ${s}s រួចបន្តបញ្ចូលស្វ័យប្រវត្តិ (ជុំទី ${round} · ចុច «បោះបង់» ដើម្បីឈប់)`);
-      if (!(await sleepCancellable(1000, cancelled))) break;
+      if (cancelled() || permanentError || quotaExhausted) break;
+      onStatus?.(`⏳ នៅខ្វះ ${remCount} ប្រយោគ — រង់ចាំ ${s}s រួចសាកវិញ (ជុំទី ${round}/${maxRetryRounds})`);
+      if (!(await sleepCancellable(Math.min(1000, waitMs), cancelled))) break;
     }
-    if (cancelled()) break;
-    onStatus?.(`🎙️ កំពុងបន្តបញ្ចូល ${remCount} ប្រយោគដែលនៅសល់ (ជុំទី ${round})...`);
+    if (cancelled() || permanentError || quotaExhausted) break;
+    onStatus?.(`🎙️ កំពុងសាកបញ្ចូល ${remCount} ប្រយោគដែលនៅសល់ (ជុំទី ${round}/${maxRetryRounds})...`);
     const retry = failed.splice(0).map(it => [it]);
     await runPool(retry, max(1, min(3, edgeConcurrency)));
   }
 
-  // Also include any unstarted batches when daily quota exhausted so UI count is 100% honest
-  if (quotaExhausted) {
-    for (const rem of [...readyBatches, ...anchorGroups.values()].flat()) {
-      const items = Array.isArray(rem) ? rem : [rem];
-      for (const it of items) {
-        if (!clips.has(it.b.id) && !failed.some(f => f.b.id === it.b.id)) failed.push(it);
-      }
-    }
-  }
-
-  return { clips, failed: failed.map(x => x.b), lastError };
+  return finalizeResult(round);
 }
 
 // ---------- instruments ----------

@@ -22,7 +22,7 @@ const LENGTHS = [[2, '៣+ នាទី'], [4, '៥+ នាទី'], [7, '៨+ �
 
 const set = Object.assign({ genre: 'farm', arcs: 2, lang: 'km', narrator: 'f', subs: 'km', ratio: '16:9', music: .8, sfx: .8, worldMix: false, names: {} }, read('kas-settings'));
 let curEp = 0; const view = () => episodeView(story, curEp);
-let story = null, tl = null, audio = null, clips = new Map(), song = null, dirty = false, busy = null, pos = 0, playing = null, curScene = -1, curBeat = null, thumbJob = 0, failedVoices = 0;
+let story = null, tl = null, audio = null, clips = new Map(), song = null, dirty = false, busy = null, pos = 0, playing = null, curScene = -1, curBeat = null, thumbJob = 0, failedVoices = 0, failedBeatIds = new Set(), silentPreview = false;
 const stage = new Stage($('stage')), thumbs = new Stage(document.createElement('canvas'));
 let ctx = null;
 
@@ -30,7 +30,12 @@ function read(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } cat
 const persist = () => { try { localStorage.setItem('kas-settings', JSON.stringify(set)); if (story) localStorage.setItem('kas-story', JSON.stringify(story)); } catch { /* storage full or blocked: the session still works */ } };
 // every story made here, so the next one is always another one
 const made = read('kas-made'), saveMade = () => { try { localStorage.setItem('kas-made', JSON.stringify(made)); } catch { /* this session still remembers */ } };
-function notice(text, action) { const n = $('notice'); n.replaceChildren(el('span', { textContent: text })); if (action) n.append(el('button', { textContent: action[0], onclick: action[1] })); n.hidden = !text; }
+function notice(text, ...actions) {
+  const n = $('notice');
+  n.replaceChildren(el('span', { textContent: text }));
+  for (const action of actions) if (action) n.append(el('button', { type: 'button', textContent: action[0], onclick: action[1] }));
+  n.hidden = !text;
+}
 
 // ---------- setup panel ----------
 function radio(box, items, value, pick) {
@@ -76,17 +81,23 @@ function applyRatio() { const [w, h] = SIZES[set.ratio]; document.documentElemen
 function startBusy(text) { const job = { stop: false }; busy = job; $('busy').hidden = false; $('bigPlay').hidden = true; step(text, 0); buttons(); return job; }
 function step(text, k) { if (text) $('busyText').textContent = text; $('busyBar').style.width = Math.round(k * 100) + '%'; }
 function endBusy() { busy = null; $('busy').hidden = true; buttons(); }
-function isPlaybackReady() {
+function isExportReady() {
   return Boolean(story && audio && !dirty && failedVoices === 0 && !busy);
+}
+function isPlaybackReady() {
+  return Boolean(story && !busy && (isExportReady() || silentPreview));
 }
 function buttons() {
   const ready = isPlaybackReady();
+  const exportOk = isExportReady();
   for (const id of ['generate', 'more', 'export', 'apply', 'open', 'song', 'songClear', 'lang', 'narrator', 'music', 'sfx', 'play']) $(id).disabled = !!busy;
   for (const id of ['more', 'export', 'thumb', 'save', 'srt', 'play', 'seek']) if (!story) $(id).disabled = true; else if (!busy) $(id).disabled = false;
+  if (!busy && story && !exportOk) $('export').disabled = true;
   if (!busy && story && !ready) {
     $('seek').disabled = true;
-    $('export').disabled = true;
-    $('play').title = failedVoices ? `នៅខ្វះសម្លេង ${kmNum(failedVoices)} ប្រយោគ — ចុចដើម្បីបញ្ចូលឲ្យចប់សិន` : 'ចុចដើម្បីបញ្ចូលសម្លេងឲ្យចប់សិន';
+    $('play').title = failedVoices ? `នៅខ្វះសម្លេង ${kmNum(failedVoices)} ប្រយោគ — ចុចដើម្បីបញ្ចូល ឬមើលស្ងាត់` : 'ចុចដើម្បីបញ្ចូលសម្លេងឲ្យចប់សិន';
+  } else if (silentPreview && failedVoices > 0) {
+    $('play').title = `កំពុងមើលស្ងាត់ (ខ្វះសម្លេង ${kmNum(failedVoices)} ប្រយោគ · Export ត្រូវបានបិទ)`;
   } else {
     $('play').title = 'ចាក់ ឬ ផ្អាក';
   }
@@ -110,11 +121,18 @@ async function remix() {
   try { audio = await mixAudio(tl, clips, { music: set.music, sfx: set.sfx, song }, k => step('', k)); return !job.stop; }
   catch (e) { console.error(e); notice('លាយសម្លេងមិនបាន៖ ' + e.message); return false; } finally { endBusy(); paint(); }
 }
+function startSilentPreview() {
+  if (!story || busy) return;
+  silentPreview = true;
+  buttons();
+  play(pos);
+}
 // Voices, timing, music and effects in one go. Nothing is added by hand afterwards.
-async function produce() {
-  pause(); notice(''); const job = startBusy('កំពុងបង្កើតសម្លេងនិយាយ');
+async function produce({ retryOnly = false } = {}) {
+  pause(); notice(''); const job = startBusy(retryOnly ? 'កំពុងសាកបញ្ចូលតែប្រយោគដែលខ្វះ' : 'កំពុងបង្កើតសម្លេងនិយាយ');
   try {
     let lastVoiceK = 0;
+    const opts = retryOnly && failedBeatIds.size > 0 ? { existingClips: clips, retryIds: failedBeatIds } : {};
     const v = await loadVoices(
       view(),
       set.lang,
@@ -122,30 +140,39 @@ async function produce() {
       (k, a, b) => { lastVoiceK = k * .75; step(`កំពុងបង្កើតសម្លេងនិយាយ ${kmNum(a)}/${kmNum(b)}`, lastVoiceK); },
       () => job.stop,
       msg => step(msg, lastVoiceK),
+      opts,
     );
     if (job.stop) return false;
-    clips = v.clips; failedVoices = v.failed.length; recompile();
+    clips = v.clips; failedVoices = v.failed.length; failedBeatIds = new Set(v.failed.map(b => b.id)); recompile();
     if (failedVoices > 0) {
-      // Strictly block watching / exporting until ALL voices are generated!
+      // Allow silent preview using estimated durations, but keep MP4 export strictly blocked while voices are missing.
       audio = null;
       dirty = true;
-      notice(`🔒 មិនទាន់អាចមើល ឬ Export វីដេអូបានទេ — នៅខ្វះសម្លេង ${kmNum(failedVoices)} ប្រយោគ។${v.lastError ? ` (${v.lastError.slice(0, 140)})` : ' សូមពិនិត្យអ៊ីនធឺណិត ឬប្តូរទៅ Edge TTS បណ្តោះអាសន្ន។'}`, ['បញ្ចូលសម្លេងបន្តឲ្យចប់', () => produce()]);
+      const sampleLines = v.failed.slice(0, 3).map(b => `«${(b[set.lang] || b.km || b.en || '').slice(0, 28)}»`).join(' · ');
+      const kind = v.permanentError ? 'Error អចិន្ត្រៃយ៍៖ ' : v.quotaExhausted ? 'អស់ Quota៖ ' : '';
+      notice(
+        `⚠ ខ្វះសម្លេង ${kmNum(failedVoices)} ប្រយោគ (Export MP4 ត្រូវបានបិទ) — ${kind}${v.lastError ? v.lastError.slice(0, 140) : 'ភ្ជាប់សេវាសម្លេងមិនបាន'}${sampleLines ? ` · ប្រយោគខ្វះ៖ ${sampleLines}${failedVoices > 3 ? '…' : ''}` : ''}`,
+        ['សាកបញ្ចូលតែប្រយោគខ្វះ', () => produce({ retryOnly: true })],
+        ['មើលវីដេអូស្ងាត់សិន', () => startSilentPreview()],
+      );
       return false;
     }
+    silentPreview = false;
+    failedBeatIds.clear();
     step('កំពុងបង្កើតភ្លេង និងសម្លេងបរិយាកាស', .78);
     audio = await mixAudio(tl, clips, { music: set.music, sfx: set.sfx, song }, k => step('', .78 + k * .22));
     dirty = false;
     return true;
-  } catch (e) { console.error(e); audio = null; dirty = true; notice('បង្កើតសម្លេងមិនបាន៖ ' + e.message, ['ព្យាយាមម្តងទៀត', () => produce()]); return false; }
+  } catch (e) { console.error(e); audio = null; dirty = true; notice('បង្កើតសម្លេងមិនបាន៖ ' + e.message, ['ព្យាយាមម្តងទៀត', () => produce()], ['មើលវីដេអូស្ងាត់សិន', () => startSilentPreview()]); return false; }
   finally { endBusy(); renderScript(); paint(); }
 }
 // `from` is the first new scene when a story was continued.
 function useStory(s, from = 0) {
-  pause(); story = s; curEp = lastEp(s) > 1 ? s.chapters[s.scenes[from || s.scenes.length - 1].chapter].ep || 1 : 0; audio = null; failedVoices = 0; pos = 0; curScene = -1; dirty = false; recompile(); pos = startOf(from); renderScript(); persist(); buttons(); paint();
+  pause(); story = s; curEp = lastEp(s) > 1 ? s.chapters[s.scenes[from || s.scenes.length - 1].chapter].ep || 1 : 0; audio = null; failedVoices = 0; failedBeatIds.clear(); silentPreview = false; pos = 0; curScene = -1; dirty = false; recompile(); pos = startOf(from); renderScript(); persist(); buttons(); paint();
 }
 // a new episode starts at its title card, a new chapter at its first scene
 const startOf = from => { const sg = from && tl.segs.find(x => x.scene === story.scenes[from]); return sg && sg.index ? sg.t0 : 0; };
-function showEpisode(n) { if (busy || n === curEp) return; pause(); curEp = n; audio = null; clips = new Map(); failedVoices = 0; pos = 0; curScene = -1; recompile(); renderScript(); paint(); }
+function showEpisode(n) { if (busy || n === curEp) return; pause(); curEp = n; audio = null; clips = new Map(); failedVoices = 0; failedBeatIds.clear(); silentPreview = false; pos = 0; curScene = -1; recompile(); renderScript(); paint(); }
 function renderEps() { const n = lastEp(story); $('eps').hidden = n < 2; if (n > 1) radio($('eps'), [...Array.from({ length: n }, (_, i) => [i + 1, `វគ្គ ${kmNum(i + 1)}`]), [0, 'ទាំងអស់']], curEp, showEpisode); }
 
 $('generate').onclick = async () => {
@@ -166,11 +193,19 @@ function markDirty() { dirty = true; audio = null; persist(); buttons(); showChe
 const ICON = { play: '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 4l13 8-13 8z" fill="currentColor"/></svg>', pause: '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 4h5v16H6zM14 4h5v16h-5z" fill="currentColor"/></svg>' };
 async function play(from = pos) {
   if (busy || !story) return;
-  if ((!audio || dirty || failedVoices > 0) && !(await produce())) return;
-  if (failedVoices > 0 || !audio) return;
-  pause(); ctx ||= new AudioContext(); await ctx.resume(); if (from >= tl.dur - .1) from = 0;
+  const useSilent = silentPreview && (!audio || dirty || failedVoices > 0);
+  if (!useSilent && (!audio || dirty || failedVoices > 0) && !(await produce())) return;
+  if (!useSilent && (failedVoices > 0 || !audio)) return;
+  pause(); if (from >= tl.dur - .1) from = 0;
   pos = from; buttons(); $('play').innerHTML = ICON.pause;
   let run;
+  if (useSilent) {
+    run = { mode: 'silent', t0: performance.now() / 1000 - from };
+    playing = run;
+    const frame = () => { if (playing !== run) return; pos = performance.now() / 1000 - run.t0; if (pos >= tl.dur) { pause(); pos = 0; paint(); return; } paint(); requestAnimationFrame(frame); }; frame();
+    return;
+  }
+  ctx ||= new AudioContext(); await ctx.resume();
   if (audio.isVirtualAudio && typeof audio.createAudioBuffer === 'function') {
     const sr = audio.sampleRate || 48000;
     const chunkFrames = sr * 4;
